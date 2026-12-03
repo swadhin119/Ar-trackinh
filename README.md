@@ -4,6 +4,10 @@ Browser mein chalne wala AR camera. Isme **hand tracking, face tracking aur eye 
 12 superhero-style effects real-time mein chalte hain. **HD / Full HD / 2K / 4K recording** aur photo ka option bhi hai.
 Install karne ki zarurat nahi: phone (Android/iPhone) aur laptop dono pe browser mein chalta hai.
 
+## 🚚 Naya: TruckPad – Bluetooth steering wheel
+
+Phone ko ETS2/ATS ke liye Bluetooth steering wheel + pedals + buttons banane wala app, customizable layout ke saath: **[truck-controller/README.md](truck-controller/README.md)**
+
 ## Kaise chalayein
 
 Camera sirf **HTTPS** ya **localhost** pe chalta hai.
