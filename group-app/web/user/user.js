@@ -24,7 +24,9 @@
       noUpi: 'Admin has not set a UPI id yet. Send money as told by admin and enter the transaction id.', member: 'Member since',
       msgPh: 'Type a message…', online: 'tap to chat', save: 'Save', invalidAmt: 'Enter a valid amount',
       closedNew: 'New joining is closed right now. Contact admin.', off: 'This is turned off by admin right now',
-      readOnly: 'Only admin can send messages here', tasksOff: 'Tasks are paused by admin', maint: 'Under maintenance', loggedOut: 'Please login again'
+      readOnly: 'Only admin can send messages here', tasksOff: 'Tasks are paused by admin', maint: 'Under maintenance', loggedOut: 'Please login again',
+      moneyWallet: 'Money Wallet', mainWallet: 'Wallet', transfer: 'Money transfer', sendMoney: 'Send money', sendTo: 'Send to',
+      fromWallet: 'Pay from', noteOpt: 'Message (optional)', sentOk: 'Money sent ✓', pay: 'Pay', sent: 'Sent', transfers: 'Transfers'
     },
     hi: {
       home: 'होम', tasks: 'टास्क', chats: 'चैट', wallet: 'वॉलेट', calc: 'कैलकुलेटर',
@@ -45,7 +47,9 @@
       noUpi: 'एडमिन ने अभी UPI id सेट नहीं की है। एडमिन के बताए अनुसार पैसे भेजें और ट्रांज़ैक्शन id डालें।', member: 'सदस्य कब से',
       msgPh: 'संदेश लिखें…', online: 'चैट करने के लिए टैप करें', save: 'सेव करें', invalidAmt: 'सही राशि डालें',
       closedNew: 'अभी नए सदस्य नहीं जुड़ सकते। एडमिन से संपर्क करें।', off: 'एडमिन ने अभी यह बंद किया है',
-      readOnly: 'यहाँ सिर्फ एडमिन संदेश भेज सकता है', tasksOff: 'एडमिन ने टास्क अभी रोके हैं', maint: 'मेंटेनेंस चल रहा है', loggedOut: 'कृपया फिर से लॉगिन करें'
+      readOnly: 'यहाँ सिर्फ एडमिन संदेश भेज सकता है', tasksOff: 'एडमिन ने टास्क अभी रोके हैं', maint: 'मेंटेनेंस चल रहा है', loggedOut: 'कृपया फिर से लॉगिन करें',
+      moneyWallet: 'मनी वॉलेट', mainWallet: 'वॉलेट', transfer: 'पैसे ट्रांसफ़र', sendMoney: 'पैसे भेजें', sendTo: 'किसे भेजें',
+      fromWallet: 'किस वॉलेट से', noteOpt: 'संदेश (वैकल्पिक)', sentOk: 'पैसे भेज दिए ✓', pay: 'भेजें', sent: 'भेजे गए', transfers: 'ट्रांसफ़र'
     }
   };
   let lang = localStorage.getItem('bg_lang') || 'en';
@@ -106,7 +110,7 @@
         if (cfg.maintenance) { toast(cfg.maintenanceMsg || t('maint')); return; }
         if (!u && cfg.allowNewUsers === false) { toast(t('closedNew')); return; }
         if (!u) {
-          u = { name, phone, wallet: 0, earned: 0, deposited: 0, withdrawn: 0, tasksDone: 0, joinedAt: Date.now(), lastSeen: Date.now() };
+          u = { name, phone, wallet: 0, money: 0, sent: 0, earned: 0, deposited: 0, withdrawn: 0, tasksDone: 0, joinedAt: Date.now(), lastSeen: Date.now() };
           await DB.set('users/' + phone, u);
         } else if (u.name !== name) {
           await DB.update('users/' + phone, { name });
@@ -243,6 +247,7 @@
       '<div class="card hero" data-script="₹"><div class="label">' + t('balance') + '</div><div class="big">' + money(u.wallet) + '</div>' +
       '<div class="small" style="opacity:.9">' + t('totalEarning') + ': <b>' + money(u.earned) + '</b></div>' +
       '<div class="grid2" style="margin-top:14px"><button class="btn ghost sm" style="background:rgba(255,255,255,.2);color:#fff;border:0" data-a="add">＋ ' + t('addMoney') + '</button><button class="btn ghost sm" style="background:rgba(255,255,255,.2);color:#fff;border:0" data-a="wd">↗ ' + t('withdraw') + '</button></div></div>';
+    html += moneyCard(u, 'sm');
     if (config.notice) html += '<div class="card" style="border-color:var(--accent)"><b>📢 ' + t('notice') + '</b><div style="margin-top:6px;white-space:pre-wrap">' + esc(config.notice) + '</div></div>';
     html += '<div class="grid2">' +
       stat(t('totalEarning'), money(u.earned), 'var(--ok)', 'earn') +
@@ -256,6 +261,7 @@
     el.querySelectorAll('[data-a]').forEach(b => b.onclick = () => {
       const a = b.dataset.a;
       if (a === 'add') addMoney(); else if (a === 'wd') withdraw();
+      else if (a === 'send') sendMoney();
       else if (a === 'group') openGroup();
       else if (a === 'earn') earningsPage();
       else tabsCtl.go(a);
@@ -270,8 +276,8 @@
     return '<div class="stat" data-a="' + go + '"><div class="k"><span class="dot" style="background:' + color + '"></span>' + esc(k) + '</div><div class="v">' + esc(v) + '</div></div>';
   }
   function txRow(x) {
-    const icons = { deposit: '⬇️', task: '✅', withdraw: '⬆️', bonus: '🎁', refund: '↩️', debit: '➖' };
-    return '<div class="item" style="cursor:default"><div class="avatar sm" style="background:var(--card);font-size:18px">' + (icons[x.type] || '•') + '</div><div class="grow"><div class="ellipsis">' + esc(x.note || x.type) + '</div><div class="muted small">' + fmtWhen(x.at) + '</div></div><b class="' + (x.amount >= 0 ? 'pos' : 'neg') + '">' + (x.amount >= 0 ? '+' : '') + money(x.amount) + '</b></div>';
+    const icons = { deposit: '⬇️', task: '✅', withdraw: '⬆️', bonus: '🎁', refund: '↩️', debit: '➖', transfer: '💸', received: '💰' };
+    return '<div class="item" style="cursor:default"><div class="avatar sm" style="background:var(--card);font-size:18px">' + (icons[x.type] || '•') + '</div><div class="grow"><div class="ellipsis">' + esc(x.note || x.type) + (x.wallet === 'money' ? '<span class="wtag">' + t('moneyWallet') + '</span>' : '') + '</div><div class="muted small">' + fmtWhen(x.at) + '</div></div><b class="' + (x.amount >= 0 ? 'pos' : 'neg') + '">' + (x.amount >= 0 ? '+' : '') + money(x.amount) + '</b></div>';
   }
 
   // ---------------- EARNINGS ----------------
@@ -354,11 +360,13 @@
     el.innerHTML =
       '<div class="card hero" data-script="₹"><div class="label">' + t('balance') + '</div><div class="big">' + money(u.wallet) + '</div>' +
       '<div class="grid2" style="margin-top:14px"><button class="btn ghost" style="background:rgba(255,255,255,.22);color:#fff;border:0" data-a="add">＋ ' + t('addMoney') + '</button><button class="btn ghost" style="background:rgba(255,255,255,.22);color:#fff;border:0" data-a="wd">↗ ' + t('withdraw') + '</button></div></div>' +
-      '<div class="grid3">' + stat(t('deposited'), money(u.deposited), 'var(--accent)', '') + stat(t('totalEarning'), money(u.earned), 'var(--ok)', '') + stat(t('withdrawn'), money(u.withdrawn), 'var(--danger)', '') + '</div>' +
+      moneyCard(u, '') +
+      '<div class="grid2">' + stat(t('deposited'), money(u.deposited), 'var(--accent)', '') + stat(t('totalEarning'), money(u.earned), 'var(--ok)', '') + stat(t('withdrawn'), money(u.withdrawn), 'var(--danger)', '') + stat(t('sent'), money(u.sent), 'var(--accent3)', '') + '</div>' +
       '<div class="sec-title">' + t('requests') + '</div><div class="list" data-req><div class="muted small">…</div></div>' +
       '<div class="sec-title">' + t('txns') + '</div><div class="list" data-tx></div>';
     el.querySelector('[data-a="add"]').onclick = addMoney;
     el.querySelector('[data-a="wd"]').onclick = withdraw;
+    el.querySelector('[data-a="send"]').onclick = () => sendMoney();
     const [reqs, tx] = await Promise.all([DB.get('userReqs/' + me.uid, { last: 20 }), DB.get('txns/' + me.uid, { last: 40 })]);
     const rq = objList(reqs).sort((a, b) => b.at - a.at);
     const re = el.querySelector('[data-req]');
@@ -434,6 +442,48 @@
     });
   }
 
+  // ---------------- MONEY WALLET / TRANSFER ----------------
+  function moneyCard(u, size) {
+    return '<div class="card hero money" data-script="₹"><div class="row between"><div><div class="label">💸 ' + t('moneyWallet') + '</div><div class="big"' + (size ? ' style="font-size:28px"' : '') + '>' + money(u.money) + '</div></div></div>' +
+      '<button class="btn ghost block' + (size ? ' sm' : '') + '" style="background:rgba(255,255,255,.22);color:#fff;border:0;margin-top:10px" data-a="send">' + icon('send') + ' ' + t('transfer') + '</button></div>';
+  }
+
+  /** Send money from the user's Wallet or Money Wallet to one of the chat names. */
+  async function sendMoney(p, after) {
+    if (isOff('allowTransfer')) return toast(t('off'));
+    const u = (await DB.get('users/' + me.uid)) || user || {};
+    const ps = objList(await DB.get('personas')).sort((a, b) => String(a.name).localeCompare(b.name));
+    const fields = [];
+    if (!p) fields.push({ k: 'pid', label: t('sendTo'), type: 'select', options: ps.map(x => ({ v: x.id, t: x.name })) });
+    fields.push({ k: 'src', label: t('fromWallet'), type: 'select', value: 'money', options: [{ v: 'money', t: t('moneyWallet') + ' · ' + money(u.money) }, { v: 'wallet', t: t('mainWallet') + ' · ' + money(u.wallet) }] });
+    fields.push({ k: 'amount', label: t('amount'), type: 'number', placeholder: '100' });
+    fields.push({ k: 'note', label: t('noteOpt') });
+    const r = await UI.form(t('sendMoney') + (p ? ' → ' + p.name : ''), fields, t('pay') + ' ✓');
+    if (!r) return;
+    const to = p || ps.find(x => x.id === r.pid);
+    const a = Math.round(Number(r.amount) * 100) / 100, src = r.src === 'wallet' ? 'wallet' : 'money';
+    if (!to) return toast(t('fill'));
+    if (!(a > 0)) return toast(t('invalidAmt'));
+    const fresh = (await DB.get('users/' + me.uid)) || {};
+    if ((Number(fresh[src]) || 0) < a) return toast(t('lowBal'));
+    const k = DB.key(), at = Date.now(), cid = to.id + '__' + me.uid, last = '💸 ' + money(a) + (r.note ? ' · ' + r.note : '');
+    try {
+      await DB.update('', {
+        ['users/' + me.uid + '/' + src]: DB.inc(-a),
+        ['users/' + me.uid + '/sent']: DB.inc(a),
+        ['txns/' + me.uid + '/' + k]: { type: 'transfer', amount: -a, wallet: src, note: 'Sent to ' + to.name, at },
+        ['transfers/' + k]: { uid: me.uid, uname: me.name, pid: to.id, pname: to.name, amount: a, src, dir: 'out', note: r.note || '', at },
+        ['msgs/' + cid + '/' + k]: { by: 'u', pay: true, amount: a, src, text: r.note || '', at },
+        ['threads/' + cid + '/pid']: to.id, ['threads/' + cid + '/uid']: me.uid, ['threads/' + cid + '/uname']: me.name, ['threads/' + cid + '/pname']: to.name,
+        ['threads/' + cid + '/last']: last, ['threads/' + cid + '/at']: at, ['threads/' + cid + '/by']: 'u', ['threads/' + cid + '/ua']: DB.inc(1),
+        ['userThreads/' + me.uid + '/' + to.id + '/last']: last, ['userThreads/' + me.uid + '/' + to.id + '/at']: at
+      });
+      toast(t('sentOk'));
+      user = (await DB.get('users/' + me.uid)) || user;
+      if (after) after(); else if (tabsCtl.current === 'wallet' || tabsCtl.current === 'home') tabsCtl.go(tabsCtl.current);
+    } catch (e) { toast(e.message); }
+  }
+
   // ---------------- CHATS ----------------
   let chatSearch = '';
   async function renderChats(el, scope, soft) {
@@ -479,6 +529,10 @@
         }, true);
         c.setPlaceholder(t('msgPh'));
         if (isOff('allowUserChat')) c.readOnly(t('readOnly'));
+        if (!isOff('allowTransfer')) {
+          pg.actions.innerHTML = '<button class="btn sm" data-pay style="padding:9px 12px">₹ ' + t('pay') + '</button>';
+          pg.actions.querySelector('[data-pay]').onclick = () => sendMoney(p, () => w.now());
+        }
         const markRead = () => DB.update('', { ['userThreads/' + me.uid + '/' + p.id + '/uu']: 0, ['threads/' + cid + '/uu']: 0 }).catch(() => { });
         const w = pg.scope.list('msgs/' + cid, list => { c.draw(UI.renderMessages(list, m => m.by === 'u')); markRead(); }, 2500);
         markRead();

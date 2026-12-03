@@ -283,3 +283,14 @@ select.input { appearance: none; }
 .bars .b small { font-size: 10.5px; color: var(--muted); }
 .bars .b em { font-style: normal; font-size: 10px; color: var(--muted); white-space: nowrap; }
 .item > svg { width: 22px; height: 22px; flex: none; }
+
+/* money transfer */
+.msg.paymsg { min-width: 190px; }
+.paycard { background: rgba(0, 0, 0, .18); border-radius: 14px; padding: 10px 12px; margin: 2px 0 6px; }
+.msg.them .paycard { background: color-mix(in srgb, var(--ok) 14%, transparent); }
+.paycard .pc-top { font-size: 12px; opacity: .85; }
+.paycard .pc-amt { font-size: 26px; font-weight: 800; margin: 2px 0; }
+.paycard .pc-ok { font-size: 11.5px; color: var(--ok); font-weight: 700; }
+.msg.me .paycard .pc-ok { color: #eafff4; }
+.hero.money { background: linear-gradient(135deg, #2ec4b6 0%, #00bbf9 55%, #7b6cff 100%); }
+.wtag { font-size: 10px; font-weight: 700; padding: 2px 6px; border-radius: 6px; background: color-mix(in srgb, var(--accent3) 22%, transparent); color: var(--accent3); margin-left: 6px; }

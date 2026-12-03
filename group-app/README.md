@@ -16,6 +16,8 @@ Dono passwords admin app ke **Settings** se badle ja sakte hain.
 - **Tasks:** admin ke daale hue tasks, har task ke saath uska **price**. Task karke proof (text + screenshot) bhejo; admin approve kare to paisa wallet me
 - **Wallet:** "Add money" (UPI app se pay + UTR/screenshot, admin approve kare to wallet me), Withdraw request, poori history
 - **Chats:** group chat + admin ke banaye har naam (50+) ka **alag chat**
+- **Do alag wallet:** *Wallet* (add money, task earning, withdraw) aur *💸 Money Wallet* (transfer ke liye)
+- **Money transfer:** kisi bhi chat me **₹ Pay** dabao (ya Wallet/Home pe *Money transfer*) → kis wallet se bhejna hai chuno → amount → paisa us naam ko chala jata hai aur chat me payment card dikhta hai. Balance se zyada nahi bhej sakte
 - **Calculator:** history ke saath (`200 + 10%` = 220 jaisa % bhi chalta hai)
 - **Total earning** page (aaj / hafta / mahina)
 
@@ -26,6 +28,8 @@ Dono passwords admin app ke **Settings** se badle ja sakte hain.
 - **Tasks:** add / edit / hide / delete, price set karo
 - **More:** Users (wallet me bonus add / deduct, exact balance set, naam edit, block, delete, us user ke saare chats), Total earning, Calculator, Settings (group naam, notice, UPI id + QR, minimum withdraw, passwords, server)
 - **App control:** naye users join on/off, Tasks on/off, Add money on/off, Withdraw on/off, group chat me users likh sakein ya nahi, private chat me users reply kar sakein ya nahi, **Maintenance mode** (user app band + aapka message), **sab users ko logout**
+- **Dono wallet ka control:** User page pe *Edit* se Wallet aur Money Wallet ka balance exact set karo, ya *Bonus/Deduct* me wallet chun ke add/kaato
+- **Money transfers:** dashboard + More me poori list (kisne kis naam ko kitna bheja). Chat me **₹** dabake kisi bhi naam se user ko paise bhejo. App control me transfer on/off
 - **Broadcast:** ek naam se ek message sab users (ya sirf online users) ko, ya group me
 - **Message control:** kisi bhi chat ya group me message pe tap → *Delete for everyone*; poora chat delete; group chat clear
 - **Data tools:** group / sare chats / purani requests saaf karo, ya poora data RESET

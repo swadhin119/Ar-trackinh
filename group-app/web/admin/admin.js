@@ -111,7 +111,8 @@
   // ---------------- DASHBOARD ----------------
   async function renderDash(el, scope) {
     el.innerHTML = '<div class="empty">Loading…</div>';
-    const [u, dep, wd, subs, tasks] = await Promise.all(['users', 'deposits', 'withdraws', 'subs', 'tasks'].map(p => DB.get(p)));
+    const [u, dep, wd, subs, tasks, trf] = await Promise.all(['users', 'deposits', 'withdraws', 'subs', 'tasks', 'transfers'].map(p => DB.get(p)));
+    const TR = objList(trf), trIn = sum(TR.filter(x => x.dir === 'out')), trOut = sum(TR.filter(x => x.dir === 'in'));
     const us = objList(u), D = objList(dep), W = objList(wd), S = objList(subs), T = objList(tasks);
     const depOk = D.filter(x => x.status === 'approved'), wdOk = W.filter(x => x.status === 'approved');
     const totalDep = sum(depOk), totalWd = sum(wdOk);
@@ -124,6 +125,8 @@
     el.innerHTML =
       '<div class="card hero" data-script="₹"><div class="label">Total earning (Jama − Nikasi)</div><div class="big">' + money(net) + '</div>' +
       '<div class="small" style="opacity:.92">Aaj jama: <b>' + money(todayDep) + '</b> · Users ke wallet me: <b>' + money(walletSum) + '</b></div></div>' +
+      '<div class="card hero money" data-script="₹" data-a="trf" style="cursor:pointer"><div class="label">💸 Money transfers (users ne aapke naamo ko bheje)</div><div class="big">' + money(trIn) + '</div>' +
+      '<div class="small" style="opacity:.92">Aapne users ko bheje: <b>' + money(trOut) + '</b> · Users ke Money Wallet me: <b>' + money(sum(us, x => x.money)) + '</b></div></div>' +
       '<div class="grid2">' +
       stat('Total users', us.length + (online ? '  · ' + online + ' online' : ''), 'var(--accent2)', 'users') +
       stat('Total jama (deposits)', money(totalDep), 'var(--ok)', 'earn') +
@@ -140,7 +143,7 @@
       '<button class="btn ghost" data-a="calc">🧮 Calculator</button><button class="btn ghost" data-a="settings">⚙ Settings</button></div>';
     el.querySelectorAll('[data-a]').forEach(b => b.onclick = () => {
       const a = b.dataset.a;
-      if (a === 'users') usersPage(); else if (a === 'earn') earningsPage(); else if (a === 'newtask') editTask();
+      if (a === 'users') usersPage(); else if (a === 'earn') earningsPage(); else if (a === 'newtask') editTask(); else if (a === 'trf') transfersPage();
       else if (a === 'newchat') newChat(); else if (a === 'calc') calcPage(); else if (a === 'settings') settingsPage();
       else tabsCtl.go(a);
     });
@@ -275,7 +278,8 @@
     UI.page({
       titleHtml: '<span class="row" style="gap:10px">' + avatar(p.name, 'sm', p.color) + '<span style="min-width:0"><span class="ellipsis" style="display:block;font-size:15px">' + esc(p.name) + '</span><span class="muted small ellipsis" style="display:block;font-weight:400">to ' + esc(u.name) + '</span></span></span>',
       render: (pg) => {
-        pg.actions.innerHTML = '<button class="iconbtn" data-u>' + icon('users') + '</button><button class="iconbtn" data-del style="color:var(--danger)">' + icon('trash') + '</button>';
+        pg.actions.innerHTML = '<button class="iconbtn" data-pay style="color:var(--ok);font-weight:800">₹</button><button class="iconbtn" data-u>' + icon('users') + '</button><button class="iconbtn" data-del style="color:var(--danger)">' + icon('trash') + '</button>';
+        pg.actions.querySelector('[data-pay]').onclick = () => adminSendMoney(pid, uid, () => w.now());
         pg.actions.querySelector('[data-u]').onclick = () => userPage(uid);
         pg.actions.querySelector('[data-del]').onclick = async () => {
           if (!await UI.confirm('Ye poora chat (' + p.name + ' ↔ ' + u.name + ') dono taraf se delete karein?', 'Delete chat')) return;
@@ -350,6 +354,45 @@
     });
   }
 
+  /** Admin sends money to a user, shown in the chat as coming from the chat name. */
+  async function adminSendMoney(pid, uid, after) {
+    const p = personas[pid] || { name: 'Admin' };
+    const u = (await DB.get('users/' + uid)) || {};
+    const r = await UI.form('Send money: ' + p.name + ' → ' + (u.name || uid), [
+      { k: 'w', label: 'User ke kis wallet me', type: 'select', value: 'money', options: [{ v: 'money', t: 'Money Wallet · ' + money(u.money) }, { v: 'wallet', t: 'Wallet · ' + money(u.wallet) }] },
+      { k: 'amt', label: 'Amount', type: 'number' }, { k: 'note', label: 'Message (optional)' }], 'Send ✓');
+    if (!r || !(Number(r.amt) > 0)) return;
+    const a = Math.round(Number(r.amt) * 100) / 100, wk = r.w === 'wallet' ? 'wallet' : 'money';
+    const k = DB.key(), at = Date.now(), cid = pid + '__' + uid, last = '💸 ' + money(a) + (r.note ? ' · ' + r.note : '');
+    await DB.update('', {
+      ['users/' + uid + '/' + wk]: DB.inc(a),
+      ['txns/' + uid + '/' + k]: { type: 'received', amount: a, wallet: wk, note: 'Received from ' + p.name, at },
+      ['transfers/' + k]: { uid, uname: u.name || uid, pid, pname: p.name, amount: a, src: wk, dir: 'in', note: r.note || '', at },
+      ['msgs/' + cid + '/' + k]: { by: 'a', pay: true, amount: a, src: wk, text: r.note || '', at },
+      ['threads/' + cid + '/pid']: pid, ['threads/' + cid + '/uid']: uid, ['threads/' + cid + '/uname']: u.name || uid, ['threads/' + cid + '/pname']: p.name,
+      ['threads/' + cid + '/last']: last, ['threads/' + cid + '/at']: at, ['threads/' + cid + '/by']: 'a', ['threads/' + cid + '/uu']: DB.inc(1),
+      ['userThreads/' + uid + '/' + pid + '/last']: last, ['userThreads/' + uid + '/' + pid + '/at']: at, ['userThreads/' + uid + '/' + pid + '/uu']: DB.inc(1)
+    });
+    toast('✓ ' + money(a) + ' bhej diye'); after && after();
+  }
+
+  function transfersPage() {
+    UI.page({
+      title: 'Money transfers', render: (pg) => {
+        let f = 'out';
+        const draw = (v) => {
+          const all = objList(v).sort((a, b) => b.at - a.at);
+          const arr = all.filter(x => x.dir === f);
+          pg.body.innerHTML = '<div class="chips"><button class="chip' + (f === 'out' ? ' on' : '') + '" data-f="out">Users ne bheje (' + money(sum(all.filter(x => x.dir === 'out'))) + ')</button><button class="chip' + (f === 'in' ? ' on' : '') + '" data-f="in">Aapne bheje (' + money(sum(all.filter(x => x.dir === 'in'))) + ')</button></div><div class="list">' +
+            (arr.map(x => '<div class="item" data-c="' + esc(x.pid) + '|' + esc(x.uid) + '">' + avatar(f === 'out' ? x.uname : x.pname, 'sm') + '<div class="grow"><b class="ellipsis" style="display:block">' + esc(f === 'out' ? x.uname + ' → ' + x.pname : x.pname + ' → ' + x.uname) + '</b><div class="muted small ellipsis">' + fmtWhen(x.at) + ' · ' + (x.src === 'money' ? 'Money Wallet' : 'Wallet') + (x.note ? ' · ' + esc(x.note) : '') + '</div></div><b class="' + (f === 'out' ? 'pos' : 'neg') + '">' + money(x.amount) + '</b></div>').join('') || '<div class="empty"><div class="e">💸</div>Koi transfer nahi</div>') + '</div>';
+          pg.body.querySelectorAll('[data-f]').forEach(c => c.onclick = () => { f = c.dataset.f; draw(v); });
+          pg.body.querySelectorAll('[data-c]').forEach(i => i.onclick = () => { const [pid, uid] = i.dataset.c.split('|'); openThread(pid, uid); });
+        };
+        pg.scope.watch('transfers', draw, 6000);
+      }
+    });
+  }
+
   // ---------------- TASKS ----------------
   function renderTasks(el, scope) {
     el.innerHTML = '<button class="btn block" data-add style="margin-bottom:14px">＋ Naya task add karo</button><div class="list" data-l><div class="empty">…</div></div>';
@@ -407,7 +450,8 @@
     const items = [
       ['control', 'gear', 'App control', 'Features on/off, maintenance, sabko logout'],
       ['broadcast', 'send', 'Broadcast message', 'Ek naam se sab users ko message'],
-      ['users', 'users', 'Users', 'Sab members, wallet, block, delete'],
+      ['users', 'users', 'Users', 'Sab members, dono wallet ka balance, block, delete'],
+      ['trf', 'wallet', 'Money transfers', 'Users ne kisko kitne bheje'],
       ['names', 'chat', 'Chat names (' + Object.keys(personas).length + ')', '50+ naam jinse aap message karte ho'],
       ['earn', 'chart', 'Total earning', 'Jama, nikasi, payouts ka hisaab'],
       ['calc', 'calc', 'Calculator', ''],
@@ -421,6 +465,7 @@
       const a = b.dataset.a;
       if (a === 'users') usersPage(); else if (a === 'names') namesPage(); else if (a === 'earn') earningsPage();
       else if (a === 'calc') calcPage(); else if (a === 'settings') settingsPage(); else if (a === 'theme') UI.toggleTheme();
+      else if (a === 'trf') transfersPage();
       else if (a === 'control') controlPage(); else if (a === 'broadcast') broadcastPage(); else if (a === 'data') dataPage();
     });
   }
@@ -437,7 +482,7 @@
         let us = [];
         const draw = () => {
           const arr = us.filter(u => !q || (u.name + ' ' + u.id).toLowerCase().includes(q)).sort((a, b) => (b.lastSeen || 0) - (a.lastSeen || 0));
-          L.innerHTML = '<div class="muted small" style="margin:0 4px 4px">' + arr.length + ' users</div>' + (arr.map(u => '<div class="item" data-u="' + esc(u.id) + '">' + avatar(u.name, 'sm') + '<div class="grow"><b class="ellipsis" style="display:block">' + esc(u.name) + (u.blocked ? ' 🚫' : '') + '</b><div class="muted small">+' + esc(u.id) + ' · ' + (Date.now() - (u.lastSeen || 0) < 3 * 60e3 ? '🟢 online' : 'seen ' + fmtWhen(u.lastSeen)) + '</div></div><div style="text-align:right"><b>' + money(u.wallet) + '</b><div class="pos small">+' + money(u.earned) + '</div></div></div>').join('') || '<div class="empty">Abhi koi user nahi</div>');
+          L.innerHTML = '<div class="muted small" style="margin:0 4px 4px">' + arr.length + ' users</div>' + (arr.map(u => '<div class="item" data-u="' + esc(u.id) + '">' + avatar(u.name, 'sm') + '<div class="grow"><b class="ellipsis" style="display:block">' + esc(u.name) + (u.blocked ? ' 🚫' : '') + '</b><div class="muted small">+' + esc(u.id) + ' · ' + (Date.now() - (u.lastSeen || 0) < 3 * 60e3 ? '🟢 online' : 'seen ' + fmtWhen(u.lastSeen)) + '</div></div><div style="text-align:right"><b>' + money(u.wallet) + '</b><div class="small" style="color:var(--accent3)">💸 ' + money(u.money) + '</div></div></div>').join('') || '<div class="empty">Abhi koi user nahi</div>');
           L.querySelectorAll('[data-u]').forEach(i => i.onclick = () => userPage(i.dataset.u));
         };
         pg.body.querySelector('[data-q]').oninput = (e) => { q = e.target.value.toLowerCase(); draw(); };
@@ -456,6 +501,7 @@
           pg.body.innerHTML =
             '<div class="row" style="margin-bottom:14px">' + avatar(u.name) + '<div class="grow"><b style="font-size:18px">' + esc(u.name) + (u.blocked ? ' 🚫' : '') + '</b><div class="muted small">+' + esc(uid) + ' · joined ' + fmtDate(u.joinedAt) + '</div></div><a class="iconbtn" href="tel:' + esc(uid) + '" style="color:inherit;text-decoration:none">📞</a></div>' +
             '<div class="card hero" data-script="₹"><div class="label">Wallet</div><div class="big">' + money(u.wallet) + '</div><div class="small">Earning ' + money(u.earned) + ' · Tasks ' + (u.tasksDone || 0) + '</div></div>' +
+            '<div class="card hero money" data-script="₹"><div class="label">💸 Money Wallet</div><div class="big">' + money(u.money) + '</div><div class="small">Transfer kiye: ' + money(u.sent) + '</div></div>' +
             '<div class="grid2">' + stat('Jama', money(u.deposited), 'var(--ok)') + stat('Nikasi', money(u.withdrawn), 'var(--danger)') + '</div>' +
             '<div class="grid2" style="margin-top:12px"><button class="btn" data-a="bonus">＋ Bonus / Add</button><button class="btn ghost" data-a="debit">－ Deduct</button>' +
             '<button class="btn ghost" data-a="chat">💬 Message</button><button class="btn ' + (u.blocked ? 'ok' : 'bad') + '" data-a="block">' + (u.blocked ? 'Unblock' : 'Block') + '</button>' +
@@ -468,11 +514,14 @@
             if (a === 'chat') return newChat(uid);
             if (a === 'block') { await DB.update('users/' + uid, { blocked: !u.blocked }); toast(u.blocked ? 'Unblocked' : 'Blocked'); return draw(); }
             if (a === 'edit') {
-              const r = await UI.form('Edit user', [{ k: 'name', label: 'Naam', value: u.name }, { k: 'wallet', label: 'Wallet balance (exact set karo)', type: 'number', value: u.wallet || 0 }, { k: 'earned', label: 'Total earning', type: 'number', value: u.earned || 0 }], 'Save');
+              const r = await UI.form('Edit user', [{ k: 'name', label: 'Naam', value: u.name }, { k: 'wallet', label: 'Wallet balance (exact set karo)', type: 'number', value: u.wallet || 0 }, { k: 'money', label: 'Money Wallet balance (exact set karo)', type: 'number', value: u.money || 0 }, { k: 'earned', label: 'Total earning', type: 'number', value: u.earned || 0 }], 'Save');
               if (!r) return;
               const nw = Number(r.wallet) || 0, diff = Math.round((nw - (Number(u.wallet) || 0)) * 100) / 100;
               const up = { ['users/' + uid + '/name']: r.name || u.name, ['users/' + uid + '/wallet']: nw, ['users/' + uid + '/earned']: Number(r.earned) || 0 };
               if (diff) up['txns/' + uid + '/' + DB.key()] = { type: diff > 0 ? 'bonus' : 'debit', amount: diff, note: 'Balance adjusted by admin', at: Date.now() };
+              const nm = Number(r.money) || 0, dm = Math.round((nm - (Number(u.money) || 0)) * 100) / 100;
+              up['users/' + uid + '/money'] = nm;
+              if (dm) up['txns/' + uid + '/' + DB.key() + 'm'] = { type: dm > 0 ? 'bonus' : 'debit', amount: dm, wallet: 'money', note: 'Money Wallet adjusted by admin', at: Date.now() };
               await DB.update('', up); toast('✓ Saved'); return draw();
             }
             if (a === 'del') {
@@ -481,11 +530,12 @@
               objList(threads).filter(x => x.uid === uid).forEach(x => { up['threads/' + x.id] = null; up['msgs/' + x.id] = null; });
               await DB.update('', up); toast('User deleted'); return pg.close();
             }
-            const r = await UI.form(a === 'bonus' ? 'Wallet me add karo' : 'Wallet se deduct karo', [{ k: 'amt', label: 'Amount', type: 'number' }, { k: 'note', label: 'Reason', value: a === 'bonus' ? 'Bonus' : 'Adjustment' }], 'Done');
+            const r = await UI.form(a === 'bonus' ? 'Balance add karo' : 'Balance deduct karo', [{ k: 'w', label: 'Kaunsa wallet', type: 'select', value: 'wallet', options: [{ v: 'wallet', t: 'Wallet · ' + money(u.wallet) }, { v: 'money', t: 'Money Wallet · ' + money(u.money) }] }, { k: 'amt', label: 'Amount', type: 'number' }, { k: 'note', label: 'Reason', value: a === 'bonus' ? 'Bonus' : 'Adjustment' }], 'Done');
             if (!r || !(Number(r.amt) > 0)) return;
+            const wk = r.w === 'money' ? 'money' : 'wallet';
             const amt = Number(r.amt) * (a === 'bonus' ? 1 : -1), at = Date.now();
-            const up = { ['users/' + uid + '/wallet']: DB.inc(amt), ['txns/' + uid + '/' + DB.key()]: { type: a === 'bonus' ? 'bonus' : 'debit', amount: amt, note: r.note || '', at } };
-            if (a === 'bonus') up['users/' + uid + '/earned'] = DB.inc(amt);
+            const up = { ['users/' + uid + '/' + wk]: DB.inc(amt), ['txns/' + uid + '/' + DB.key()]: { type: a === 'bonus' ? 'bonus' : 'debit', amount: amt, wallet: wk, note: r.note || '', at } };
+            if (a === 'bonus' && wk === 'wallet') up['users/' + uid + '/earned'] = DB.inc(amt);
             await DB.update('', up); toast('✓ Done'); draw();
           });
         };
@@ -567,6 +617,7 @@
           sw('allowWithdraw', 'Withdraw chalu', 'Users withdraw request bhej sakein', true) +
           sw('allowGroupChat', 'Group chat me users likh sakein', 'Band = sirf admin likhega, users padhenge', true) +
           sw('allowUserChat', 'Users private chat me reply kar sakein', 'Band = users sirf padh sakenge', true) +
+          sw('allowTransfer', 'Money transfer chalu', 'Users chat me naamo ko paise bhej sakein', true) +
           '</div><div class="sec-title">Maintenance</div><div class="list">' +
           sw('maintenance', 'Maintenance mode', 'User app band ho jayega, sirf neeche ka message dikhega', false) + '</div>' +
           '<div class="field" style="margin-top:10px"><label>Maintenance message</label><textarea class="input" data-mm>' + esc(c.maintenanceMsg || 'App abhi update ho raha hai, thodi der baad aayein 🙏') + '</textarea></div>' +
@@ -645,7 +696,7 @@
           if (a === 'reset') {
             const r = await UI.form('Confirm reset', [{ k: 'x', label: 'Confirm karne ke liye RESET likho' }], 'Reset everything');
             if (!r || r.x !== 'RESET') return toast('Cancel');
-            await DB.update('', { users: null, txns: null, userReqs: null, userSubs: null, userThreads: null, threads: null, msgs: null, group: null, groupMeta: null, deposits: null, withdraws: null, subs: null, proofImgs: null, tasks: null });
+            await DB.update('', { users: null, txns: null, userReqs: null, userSubs: null, userThreads: null, threads: null, msgs: null, group: null, groupMeta: null, deposits: null, withdraws: null, subs: null, proofImgs: null, tasks: null, transfers: null });
             return toast('✓ Sab reset ho gaya');
           }
           if (!await UI.confirm(acts.find(x => x[0] === a)[1] + '?', 'Haan')) return;

@@ -344,7 +344,8 @@
       const day = new Date(m.at).toDateString();
       if (day !== lastDay) { lastDay = day; html += '<div class="daysep">' + (day === new Date().toDateString() ? 'Today' : fmtDate(m.at)) + '</div>'; }
       const me = mine(m); const w = who ? who(m) : '';
-      html += '<div class="msg ' + (me ? 'me' : 'them') + '" data-mid="' + esc(m.id) + '">' + (w ? '<div class="who">' + esc(w) + '</div>' : '') +
+      const pay = m.pay ? '<div class="paycard"><div class="pc-top">💸 ' + (me ? 'Sent' : 'Received') + (m.src === 'money' ? ' · Money Wallet' : m.src === 'wallet' ? ' · Wallet' : '') + '</div><div class="pc-amt">' + money(m.amount) + '</div><div class="pc-ok">✓ Successful</div></div>' : '';
+      html += '<div class="msg ' + (me ? 'me' : 'them') + (m.pay ? ' paymsg' : '') + '" data-mid="' + esc(m.id) + '">' + (w ? '<div class="who">' + esc(w) + '</div>' : '') + pay +
         (m.text ? esc(m.text) : '') + (m.img ? '<img src="' + esc(m.img) + '">' : '') + '<div class="tm">' + fmtTime(m.at) + '</div></div>';
     });
     return html;
