@@ -26,6 +26,7 @@ public class Store {
     public boolean autoCenter = true;    // touch wheel returns to centre
     public float centerOffset;           // tilt calibration (radians)
     public int profile;
+    public int mode;                     // Gamepad.MODE_HID / MODE_SPP
     public String lastDevice = "";
 
     public Store(Context c) {
@@ -41,13 +42,15 @@ public class Store {
         centerOffset = sp.getFloat("center", 0f);
         profile = sp.getInt("profile", 0);
         lastDevice = sp.getString("lastDev", "");
+        mode = sp.getInt("mode", Gamepad.MODE_SPP);
+        if (!Gamepad.hidSupported()) mode = Gamepad.MODE_SPP;
     }
 
     public void saveSettings() {
         sp.edit().putBoolean("tilt", tiltSteering).putInt("range", steerRange).putInt("dz", deadzone)
                 .putInt("sens", sensitivity).putInt("smooth", smoothing).putBoolean("inv", invert)
                 .putBoolean("hap", haptics).putBoolean("ac", autoCenter).putFloat("center", centerOffset)
-                .putInt("profile", profile).putString("lastDev", lastDevice).apply();
+                .putInt("profile", profile).putString("lastDev", lastDevice).putInt("mode", mode).apply();
     }
 
     public List<Widget> loadLayout(int p) {
@@ -98,7 +101,7 @@ public class Store {
 
         // left: brake pedal + gear / brakes
         Widget brake = Widget.of(Widget.PEDAL, "BRAKE", 0.02f, 0.22f, 0.12f, 0.75f);
-        brake.axis = HidGamepad.AXIS_BRAKE; brake.color = 2; l.add(brake);
+        brake.axis = Gamepad.AXIS_BRAKE; brake.color = 2; l.add(brake);
         l.add(Widget.button("Gear +", 9, 0.155f, 0.22f, 0.15f, 0.17f, 1));
         l.add(Widget.button("Gear −", 10, 0.155f, 0.41f, 0.15f, 0.17f, 2));
         l.add(Widget.button("Park brake", 11, 0.155f, 0.60f, 0.15f, 0.17f, 6));
@@ -113,7 +116,7 @@ public class Store {
         l.add(Widget.button("Camera", 15, 0.695f, 0.60f, 0.145f, 0.17f, 0));
         l.add(Widget.button("Trailer", 16, 0.695f, 0.79f, 0.145f, 0.18f, 7));
         Widget gas = Widget.of(Widget.PEDAL, "GAS", 0.855f, 0.22f, 0.125f, 0.75f);
-        gas.axis = HidGamepad.AXIS_THROTTLE; gas.color = 1; l.add(gas);
+        gas.axis = Gamepad.AXIS_THROTTLE; gas.color = 1; l.add(gas);
         return l;
     }
 }

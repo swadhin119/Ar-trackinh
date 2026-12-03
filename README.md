@@ -6,7 +6,7 @@ Install karne ki zarurat nahi: phone (Android/iPhone) aur laptop dono pe browser
 
 ## 🚚 Naya: TruckPad – Bluetooth steering wheel
 
-Phone ko ETS2/ATS ke liye Bluetooth steering wheel + pedals + buttons banane wala app, customizable layout ke saath: **[truck-controller/README.md](truck-controller/README.md)**
+Ek phone pe game (Truckers of Europe 3), doosre purane phone (Android 5+) ko Bluetooth steering wheel + pedals + buttons banane wala app, customizable layout ke saath: **[truck-controller/README.md](truck-controller/README.md)**
 
 ## Kaise chalayein
 

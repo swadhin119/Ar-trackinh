@@ -1,51 +1,78 @@
-# TruckPad 🚚 – Phone ko Bluetooth Steering Wheel banao
+# TruckPad 🚚 – Purane phone ko Bluetooth Steering Wheel banao
 
-Euro Truck Simulator 2 / American Truck Simulator (aur koi bhi PC game jo gamepad/joystick support karta hai)
-ke liye **Android app** jo aapke phone ko ek asli **Bluetooth game controller** bana deta hai.
+Ek phone pe game (**Truckers of Europe 3** ya koi bhi truck/car game), doosre phone pe **controller** –
+Bluetooth se jude hue. Controller **Android 5.0+** pe chalta hai, game phone **Android 7.0+** (8+ best).
 
-- 📱 **Tilt steering** – phone ko steering wheel ki tarah ghumao (ya on-screen wheel ko ungli se ghumao)
-- 🦶 **Analog pedals** – Gas, Brake, Clutch (ungli upar slide karo = zyada press)
-- 🔘 **32 buttons**, D-pad (hat) aur extra slider axes
-- ✎ **Apna layout khud banao** – har control ko drag karke move, ⇲ se resize, naam/rang/button number badlo
-- 💾 **3 layout profiles** (P1/P2/P3) + clipboard se layout copy/paste (dost ko bhejo)
-- 🔗 **Bluetooth HID** – PC pe **koi software/driver nahi chahiye**, Windows ise normal "Game controller" ki tarah dekhta hai
+```
+ [Controller phone – Android 5+]  ── Bluetooth ──▶  [Game phone – Android 7+]
+  steering · pedals · buttons                        TruckPad receiver → game ki screen pe touch
+```
 
-> Android **9.0 ya upar** chahiye. Kuch phones (company ne Bluetooth HID band kiya ho to) support nahi karte –
-> app status bar mein bata dega.
+- 📱 **Tilt steering** – controller phone ko wheel ki tarah ghumao (ya on-screen wheel ungli se)
+- 🦶 **Gas, Brake, Clutch** pedals · 🔘 **32 buttons** · D-pad · slider
+- ✎ **Controller layout apne hisab se** – drag karke move, ⇲ se resize, naam/rang/button number badlo, 3 profiles
+- 🎯 **Game phone pe mapping editor** – game ke upar 🎮 bubble; markers drag karke game ke steering/pedal/buttons pe rakho
+- Game mein gamepad support ki zarurat nahi – TruckPad game ki screen pe asli ungli jaisa touch karta hai
 
-## 1. Install
-`TruckPad.apk` phone pe install karo ("Unknown apps / is source se install" allow karna padega).
-App kholo → Bluetooth permission **Allow** karo.
+## 1. Install (dono phones pe same APK)
+`TruckPad.apk` dono phones pe install karo ("Unknown apps / is source se install" allow karo).
+Pehli baar app poochega **"Ye phone kya banega?"** (Android 5/6 wala phone apne aap controller banta hai):
+- Purana phone → **🎮 Controller**
+- Game wala phone → **📱 Game phone**
 
-## 2. PC se pair karo (sirf pehli baar)
-1. App mein **🔗 Connect → ➕ Naya PC pair karo** → phone 2 minute ke liye visible ho jayega
-2. PC pe: **Settings → Bluetooth & devices → Add device → Bluetooth** → apna phone select karo → code confirm karo
-3. Status dot **green** = connected ✅
-4. Check karne ke liye: Windows mein `Win+R` → `joy.cpl` → "TruckPad Wheel" → Properties – phone ghumao, X axis hilega
+## 2. Pair + connect
+1. Dono phones ko **normal Bluetooth settings** se ek baar pair karo
+2. **Controller phone:** TruckPad khula rakho (status: "Game phone ka wait…")
+3. **Game phone:** TruckPad → **Accessibility settings kholo** → *TruckPad Game Receiver* → **ON**
+   (ye permission sirf touch karne ke liye hai, screen padhta nahi)
+4. Game phone: **Controller phone select karo** → apna purana phone choose karo
+5. Dono taraf green 🟢 = connected. Game phone pe "Live input" mein controller ka steering/buttons dikhega
 
-Agli baar app kholte hi ye last PC se auto-connect karega (nahi hua to 🔗 Connect → apna 💻 PC).
+## 3. Truckers of Europe 3 mein mapping (ek baar)
+1. Game ki settings mein steering type **Steering wheel** rakho (ya Slider / Buttons)
+2. Game kholo → screen pe **🎮 bubble** dabao → **Mapping edit karo**
+3. Har marker ko drag karke game ke usi control ke upar rakho:
+   - **Steering wheel** gola → game ke wheel ke upar; ◉ handle se size wheel jitna karo;
+     tap karke "kitna ghumana hai" (180° default) chuno
+   - **GAS**, **BRAKE** → game ke pedals pe · **B1…B16** → indicator, lights, horn, gear, etc.
+   - **＋ Add** se aur buttons/pedal/D-pad jodo · marker pe tap → delete
+4. **✓ Save** → ab controller se khelo! Bubble → ⏸ se pause kar sakte ho
 
-## 3. ETS2 / ATS mein setup
+Controller ke default buttons (game phone mapping mein yahi naam dikhenge):
+
+| Button | Kaam | Button | Kaam |
+|---|---|---|---|
+| B1 | ◀ Left indicator | B9 | Gear + |
+| B2 | Hazard | B10 | Gear − |
+| B3 | Right indicator ▶ | B11 | Parking brake |
+| B4 | Lights | B12 | Retarder |
+| B5 | High beam | B13 | Engine |
+| B6 | Horn | B14 | Cruise control |
+| B7 | Air horn | B15 | Camera |
+| B8 | Wipers | B16 | Trailer |
+
+**Notes**
+- Game phone **Android 8+** pe steering wheel smooth drag hota hai. **Android 7.x** pe sirf "Steering slider" ya
+  "Steer ◀ / ▶" buttons theek chalte hain (Android 7 mein ungli ko hold karke ghumane ka system feature nahi hai)
+- Controller 1 second tak chup rahe (Bluetooth toot jaye) to game phone saari ungliyan chhod deta hai – truck
+  apne aap gas pe nahi bhagega
+- Pedals on/off hain (10% se zyada dabaya = game ka pedal dabaa)
+
+## PC (Euro Truck Simulator 2 / ATS) ke liye
+Controller phone **Android 9+** ho to ⚙ Settings → **Direct Bluetooth gamepad** chuno – PC use normal
+game controller ki tarah dekhta hai (koi software nahi). PC pe: Settings → Bluetooth → Add device → phone.
+Check: `Win+R` → `joy.cpl`.
+
+### ETS2 / ATS mein setup
 1. Game → **Options → Controls** → naya profile banao
 2. Input mein **Keyboard + Joystick** (ya "Wheel") choose karo, device mein TruckPad select karo
 3. **Steering** = Joy X axis · **Throttle** = Y axis · **Brake** = Z axis · **Clutch** = Rx axis
    - Pedals chhode hue -100% pe rehte hain (full range). Agar game mein pedal ulta chale to us axis pe "Invert" lagao
 4. Baaki actions pe click karke app ka button dabao – game khud number pakad lega
 
-Default layout ke buttons:
+Button numbers upar wali table jaise hi hain.
 
-| Button | Kaam | Button | Kaam |
-|---|---|---|---|
-| B1 | ◀ Left indicator | B9 | Gear + (shift up) |
-| B2 | Hazard lights | B10 | Gear − (shift down) |
-| B3 | Right indicator ▶ | B11 | Parking brake |
-| B4 | Lights | B12 | Retarder |
-| B5 | High beam | B13 | Engine start/stop |
-| B6 | Horn | B14 | Cruise control |
-| B7 | Air horn | B15 | Camera change |
-| B8 | Wipers | B16 | Trailer attach/detach |
-
-## 4. Layout apne hisab se banao
+## Controller layout apne hisab se banao
 **✎ Layout** dabao:
 - Kisi bhi control ko **drag** karke kahin bhi rakho
 - Select karke neeche-right ke **⇲** kone se **resize** karo
@@ -56,7 +83,7 @@ Default layout ke buttons:
 
 **P1/P2/P3** dabake alag-alag layouts ke beech switch karo (jaise ek truck ke liye, ek car game ke liye).
 
-## 5. Steering settings (⚙)
+## Steering settings (⚙)
 | Setting | Matlab |
 |---|---|
 | Tilt / Touch | Phone ghumake steer karo, ya screen ka wheel ungli se ghumao |
@@ -77,6 +104,9 @@ echo "sdk.dir=/path/to/android-sdk" > local.properties
 ```
 
 ### Technical
-Phone Android ke `BluetoothHidDevice` API se ek standard HID gamepad ban jata hai:
-32 buttons, 1 hat switch, 6 axes (16-bit) – X steering, Y throttle, Z brake, Rx clutch, Ry/Rz aux.
-Report ~125 Hz tak bheji jaati hai (sirf jab kuch badle).
+- Controller → game phone: Bluetooth SPP/RFCOMM (UUID 00001101-…), 20-byte frame `A5 5A | 17-byte report | checksum`,
+  ~125 Hz tak (sirf change pe) + 250 ms keep-alive
+- Report: 32 buttons, 1 hat, 6 axes (16-bit) – X steering, Y throttle, Z brake, Rx clutch, Ry/Rz aux
+- Game phone: `AccessibilityService.dispatchGesture` se multi-finger touch; Android 8+ pe `continueStroke`
+  se ungli hold rehti hai aur wheel pe gol ghumti hai
+- Android 9+ controller: `BluetoothHidDevice` se direct HID gamepad mode bhi hai (PC ke liye)

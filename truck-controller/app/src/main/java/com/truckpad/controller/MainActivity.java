@@ -44,12 +44,12 @@ import java.util.List;
 import java.util.Set;
 
 @SuppressLint("MissingPermission")
-public class MainActivity extends Activity implements SensorEventListener, HidGamepad.Listener, ControllerView.Listener {
+public class MainActivity extends Activity implements SensorEventListener, Gamepad.Listener, ControllerView.Listener {
 
     private static final int REQ_PERMS = 1, REQ_ENABLE_BT = 2, REQ_DISCOVERABLE = 3;
 
     private Store store;
-    private HidGamepad pad;
+    private Gamepad pad;
     private ControllerView view;
     private SensorManager sensors;
     private Sensor gravitySensor;
@@ -65,10 +65,16 @@ public class MainActivity extends Activity implements SensorEventListener, HidGa
 
     @Override protected void onCreate(Bundle b) {
         super.onCreate(b);
+        String role = getSharedPreferences("truckpad", MODE_PRIVATE).getString("role", "");
+        if (role.equals("game") && Build.VERSION.SDK_INT >= 24) {
+            startActivity(new Intent(this, ReceiverActivity.class));
+            finish();
+            return;
+        }
         dp = getResources().getDisplayMetrics().density;
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         store = new Store(this);
-        pad = new HidGamepad(this, this);
+        pad = new Gamepad(this, this);
         view = new ControllerView(this, store, pad);
         view.setListener(this);
         view.setWidgets(store.loadLayout(store.profile));
@@ -86,7 +92,8 @@ public class MainActivity extends Activity implements SensorEventListener, HidGa
         root.addView(view, new LinearLayout.LayoutParams(-1, 0, 1f));
         setContentView(root);
         hideSystemBars();
-        ensurePermissionsAndStart();
+        if (role.isEmpty() && Build.VERSION.SDK_INT >= 24) askRole();
+        else ensurePermissionsAndStart();
     }
 
     // ------------------------------------------------------------------ top bars
@@ -204,8 +211,8 @@ public class MainActivity extends Activity implements SensorEventListener, HidGa
             startActivityForResult(new Intent(BluetoothAdapter.ACTION_REQUEST_ENABLE), REQ_ENABLE_BT);
             return;
         }
-        pad.start();
-        if (!store.lastDevice.isEmpty()) {
+        pad.start(store.mode);
+        if (pad.getMode() == Gamepad.MODE_HID && !store.lastDevice.isEmpty()) {
             try { pad.connect(a.getRemoteDevice(store.lastDevice)); } catch (Exception ignored) { }
         }
     }
@@ -228,10 +235,12 @@ public class MainActivity extends Activity implements SensorEventListener, HidGa
         } else if (code == REQ_DISCOVERABLE && result != RESULT_CANCELED) {
             new AlertDialog.Builder(this)
                     .setTitle("PC se pair karo")
-                    .setMessage("Ab PC pe:\nSettings → Bluetooth & devices → Add device → Bluetooth\n\n"
-                            + "List mein apna phone (" + safeName() + ") select karo aur dono taraf code confirm karo.\n\n"
-                            + "Pairing ke baad PC isse \"Game controller\" ki tarah dekhega. "
-                            + "Agar auto-connect na ho to yahan 🔗 Connect → apna PC choose karo.")
+                    .setMessage("Ab game phone (ya PC) ki Bluetooth settings mein naya device pair karo.\n\n"
+                            + "List mein ye phone (" + safeName() + ") select karo aur dono taraf code confirm karo.\n\n"
+                            + (pad.getMode() == Gamepad.MODE_HID
+                            ? "Pairing ke baad PC isse \"Game controller\" ki tarah dekhega. "
+                            + "Agar auto-connect na ho to yahan 🔗 Connect → apna PC choose karo."
+                            : "Pairing ke baad game phone ke TruckPad mein ye phone controller ke roop mein select karo."))
                     .setPositiveButton("OK", null).show();
         }
     }
@@ -244,7 +253,7 @@ public class MainActivity extends Activity implements SensorEventListener, HidGa
         statusText.setText(status);
         ((GradientDrawable) statusDot.getBackground()).setColor(
                 connected ? 0xFF43A047 : (pad.isRegistered() ? 0xFFF9A825 : 0xFFC62828));
-        if (connected && pad.getHost() != null) {
+        if (connected && pad.getHost() != null && pad.getMode() == Gamepad.MODE_HID) {
             store.lastDevice = pad.getHost().getAddress();
             store.saveSettings();
         }
@@ -253,11 +262,12 @@ public class MainActivity extends Activity implements SensorEventListener, HidGa
     private void showConnectDialog() {
         BluetoothAdapter a = pad.getAdapter();
         if (a == null || !a.isEnabled()) { ensurePermissionsAndStart(); return; }
-        if (!pad.isRegistered()) pad.start();
+        if (!pad.isRegistered()) pad.start(store.mode);
+        if (pad.getMode() == Gamepad.MODE_SPP) { showSppConnectHelp(); return; }
         List<BluetoothDevice> devices = new ArrayList<>();
         List<String> names = new ArrayList<>();
         names.add("➕ Naya PC pair karo (phone visible karo)");
-        if (pad.isConnected()) names.add("✖ Disconnect " + HidGamepad.name(pad.getHost()));
+        if (pad.isConnected()) names.add("✖ Disconnect " + Gamepad.name(pad.getHost()));
         int fixed = names.size();
         Set<BluetoothDevice> bonded = a.getBondedDevices();
         List<BluetoothDevice> others = new ArrayList<>();
@@ -270,16 +280,14 @@ public class MainActivity extends Activity implements SensorEventListener, HidGa
         for (BluetoothDevice d : devices) {
             BluetoothClass c = d.getBluetoothClass();
             boolean pc = c != null && c.getMajorDeviceClass() == BluetoothClass.Device.Major.COMPUTER;
-            names.add((pc ? "💻 " : "📱 ") + HidGamepad.name(d)
+            names.add((pc ? "💻 " : "📱 ") + Gamepad.name(d)
                     + (d.getAddress().equals(store.lastDevice) ? "  (last)" : ""));
         }
         new AlertDialog.Builder(this)
                 .setTitle("PC se connect karo")
                 .setItems(names.toArray(new String[0]), (dlg, which) -> {
                     if (which == 0) {
-                        Intent i = new Intent(BluetoothAdapter.ACTION_REQUEST_DISCOVERABLE);
-                        i.putExtra(BluetoothAdapter.EXTRA_DISCOVERABLE_DURATION, 120);
-                        startActivityForResult(i, REQ_DISCOVERABLE);
+                        requestDiscoverable();
                     } else if (which < fixed) {
                         pad.disconnect();
                         store.lastDevice = "";
@@ -293,6 +301,58 @@ public class MainActivity extends Activity implements SensorEventListener, HidGa
                 })
                 .setNegativeButton("Close", null)
                 .show();
+    }
+
+    private void requestDiscoverable() {
+        Intent i = new Intent(BluetoothAdapter.ACTION_REQUEST_DISCOVERABLE);
+        i.putExtra(BluetoothAdapter.EXTRA_DISCOVERABLE_DURATION, 120);
+        startActivityForResult(i, REQ_DISCOVERABLE);
+    }
+
+    /** Android 5–8 (or SPP mode): the PC receiver app connects to the phone. */
+    /** First launch on Android 7+: is this the controller or the phone that runs the game? */
+    private void askRole() {
+        new AlertDialog.Builder(this)
+                .setTitle("Ye phone kya banega?")
+                .setCancelable(false)
+                .setItems(new String[]{
+                        "🎮 Controller (steering, pedals, buttons)",
+                        "📱 Game phone (is phone pe game chalega)"}, (d, which) -> {
+                    if (which == 0) {
+                        getSharedPreferences("truckpad", MODE_PRIVATE).edit().putString("role", "controller").apply();
+                        ensurePermissionsAndStart();
+                    } else switchToGamePhone();
+                }).show();
+    }
+
+    private void switchToGamePhone() {
+        if (Build.VERSION.SDK_INT < 24) {
+            toast("Game phone mode ke liye Android 7+ chahiye – ye phone controller hi rahega");
+            return;
+        }
+        getSharedPreferences("truckpad", MODE_PRIVATE).edit().putString("role", "game").apply();
+        pad.stop();
+        startActivity(new Intent(this, ReceiverActivity.class));
+        finish();
+    }
+
+    private void showSppConnectHelp() {
+        String state = pad.isConnected()
+                ? "✅ Connected: " + Gamepad.name(pad.getHost()) + "\n\n"
+                : "⏳ Game phone ka wait ho raha hai\n\n";
+        AlertDialog.Builder b = new AlertDialog.Builder(this)
+                .setTitle("Game phone se connect karo")
+                .setMessage(state
+                        + "1. Dono phones ko normal Bluetooth settings se pair karo (ya yahan '➕ Pair' dabao, "
+                        + "phir game phone ki Bluetooth settings mein is phone ko choose karo).\n\n"
+                        + "2. Game phone pe bhi TruckPad install karo → 'Game phone' choose karo → "
+                        + "Accessibility ON karo → controller mein is phone (" + safeName() + ") ko select karo.\n\n"
+                        + "3. Game phone khud is phone se connect karega. Ye app khula rakho.\n\n"
+                        + "4. Game kholo → 🎮 bubble → Mapping edit karo → markers ko game ke steering/pedal/buttons pe rakho.")
+                .setPositiveButton("➕ Pair", (d, w) -> requestDiscoverable())
+                .setNegativeButton("Close", null);
+        if (pad.isConnected()) b.setNeutralButton("✖ Disconnect", (d, w) -> pad.disconnect());
+        b.show();
     }
 
     // ------------------------------------------------------------------ tilt steering
@@ -394,6 +454,31 @@ public class MainActivity extends Activity implements SensorEventListener, HidGa
         rg.setOnCheckedChangeListener((g, id) -> store.tiltSteering = id == tilt.getId());
         col.addView(rg);
 
+        col.addView(label("Connection mode"));
+        if (Gamepad.hidSupported()) {
+            RadioGroup mg = new RadioGroup(this);
+            RadioButton hidRb = new RadioButton(this);
+            hidRb.setText("🎮 Direct Bluetooth gamepad (PC ya gamepad-support wale games)");
+            hidRb.setId(View.generateViewId());
+            RadioButton sppRb = new RadioButton(this);
+            sppRb.setText("📱 Game phone mode – doosre phone pe TruckPad receiver (har game ke saath)");
+            sppRb.setId(View.generateViewId());
+            mg.addView(hidRb);
+            mg.addView(sppRb);
+            mg.check(store.mode == Gamepad.MODE_HID ? hidRb.getId() : sppRb.getId());
+            mg.setOnCheckedChangeListener((g, id) -> {
+                store.mode = id == hidRb.getId() ? Gamepad.MODE_HID : Gamepad.MODE_SPP;
+                store.saveSettings();
+                pad.start(store.mode);
+            });
+            col.addView(mg);
+        } else {
+            TextView t = label("📱 Game phone mode – Android " + Build.VERSION.RELEASE
+                    + ": game wale phone pe TruckPad 'Game phone' mode mein chalao, wo is phone se connect karega.");
+            t.setTextSize(12);
+            col.addView(t);
+        }
+
         addSeek(col, "Steering range (full lock)", "°", 20, 540, store.steerRange, v -> store.steerRange = v);
         addSeek(col, "Deadzone (center)", "%", 0, 20, store.deadzone, v -> store.deadzone = v);
         addSeek(col, "Sensitivity (50 = linear, kam = center pe smooth)", "", 0, 100, store.sensitivity, v -> store.sensitivity = v);
@@ -405,7 +490,7 @@ public class MainActivity extends Activity implements SensorEventListener, HidGa
         CheckBox hap = check(col, "Button dabane pe vibration", store.haptics);
         hap.setOnCheckedChangeListener((b, c) -> store.haptics = c);
 
-        TextView help = label("Game mein button numbers B1…B32 aur axes (X = steering, Y = gas, Z = brake, "
+        TextView help = label("Android: " + Build.VERSION.RELEASE + " · Game mein button numbers B1…B32 aur axes (X = steering, Y = gas, Z = brake, "
                 + "Rx = clutch) dikhenge. ETS2 mein Options → Controls mein inhe bind karo.");
         help.setTextSize(12);
         col.addView(help);
@@ -414,7 +499,7 @@ public class MainActivity extends Activity implements SensorEventListener, HidGa
                 .setTitle("⚙ Settings")
                 .setView(scroll(col))
                 .setPositiveButton("Save", (d, w) -> store.saveSettings())
-                .setNeutralButton("🎯 Center", (d, w) -> { store.saveSettings(); calibrateCenter(); })
+                .setNeutralButton("📱 Game phone mode", (d, w) -> { store.saveSettings(); switchToGamePhone(); })
                 .setOnDismissListener(d -> { store.saveSettings(); hideSystemBars(); })
                 .show();
     }
@@ -430,13 +515,13 @@ public class MainActivity extends Activity implements SensorEventListener, HidGa
                         case Widget.BUTTON:
                             g.w = 0.14f; g.h = 0.17f; g.button = nextFreeButton(); g.label = "Btn " + g.button; break;
                         case Widget.PEDAL:
-                            g.w = 0.12f; g.h = 0.55f; g.axis = HidGamepad.AXIS_CLUTCH; g.label = "CLUTCH"; g.color = 3; break;
+                            g.w = 0.12f; g.h = 0.55f; g.axis = Gamepad.AXIS_CLUTCH; g.label = "CLUTCH"; g.color = 3; break;
                         case Widget.WHEEL:
                             g.w = 0.3f; g.h = 0.5f; break;
                         case Widget.DPAD:
                             g.w = 0.2f; g.h = 0.4f; g.label = ""; break;
                         case Widget.SLIDER:
-                            g.w = 0.3f; g.h = 0.12f; g.axis = HidGamepad.AXIS_AUX1; g.label = "Look"; break;
+                            g.w = 0.3f; g.h = 0.12f; g.axis = Gamepad.AXIS_AUX1; g.label = "Look"; break;
                     }
                     g.x = Math.min(g.x, 1 - g.w); g.y = Math.min(g.y, 1 - g.h);
                     view.getWidgets().add(g);
@@ -494,8 +579,8 @@ public class MainActivity extends Activity implements SensorEventListener, HidGa
             col.addView(btnSp);
             toggle = check(col, "Toggle (ek tap = ON, dusra tap = OFF)", g.toggle);
         }
-        String[] axisNames = new String[HidGamepad.AXIS_COUNT - 1];
-        System.arraycopy(HidGamepad.AXIS_NAMES, 1, axisNames, 0, axisNames.length);
+        String[] axisNames = new String[Gamepad.AXIS_COUNT - 1];
+        System.arraycopy(Gamepad.AXIS_NAMES, 1, axisNames, 0, axisNames.length);
         if (g.type == Widget.PEDAL || g.type == Widget.SLIDER) {
             col.addView(label("Axis"));
             axisSp = spinner(axisNames, g.axis - 1);

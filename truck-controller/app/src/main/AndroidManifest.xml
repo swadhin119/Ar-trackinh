@@ -27,5 +27,26 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+
+        <!-- Game phone: settings / status screen -->
+        <activity
+            android:name=".ReceiverActivity"
+            android:exported="false"
+            android:theme="@android:style/Theme.Material"
+            android:label="TruckPad Game Phone" />
+
+        <!-- Game phone: turns controller input into touches on the game -->
+        <service
+            android:name=".ReceiverService"
+            android:label="@string/acc_label"
+            android:exported="true"
+            android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
+            <intent-filter>
+                <action android:name="android.accessibilityservice.AccessibilityService" />
+            </intent-filter>
+            <meta-data
+                android:name="android.accessibilityservice"
+                android:resource="@xml/accessibility_service" />
+        </service>
     </application>
 </manifest>

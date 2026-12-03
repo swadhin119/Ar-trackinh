@@ -1,0 +1,4 @@
+<resources>
+    <string name="acc_label">TruckPad Game Receiver</string>
+    <string name="acc_desc">Doosre phone (TruckPad controller) ke steering, pedal aur buttons ko is phone ke game (jaise Truckers of Europe 3) ki screen pe touch ki tarah dabata hai. Ye sirf touch karta hai, screen ka content nahi padhta.</string>
+</resources>

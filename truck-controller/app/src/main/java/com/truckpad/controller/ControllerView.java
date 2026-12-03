@@ -23,7 +23,7 @@ public class ControllerView extends View {
     }
 
     private final Store store;
-    private final HidGamepad pad;
+    private final Gamepad pad;
     private Listener listener;
     private List<Widget> widgets = new ArrayList<>();
 
@@ -51,7 +51,7 @@ public class ControllerView extends View {
     private final Path path = new Path();
     private final float dp;
 
-    public ControllerView(Context c, Store store, HidGamepad pad) {
+    public ControllerView(Context c, Store store, Gamepad pad) {
         super(c);
         this.store = store;
         this.pad = pad;
@@ -76,7 +76,7 @@ public class ControllerView extends View {
         selected = null;
         touchOwner.clear();
         wheelTouch.clear();
-        for (Widget g : widgets) { g.pressed = false; g.latched = false; g.value = 0; g.hat = HidGamepad.HAT_CENTER; }
+        for (Widget g : widgets) { g.pressed = false; g.latched = false; g.value = 0; g.hat = Gamepad.HAT_CENTER; }
         pad.releaseAll();
         invalidate();
     }
@@ -111,15 +111,15 @@ public class ControllerView extends View {
         float alpha = 1f - Math.min(0.9f, store.smoothing / 100f);
         steerOut += alpha * (target - steerOut);
         if (editMode) steerOut = 0;
-        pad.setAxis(HidGamepad.AXIS_STEER, steerOut);
+        pad.setAxis(Gamepad.AXIS_STEER, steerOut);
 
         if (editMode) return;
 
         // ---- buttons / pedals / hat
         int mask = 0;
-        int hat = HidGamepad.HAT_CENTER;
-        float[] ax = new float[HidGamepad.AXIS_COUNT];
-        boolean[] used = new boolean[HidGamepad.AXIS_COUNT];
+        int hat = Gamepad.HAT_CENTER;
+        float[] ax = new float[Gamepad.AXIS_COUNT];
+        boolean[] used = new boolean[Gamepad.AXIS_COUNT];
         for (Widget g : widgets) {
             switch (g.type) {
                 case Widget.BUTTON:
@@ -138,11 +138,11 @@ public class ControllerView extends View {
                     used[g.axis] = true;
                     break;
                 case Widget.DPAD:
-                    if (g.hat != HidGamepad.HAT_CENTER) hat = g.hat;
+                    if (g.hat != Gamepad.HAT_CENTER) hat = g.hat;
                     break;
             }
         }
-        for (int i = 1; i < HidGamepad.AXIS_COUNT; i++) if (used[i]) pad.setAxis(i, ax[i]);
+        for (int i = 1; i < Gamepad.AXIS_COUNT; i++) if (used[i]) pad.setAxis(i, ax[i]);
         for (int b = 1; b <= 32; b++) pad.setButton(b, (mask & (1 << (b - 1))) != 0);
         pad.setHat(hat);
     }
@@ -300,7 +300,7 @@ public class ControllerView extends View {
         String[] arrows = {"▲", "▶", "▼", "◀"};
         for (int i = 0; i < 4; i++) {
             int hatDir = i * 2;
-            boolean act = g.hat != HidGamepad.HAT_CENTER &&
+            boolean act = g.hat != Gamepad.HAT_CENTER &&
                     (g.hat == hatDir || g.hat == (hatDir + 1) % 8 || g.hat == (hatDir + 7) % 8);
             double ang = Math.toRadians(-90 + i * 90);
             float ax = cx + (float) Math.cos(ang) * rad * 0.62f, ay = cy + (float) Math.sin(ang) * rad * 0.62f;
@@ -424,13 +424,13 @@ public class ControllerView extends View {
                 float dx = x - (left + w / 2), dy = y - (top + h / 2);
                 float rad = Math.min(w, h) * 0.5f;
                 int old = g.hat;
-                if (Math.hypot(dx, dy) < rad * 0.22f) g.hat = HidGamepad.HAT_CENTER;
+                if (Math.hypot(dx, dy) < rad * 0.22f) g.hat = Gamepad.HAT_CENTER;
                 else {
                     double ang = Math.toDegrees(Math.atan2(dx, -dy)); // 0 = up, clockwise
                     if (ang < 0) ang += 360;
                     g.hat = (int) Math.round(ang / 45.0) % 8;
                 }
-                if (old != g.hat && g.hat != HidGamepad.HAT_CENTER && old != HidGamepad.HAT_CENTER) buzz();
+                if (old != g.hat && g.hat != Gamepad.HAT_CENTER && old != Gamepad.HAT_CENTER) buzz();
                 break;
             }
             case Widget.WHEEL: {
@@ -452,7 +452,7 @@ public class ControllerView extends View {
         g.pressed = false;
         switch (g.type) {
             case Widget.PEDAL: g.value = 0; break;
-            case Widget.DPAD: g.hat = HidGamepad.HAT_CENTER; break;
+            case Widget.DPAD: g.hat = Gamepad.HAT_CENTER; break;
             case Widget.WHEEL: wheelTouch.remove(id); break;
         }
     }

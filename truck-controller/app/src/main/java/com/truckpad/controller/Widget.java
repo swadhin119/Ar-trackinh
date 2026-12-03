@@ -17,7 +17,7 @@ public class Widget {
     public String label = "";
     public int button = 1;        // BUTTON: HID button 1..32
     public boolean toggle;        // BUTTON: latch on/off instead of hold
-    public int axis;              // PEDAL / SLIDER: HidGamepad.AXIS_*
+    public int axis;              // PEDAL / SLIDER: Gamepad.AXIS_*
     public boolean digital;       // PEDAL: full press on touch
     public boolean springBack = true; // SLIDER: return to centre on release
     public int color;             // index into COLORS
@@ -26,7 +26,7 @@ public class Widget {
     transient boolean pressed;
     transient boolean latched;
     transient float value;        // pedal 0..1, slider -1..1
-    transient int hat = HidGamepad.HAT_CENTER;
+    transient int hat = Gamepad.HAT_CENTER;
 
     public Widget() { }
 
