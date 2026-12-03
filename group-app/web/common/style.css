@@ -282,3 +282,4 @@ select.input { appearance: none; }
 .bars .b i { display: block; width: 100%; max-width: 26px; border-radius: 6px 6px 3px 3px; background: var(--accent); min-height: 3px; transition: height .6s var(--ease); }
 .bars .b small { font-size: 10.5px; color: var(--muted); }
 .bars .b em { font-style: normal; font-size: 10px; color: var(--muted); white-space: nowrap; }
+.item > svg { width: 22px; height: 22px; flex: none; }

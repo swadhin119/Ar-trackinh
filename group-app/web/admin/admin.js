@@ -275,8 +275,14 @@
     UI.page({
       titleHtml: '<span class="row" style="gap:10px">' + avatar(p.name, 'sm', p.color) + '<span style="min-width:0"><span class="ellipsis" style="display:block;font-size:15px">' + esc(p.name) + '</span><span class="muted small ellipsis" style="display:block;font-weight:400">to ' + esc(u.name) + '</span></span></span>',
       render: (pg) => {
-        pg.actions.innerHTML = '<button class="iconbtn" data-u>' + icon('users') + '</button>';
+        pg.actions.innerHTML = '<button class="iconbtn" data-u>' + icon('users') + '</button><button class="iconbtn" data-del style="color:var(--danger)">' + icon('trash') + '</button>';
         pg.actions.querySelector('[data-u]').onclick = () => userPage(uid);
+        pg.actions.querySelector('[data-del]').onclick = async () => {
+          if (!await UI.confirm('Ye poora chat (' + p.name + ' ↔ ' + u.name + ') dono taraf se delete karein?', 'Delete chat')) return;
+          await DB.update('', { ['msgs/' + cid]: null, ['threads/' + cid]: null, ['userThreads/' + uid + '/' + pid]: null });
+          delete threads[cid]; toast('Chat deleted'); pg.close();
+        };
+        msgActions(pg, 'msgs/' + cid, () => w);
         const c = UI.chatPage(pg, async (text, img) => {
           const at = Date.now(), last = img ? '📷 Photo' : text.slice(0, 80);
           await DB.push('msgs/' + cid, { by: 'a', text, img: img || '', at });
@@ -305,6 +311,12 @@
         const ps = objList(personas).sort((a, b) => a.name.localeCompare(b.name));
         let asId = localStorage.getItem('bg_group_as') || 'admin';
         pg.actions.innerHTML = '<select class="input" style="padding:8px 10px;max-width:150px;font-size:13px" data-as><option value="admin">As: Admin</option>' + ps.map(p => '<option value="' + p.id + '"' + (p.id === asId ? ' selected' : '') + '>As: ' + esc(p.name) + '</option>').join('') + '</select>';
+        pg.actions.insertAdjacentHTML('beforeend', '<button class="iconbtn" data-clr style="color:var(--danger)">' + icon('trash') + '</button>');
+        pg.actions.querySelector('[data-clr]').onclick = async () => {
+          if (!await UI.confirm('Poora group chat clear karein? Sab messages sabke liye hat jayenge.', 'Clear')) return;
+          await DB.update('', { group: null, groupMeta: null }); w.clear(); toast('Group chat cleared');
+        };
+        msgActions(pg, 'group', () => w);
         const sel = pg.actions.querySelector('[data-as]');
         sel.onchange = () => { asId = sel.value; localStorage.setItem('bg_group_as', asId); };
         const c = UI.chatPage(pg, async (text, img) => {
@@ -320,6 +332,21 @@
           localStorage.setItem('bg_admin_group_seen', Date.now());
         }, 2500);
       }
+    });
+  }
+
+  /** Tap any message in an admin chat to copy or delete it (deletes for everyone). */
+  function msgActions(pg, path, getW) {
+    pg.body.addEventListener('click', (e) => {
+      const m = e.target.closest('.msg'); if (!m || !m.dataset.mid) return;
+      const id = m.dataset.mid;
+      UI.sheet('Message', '<div class="list"><div class="item" data-a="copy">📋<span class="grow">Copy text</span></div><div class="item" data-a="del" style="color:var(--danger)">' + icon('trash') + '<span class="grow">Delete for everyone</span></div></div>', (sh, close) => {
+        sh.querySelectorAll('[data-a]').forEach(b => b.onclick = async () => {
+          close();
+          if (b.dataset.a === 'copy') { try { await navigator.clipboard.writeText(m.childNodes[m.querySelector('.who') ? 1 : 0].textContent || ''); toast('Copied'); } catch (x) { toast('Copy nahi hua'); } return; }
+          await DB.remove(path + '/' + id); getW().drop(id); toast('Deleted');
+        });
+      });
     });
   }
 
@@ -378,12 +405,15 @@
   // ---------------- MORE ----------------
   function renderMore(el) {
     const items = [
-      ['users', 'users', 'Users', 'Sab members, wallet, block'],
+      ['control', 'gear', 'App control', 'Features on/off, maintenance, sabko logout'],
+      ['broadcast', 'send', 'Broadcast message', 'Ek naam se sab users ko message'],
+      ['users', 'users', 'Users', 'Sab members, wallet, block, delete'],
       ['names', 'chat', 'Chat names (' + Object.keys(personas).length + ')', '50+ naam jinse aap message karte ho'],
       ['earn', 'chart', 'Total earning', 'Jama, nikasi, payouts ka hisaab'],
       ['calc', 'calc', 'Calculator', ''],
       ['settings', 'gear', 'Settings', 'Group naam, UPI, password, notice, server'],
-      ['theme', 'moon', 'Light / Dark theme', '']
+      ['theme', 'moon', 'Light / Dark theme', ''],
+      ['data', 'trash', 'Data tools', 'Chats / requests saaf karo, reset']
     ];
     el.innerHTML = '<div class="list">' + items.map(i => '<div class="item" data-a="' + i[0] + '"><div class="avatar sm" style="background:var(--card);color:var(--accent)">' + icon(i[1]).replace('<svg', '<svg style="width:20px;height:20px"') + '</div><div class="grow"><b>' + esc(i[2]) + '</b>' + (i[3] ? '<div class="muted small">' + esc(i[3]) + '</div>' : '') + '</div><span class="muted">›</span></div>').join('') + '</div>' +
       '<p class="muted small" style="text-align:center;margin-top:20px">' + (DB.cloud ? '🟢 Online · ' + esc(DB.url.replace(/^https:\/\//, '')) : '🟡 Demo mode — Settings me Firebase URL daalo') + '</p>';
@@ -391,6 +421,7 @@
       const a = b.dataset.a;
       if (a === 'users') usersPage(); else if (a === 'names') namesPage(); else if (a === 'earn') earningsPage();
       else if (a === 'calc') calcPage(); else if (a === 'settings') settingsPage(); else if (a === 'theme') UI.toggleTheme();
+      else if (a === 'control') controlPage(); else if (a === 'broadcast') broadcastPage(); else if (a === 'data') dataPage();
     });
   }
 
@@ -427,12 +458,29 @@
             '<div class="card hero" data-script="₹"><div class="label">Wallet</div><div class="big">' + money(u.wallet) + '</div><div class="small">Earning ' + money(u.earned) + ' · Tasks ' + (u.tasksDone || 0) + '</div></div>' +
             '<div class="grid2">' + stat('Jama', money(u.deposited), 'var(--ok)') + stat('Nikasi', money(u.withdrawn), 'var(--danger)') + '</div>' +
             '<div class="grid2" style="margin-top:12px"><button class="btn" data-a="bonus">＋ Bonus / Add</button><button class="btn ghost" data-a="debit">－ Deduct</button>' +
-            '<button class="btn ghost" data-a="chat">💬 Message</button><button class="btn ' + (u.blocked ? 'ok' : 'bad') + '" data-a="block">' + (u.blocked ? 'Unblock' : 'Block') + '</button></div>' +
+            '<button class="btn ghost" data-a="chat">💬 Message</button><button class="btn ' + (u.blocked ? 'ok' : 'bad') + '" data-a="block">' + (u.blocked ? 'Unblock' : 'Block') + '</button>' +
+            '<button class="btn ghost" data-a="edit">✏️ Edit naam / wallet</button><button class="btn ghost" data-a="del" style="color:var(--danger)">🗑 Delete user</button></div>' +
+            '<div class="sec-title">Is user ke chats</div><div class="list">' + (objList(threads).filter(x => x.uid === uid).sort((a, b) => (b.at || 0) - (a.at || 0)).map(x => '<div class="item" data-th="' + esc(x.pid) + '">' + avatar(x.pname, 'sm', (personas[x.pid] || {}).color) + '<div class="grow"><b class="ellipsis">' + esc(x.pname) + '</b><div class="muted small ellipsis">' + esc(x.last || '') + '</div></div><span class="muted small">' + fmtWhen(x.at) + '</span></div>').join('') || '<div class="muted small" style="padding:0 4px">Koi chat nahi</div>') + '</div>' +
             '<div class="sec-title">Transactions</div><div class="list">' + (txl.map(x => '<div class="item" style="cursor:default"><div class="grow"><div class="ellipsis">' + esc(x.note || x.type) + '</div><div class="muted small">' + fmtWhen(x.at) + '</div></div><b class="' + (x.amount >= 0 ? 'pos' : 'neg') + '">' + (x.amount >= 0 ? '+' : '') + money(x.amount) + '</b></div>').join('') || '<div class="empty">—</div>') + '</div>';
+          pg.body.querySelectorAll('[data-th]').forEach(b => b.onclick = () => openThread(b.dataset.th, uid));
           pg.body.querySelectorAll('[data-a]').forEach(b => b.onclick = async () => {
             const a = b.dataset.a;
             if (a === 'chat') return newChat(uid);
             if (a === 'block') { await DB.update('users/' + uid, { blocked: !u.blocked }); toast(u.blocked ? 'Unblocked' : 'Blocked'); return draw(); }
+            if (a === 'edit') {
+              const r = await UI.form('Edit user', [{ k: 'name', label: 'Naam', value: u.name }, { k: 'wallet', label: 'Wallet balance (exact set karo)', type: 'number', value: u.wallet || 0 }, { k: 'earned', label: 'Total earning', type: 'number', value: u.earned || 0 }], 'Save');
+              if (!r) return;
+              const nw = Number(r.wallet) || 0, diff = Math.round((nw - (Number(u.wallet) || 0)) * 100) / 100;
+              const up = { ['users/' + uid + '/name']: r.name || u.name, ['users/' + uid + '/wallet']: nw, ['users/' + uid + '/earned']: Number(r.earned) || 0 };
+              if (diff) up['txns/' + uid + '/' + DB.key()] = { type: diff > 0 ? 'bonus' : 'debit', amount: diff, note: 'Balance adjusted by admin', at: Date.now() };
+              await DB.update('', up); toast('✓ Saved'); return draw();
+            }
+            if (a === 'del') {
+              if (!await UI.confirm('"' + u.name + '" ko poori tarah delete karein? Wallet, history aur chats sab hat jayenge.', 'Delete')) return;
+              const up = { ['users/' + uid]: null, ['txns/' + uid]: null, ['userReqs/' + uid]: null, ['userSubs/' + uid]: null, ['userThreads/' + uid]: null };
+              objList(threads).filter(x => x.uid === uid).forEach(x => { up['threads/' + x.id] = null; up['msgs/' + x.id] = null; });
+              await DB.update('', up); toast('User deleted'); return pg.close();
+            }
             const r = await UI.form(a === 'bonus' ? 'Wallet me add karo' : 'Wallet se deduct karo', [{ k: 'amt', label: 'Amount', type: 'number' }, { k: 'note', label: 'Reason', value: a === 'bonus' ? 'Bonus' : 'Adjustment' }], 'Done');
             if (!r || !(Number(r.amt) > 0)) return;
             const amt = Number(r.amt) * (a === 'bonus' ? 1 : -1), at = Date.now();
@@ -501,6 +549,117 @@
           '<div class="sec-title">Overall</div><div class="grid2">' + stat('Total jama', money(sum(D)), 'var(--ok)') + stat('Total nikasi', money(sum(W)), 'var(--danger)') + stat('Task payouts + bonus', money(sum(us, x => x.earned)), 'var(--accent)') + stat('Users', us.length, 'var(--accent2)') + '</div>' +
           '<div class="sec-title">Deposits · last 7 days</div><div class="card">' + UI.bars(UI.last7(D, x => x.at, x => x.amount)) + '</div>' +
           '<div class="sec-title">Recent deposits</div><div class="list">' + (D.sort((a, b) => b.at - a.at).slice(0, 30).map(x => '<div class="item" style="cursor:default">' + avatar(x.uname, 'sm') + '<div class="grow"><b class="ellipsis">' + esc(x.uname) + '</b><div class="muted small">' + fmtWhen(x.at) + '</div></div><b class="pos">+' + money(x.amount) + '</b></div>').join('') || '<div class="empty">—</div>') + '</div>';
+      }
+    });
+  }
+
+  // ---- app control ----
+  function controlPage() {
+    UI.page({
+      title: 'App control', render: (pg) => {
+        const c = config;
+        const sw = (k, label, sub, def) => '<div class="item" style="cursor:default"><div class="grow"><b>' + label + '</b><div class="muted small">' + sub + '</div></div><label class="switch"><input type="checkbox" data-sw="' + k + '"' + ((c[k] === undefined ? def : c[k]) ? ' checked' : '') + '><span></span></label></div>';
+        pg.body.innerHTML =
+          '<div class="sec-title" style="margin-top:0">User app features</div><div class="list">' +
+          sw('allowNewUsers', 'Naye users join kar sakein', 'Band karne par sirf purane users login kar payenge', true) +
+          sw('allowTasks', 'Tasks dikhao', 'Band karne par Tasks section khali dikhega', true) +
+          sw('allowDeposit', 'Add money chalu', 'Users add-money request bhej sakein', true) +
+          sw('allowWithdraw', 'Withdraw chalu', 'Users withdraw request bhej sakein', true) +
+          sw('allowGroupChat', 'Group chat me users likh sakein', 'Band = sirf admin likhega, users padhenge', true) +
+          sw('allowUserChat', 'Users private chat me reply kar sakein', 'Band = users sirf padh sakenge', true) +
+          '</div><div class="sec-title">Maintenance</div><div class="list">' +
+          sw('maintenance', 'Maintenance mode', 'User app band ho jayega, sirf neeche ka message dikhega', false) + '</div>' +
+          '<div class="field" style="margin-top:10px"><label>Maintenance message</label><textarea class="input" data-mm>' + esc(c.maintenanceMsg || 'App abhi update ho raha hai, thodi der baad aayein 🙏') + '</textarea></div>' +
+          '<button class="btn block" data-save>Save</button>' +
+          '<div class="sec-title">Sessions</div><button class="btn ghost block" data-out style="color:var(--danger)">Sab users ko logout karo</button>' +
+          '<p class="muted small">Sab users ko dobara naam, mobile aur password daal ke login karna padega (password badalne ke baad ye karo).</p>';
+        pg.body.querySelector('[data-save]').onclick = async () => {
+          const up = { maintenanceMsg: pg.body.querySelector('[data-mm]').value.trim() };
+          pg.body.querySelectorAll('[data-sw]').forEach(i => up[i.dataset.sw] = i.checked);
+          await DB.update('config', up); Object.assign(config, up); toast('✓ Saved — users ke app me 30 sec me lagega');
+        };
+        pg.body.querySelector('[data-out]').onclick = async () => {
+          if (!await UI.confirm('Sab users ko logout karein?', 'Logout all')) return;
+          await DB.update('config', { sessionVersion: DB.inc(1) }); config = (await DB.get('config')) || config; toast('✓ Sab users logout ho jayenge');
+        };
+      }
+    });
+  }
+
+  // ---- broadcast ----
+  function broadcastPage() {
+    UI.page({
+      title: 'Broadcast', render: async (pg) => {
+        const ps = objList(personas).sort((a, b) => a.name.localeCompare(b.name));
+        const us = objList(await DB.get('users')).filter(u => !u.blocked);
+        pg.body.innerHTML =
+          '<div class="card small muted">Ek hi message, chuna hua naam, sab users ke private chat me alag-alag jayega.</div>' +
+          '<div class="field"><label>Kis naam se</label><select class="input" data-p>' + ps.map(p => '<option value="' + p.id + '">' + esc(p.name) + '</option>').join('') + '</select></div>' +
+          '<div class="field"><label>Kisko</label><select class="input" data-to><option value="all">Sab users (' + us.length + ')</option><option value="online">Sirf online users</option><option value="group">Sirf group chat me</option></select></div>' +
+          '<div class="field"><label>Message</label><textarea class="input" data-m placeholder="Namaste! Aaj naya task aaya hai…"></textarea></div>' +
+          '<button class="btn block" data-go>📢 Bhejo</button>';
+        pg.body.querySelector('[data-go]').onclick = async (ev) => {
+          const pid = pg.body.querySelector('[data-p]').value, to = pg.body.querySelector('[data-to]').value, text = pg.body.querySelector('[data-m]').value.trim();
+          const p = personas[pid]; if (!text || (!p && to !== 'group')) return toast('Message likho');
+          ev.target.disabled = true;
+          try {
+            const at = Date.now(), last = text.slice(0, 80);
+            if (to === 'group') {
+              const name = p ? p.name : 'Admin';
+              await DB.push('group', { by: 'a', pid, name, text, img: '', at });
+              await DB.set('groupMeta', { last, name, by: 'admin', at });
+              toast('✓ Group me bhej diya'); return pg.close();
+            }
+            const list = to === 'online' ? us.filter(u => Date.now() - (u.lastSeen || 0) < 3 * 60e3) : us;
+            const up = {};
+            list.forEach((u, i) => {
+              const cid = pid + '__' + u.id;
+              up['msgs/' + cid + '/' + DB.key() + i] = { by: 'a', text, img: '', at };
+              Object.assign(up, {
+                ['threads/' + cid + '/pid']: pid, ['threads/' + cid + '/uid']: u.id, ['threads/' + cid + '/uname']: u.name, ['threads/' + cid + '/pname']: p.name,
+                ['threads/' + cid + '/last']: last, ['threads/' + cid + '/at']: at, ['threads/' + cid + '/by']: 'a', ['threads/' + cid + '/uu']: DB.inc(1),
+                ['userThreads/' + u.id + '/' + pid + '/last']: last, ['userThreads/' + u.id + '/' + pid + '/at']: at, ['userThreads/' + u.id + '/' + pid + '/uu']: DB.inc(1)
+              });
+            });
+            if (!list.length) return toast('Koi user nahi mila');
+            await DB.update('', up); toast('✓ ' + list.length + ' users ko bheja'); pg.close();
+          } catch (e) { toast(e.message); } finally { ev.target.disabled = false; }
+        };
+      }
+    });
+  }
+
+  // ---- data tools ----
+  function dataPage() {
+    UI.page({
+      title: 'Data tools', render: (pg) => {
+        const acts = [
+          ['group', 'Group chat clear karo', 'Group ke sab messages'],
+          ['chats', 'Sab private chats delete karo', 'Har naam ↔ user ke saare chats'],
+          ['oldreq', 'Purani requests saaf karo', 'Approved / rejected requests list se hatao (wallet par asar nahi)'],
+          ['reset', 'POORA DATA RESET', 'Users, wallet, tasks, chats sab kuch. Settings aur naam bache rahenge']
+        ];
+        pg.body.innerHTML = '<div class="list">' + acts.map(a => '<div class="item" data-a="' + a[0] + '"' + (a[0] === 'reset' ? ' style="border-color:var(--danger);color:var(--danger)"' : '') + '>' + icon('trash') + '<div class="grow"><b>' + a[1] + '</b><div class="muted small">' + a[2] + '</div></div></div>').join('') + '</div>';
+        pg.body.querySelectorAll('[data-a]').forEach(b => b.onclick = async () => {
+          const a = b.dataset.a;
+          if (a === 'reset') {
+            const r = await UI.form('Confirm reset', [{ k: 'x', label: 'Confirm karne ke liye RESET likho' }], 'Reset everything');
+            if (!r || r.x !== 'RESET') return toast('Cancel');
+            await DB.update('', { users: null, txns: null, userReqs: null, userSubs: null, userThreads: null, threads: null, msgs: null, group: null, groupMeta: null, deposits: null, withdraws: null, subs: null, proofImgs: null, tasks: null });
+            return toast('✓ Sab reset ho gaya');
+          }
+          if (!await UI.confirm(acts.find(x => x[0] === a)[1] + '?', 'Haan')) return;
+          if (a === 'group') await DB.update('', { group: null, groupMeta: null });
+          if (a === 'chats') await DB.update('', { msgs: null, threads: null, userThreads: null });
+          if (a === 'oldreq') {
+            const up = {};
+            for (const path of ['subs', 'deposits', 'withdraws']) {
+              objList(await DB.get(path)).filter(x => x.status !== 'pending').forEach(x => { up[path + '/' + x.id] = null; up['proofImgs/' + x.id] = null; });
+            }
+            if (Object.keys(up).length) await DB.update('', up);
+          }
+          toast('✓ Done');
+        });
       }
     });
   }

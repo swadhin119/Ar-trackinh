@@ -53,7 +53,7 @@ android {
         from(webDir) { include 'common/**', "${role}/**" }
         into "$buildDir/web/${role}/www"
         filesMatching('common/config.js') {
-            filter { String line -> firebaseUrl ? line.replace("firebaseUrl: ''", "firebaseUrl: '${firebaseUrl}'") : line }
+            filter { String line -> firebaseUrl ? line.replaceAll(/firebaseUrl: '[^']*'/, "firebaseUrl: '${firebaseUrl}'") : line }
         }
     }
     tasks.named('preBuild').configure { dependsOn t }

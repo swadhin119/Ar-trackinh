@@ -188,7 +188,7 @@
     const stops = [];
     return {
       watch(path, cb, ms, o) { const s = DB.watch(path, cb, ms, o); stops.push(s); return s; },
-      list(path, cb, ms, last) { const w = DB.watchList(path, cb, ms, last); stops.push(w.stop); return w; },
+      list(path, cb, ms, last) { const w = DB.watchList(path, cb, ms, last); stops.push(() => w.stop()); return w; },
       every(fn, ms) { const t = setInterval(fn, ms); stops.push(() => clearInterval(t)); },
       stop() { stops.splice(0).forEach(s => s()); }
     };
@@ -344,7 +344,7 @@
       const day = new Date(m.at).toDateString();
       if (day !== lastDay) { lastDay = day; html += '<div class="daysep">' + (day === new Date().toDateString() ? 'Today' : fmtDate(m.at)) + '</div>'; }
       const me = mine(m); const w = who ? who(m) : '';
-      html += '<div class="msg ' + (me ? 'me' : 'them') + '">' + (w ? '<div class="who">' + esc(w) + '</div>' : '') +
+      html += '<div class="msg ' + (me ? 'me' : 'them') + '" data-mid="' + esc(m.id) + '">' + (w ? '<div class="who">' + esc(w) + '</div>' : '') +
         (m.text ? esc(m.text) : '') + (m.img ? '<img src="' + esc(m.img) + '">' : '') + '<div class="tm">' + fmtTime(m.at) + '</div></div>';
     });
     return html;
@@ -370,6 +370,7 @@
     if (allowImg) comp.querySelector('[data-img]').onclick = async () => { const d = await pickImage(700); if (d) try { await onSend('', d); } catch (e) { toast(e.message); } };
     return {
       ta, setPlaceholder(p) { ta.placeholder = p; },
+      readOnly(msg) { comp.innerHTML = '<div class="muted small" style="flex:1;text-align:center;padding:12px">' + esc(msg) + '</div>'; },
       draw(html) {
         const atBottom = pg.body.scrollHeight - pg.body.scrollTop - pg.body.clientHeight < 120;
         pg.body.innerHTML = html;

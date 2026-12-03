@@ -24,9 +24,19 @@ Dono passwords admin app ke **Settings** se badle ja sakte hain.
 - **Requests:** task proofs, add-money aur withdraw requests ko Approve / Reject (approve karte waqt reward amount badal sakte ho)
 - **Chats:** 50 naam pehle se bane hain (More → Chat names me aur add/edit/delete karo, ek saath bahut saare bhi). Kisi bhi naam se kisi bhi user ko message karo. Har naam + user ka alag chat, sab ek inbox me, naam ke filter ke saath. Group chat me "As: <naam>" chun kar kisi bhi naam se likho
 - **Tasks:** add / edit / hide / delete, price set karo
-- **More:** Users (wallet me bonus add / deduct, block, call, message), Total earning, Calculator, Settings (group naam, notice, UPI id + QR, minimum withdraw, passwords, server)
+- **More:** Users (wallet me bonus add / deduct, exact balance set, naam edit, block, delete, us user ke saare chats), Total earning, Calculator, Settings (group naam, notice, UPI id + QR, minimum withdraw, passwords, server)
+- **App control:** naye users join on/off, Tasks on/off, Add money on/off, Withdraw on/off, group chat me users likh sakein ya nahi, private chat me users reply kar sakein ya nahi, **Maintenance mode** (user app band + aapka message), **sab users ko logout**
+- **Broadcast:** ek naam se ek message sab users (ya sirf online users) ko, ya group me
+- **Message control:** kisi bhi chat ya group me message pe tap → *Delete for everyone*; poora chat delete; group chat clear
+- **Data tools:** group / sare chats / purani requests saaf karo, ya poora data RESET
 
-## ⚠️ Zaroori: Server (Firebase) jodna
+## ✅ Firebase already connected
+
+Dono APK me ye database pehle se juda hai: `https://ritikajejene-default-rtdb.asia-southeast1.firebasedatabase.app`
+Bas Firebase console → Realtime Database → **Rules** me `database.rules.json` wala content daal ke **Publish** karna zaroori hai,
+warna app "Permission denied" dikhayega.
+
+## Server (Firebase) jodna — naya database use karna ho to
 
 Admin aur User app ek doosre se **online database** ke through baat karte hain. Iske liye free Firebase
 Realtime Database chahiye (5 minute ka kaam). Iske bina app "Demo mode" me chalta hai, jisme data sirf usi phone me rehta hai.

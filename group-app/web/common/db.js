@@ -139,21 +139,35 @@
     },
     /** Like watch() but for append-only lists (chat): loads the last N, then only fetches new keys. */
     watchList(path, cb, ms, last) {
-      let items = {}, lastKey = null, stopped = false, timer = null, first = true;
+      // Every 8th poll re-reads the last N items so deletions/edits made elsewhere show up too.
+      let items = {}, lastKey = null, stopped = false, timer = null, first = true, n = 0;
+      const emit = () => cb(Object.keys(items).sort().map(k => Object.assign({ id: k }, items[k])));
       const tick = async () => {
         if (stopped) return;
         if (!document.hidden) {
           try {
-            const v = await DB.get(path, lastKey ? { after: lastKey } : { last: last || 150 });
+            const full = !lastKey || (n++ % 8 === 0);
+            const v = (await DB.get(path, full ? { last: last || 150 } : { after: lastKey })) || {};
             let changed = first; first = false;
-            Object.keys(v || {}).forEach(k => { if (!items[k]) { items[k] = v[k]; changed = true; } if (!lastKey || k > lastKey) lastKey = k; });
-            if (changed) cb(Object.keys(items).sort().map(k => Object.assign({ id: k }, items[k])));
+            if (full) {
+              const before = JSON.stringify(items);
+              items = v; lastKey = Object.keys(v).sort().pop() || lastKey;
+              if (JSON.stringify(items) !== before) changed = true;
+            } else {
+              Object.keys(v).forEach(k => { if (!items[k]) { items[k] = v[k]; changed = true; } if (!lastKey || k > lastKey) lastKey = k; });
+            }
+            if (changed) emit();
           } catch (e) { DB.onError && DB.onError(e); }
         }
         if (!stopped) timer = setTimeout(tick, ms || 2500);
       };
       tick();
-      return { stop() { stopped = true; clearTimeout(timer); }, now() { clearTimeout(timer); tick(); } };
+      return {
+        stop() { stopped = true; clearTimeout(timer); },
+        now() { clearTimeout(timer); tick(); },
+        drop(id) { delete items[id]; emit(); },
+        clear() { items = {}; emit(); }
+      };
     },
     async test() {
       if (!this.cloud) return true;

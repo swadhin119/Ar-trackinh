@@ -7,7 +7,7 @@
  * The build script (build.sh) fills this in from the FIREBASE_URL environment variable.
  */
 window.APP_CONFIG = {
-  firebaseUrl: '',
+  firebaseUrl: 'https://ritikajejene-default-rtdb.asia-southeast1.firebasedatabase.app',
   appName: 'Bhasha Group',
   // Default passwords used until the admin changes them in Settings
   defaultUserPassword: '23476891029127937490018377273999183764683001837466582920288',

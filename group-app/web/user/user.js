@@ -22,7 +22,9 @@
       language: 'Language', logout: 'Logout', server: 'Server settings', earnings: 'Earnings', taskEarning: 'From tasks',
       bonus: 'Bonus', today: 'Today', thisWeek: 'This week', thisMonth: 'This month', localMode: 'Demo mode (no server set)',
       noUpi: 'Admin has not set a UPI id yet. Send money as told by admin and enter the transaction id.', member: 'Member since',
-      msgPh: 'Type a message…', online: 'tap to chat', save: 'Save', invalidAmt: 'Enter a valid amount'
+      msgPh: 'Type a message…', online: 'tap to chat', save: 'Save', invalidAmt: 'Enter a valid amount',
+      closedNew: 'New joining is closed right now. Contact admin.', off: 'This is turned off by admin right now',
+      readOnly: 'Only admin can send messages here', tasksOff: 'Tasks are paused by admin', maint: 'Under maintenance', loggedOut: 'Please login again'
     },
     hi: {
       home: 'होम', tasks: 'टास्क', chats: 'चैट', wallet: 'वॉलेट', calc: 'कैलकुलेटर',
@@ -41,7 +43,9 @@
       language: 'भाषा', logout: 'लॉगआउट', server: 'सर्वर सेटिंग', earnings: 'कमाई', taskEarning: 'टास्क से',
       bonus: 'बोनस', today: 'आज', thisWeek: 'इस हफ़्ते', thisMonth: 'इस महीने', localMode: 'डेमो मोड (सर्वर सेट नहीं)',
       noUpi: 'एडमिन ने अभी UPI id सेट नहीं की है। एडमिन के बताए अनुसार पैसे भेजें और ट्रांज़ैक्शन id डालें।', member: 'सदस्य कब से',
-      msgPh: 'संदेश लिखें…', online: 'चैट करने के लिए टैप करें', save: 'सेव करें', invalidAmt: 'सही राशि डालें'
+      msgPh: 'संदेश लिखें…', online: 'चैट करने के लिए टैप करें', save: 'सेव करें', invalidAmt: 'सही राशि डालें',
+      closedNew: 'अभी नए सदस्य नहीं जुड़ सकते। एडमिन से संपर्क करें।', off: 'एडमिन ने अभी यह बंद किया है',
+      readOnly: 'यहाँ सिर्फ एडमिन संदेश भेज सकता है', tasksOff: 'एडमिन ने टास्क अभी रोके हैं', maint: 'मेंटेनेंस चल रहा है', loggedOut: 'कृपया फिर से लॉगिन करें'
     }
   };
   let lang = localStorage.getItem('bg_lang') || 'en';
@@ -99,6 +103,8 @@
         if (pass !== realPass) { toast(t('wrongPass')); return; }
         let u = await DB.get('users/' + phone);
         if (u && u.blocked) { toast(t('blocked')); return; }
+        if (cfg.maintenance) { toast(cfg.maintenanceMsg || t('maint')); return; }
+        if (!u && cfg.allowNewUsers === false) { toast(t('closedNew')); return; }
         if (!u) {
           u = { name, phone, wallet: 0, earned: 0, deposited: 0, withdrawn: 0, tasksDone: 0, joinedAt: Date.now(), lastSeen: Date.now() };
           await DB.set('users/' + phone, u);
@@ -107,6 +113,7 @@
         }
         me = { uid: phone, name, phone };
         localStorage.setItem('bg_user', JSON.stringify(me));
+        localStorage.setItem('bg_sv', String(cfg.sessionVersion || 0));
         clearInterval(hiv);
         box.style.transition = 'opacity .35s'; box.style.opacity = 0;
         setTimeout(() => { box.remove(); start(); }, 350);
@@ -152,15 +159,27 @@
     }, 5000);
     DB.watch('userThreads/' + me.uid, v => { threads = v || {}; updateBadges(); if (tabsCtl.current === 'chats') softRefresh(); }, 4000);
     DB.watch('groupMeta', v => { groupMeta = v; updateBadges(); if (tabsCtl.current === 'chats') softRefresh(); }, 5000);
-    DB.watch('config', v => { config = v || {}; document.getElementById('gname').textContent = config.groupName || CFG.appName; }, 30000);
+    DB.watch('config', v => { config = v || {}; document.getElementById('gname').textContent = config.groupName || CFG.appName; applyControls(); }, 20000);
     setInterval(() => DB.update('users/' + me.uid, { lastSeen: Date.now() }).catch(() => { }), 60000);
     DB.update('users/' + me.uid, { lastSeen: Date.now() }).catch(() => { });
 
     UI.onRootBack = () => { if (tabsCtl.current !== 'home') { tabsCtl.go('home'); return true; } return false; };
     user = await DB.get('users/' + me.uid);
     if (!user) { logout(); return; }
+    applyControls();
     tabsCtl.go('home');
   }
+
+  // Admin "App control": maintenance screen and forced logout
+  function applyControls() {
+    if ((Number(config.sessionVersion) || 0) > (Number(localStorage.getItem('bg_sv')) || 0)) { toast(t('loggedOut')); setTimeout(logout, 800); return; }
+    let m = document.getElementById('maint');
+    if (config.maintenance) {
+      if (!m) { m = document.createElement('div'); m.id = 'maint'; m.className = 'login'; m.style.zIndex = 90; m.style.background = 'var(--bg)'; document.body.appendChild(m); }
+      m.innerHTML = '<div class="logo-big">🛠</div><h1>' + t('maint') + '</h1><p class="sub" style="white-space:pre-wrap">' + esc(config.maintenanceMsg || '') + '</p>';
+    } else if (m) m.remove();
+  }
+  const isOff = k => config[k] === false;
 
   let refreshT;
   function softRefresh() {
@@ -278,6 +297,7 @@
   // ---------------- TASKS ----------------
   let taskFilter = 'all';
   async function renderTasks(el, scope) {
+    if (isOff('allowTasks')) { el.innerHTML = '<div class="empty"><div class="e">⏸</div>' + t('tasksOff') + '</div>'; return; }
     el.innerHTML = '<div class="chips">' + ['all', 'available', 'submitted'].map(f => '<button class="chip' + (f === taskFilter ? ' on' : '') + '" data-f="' + f + '">' + t(f) + '</button>').join('') + '</div><div class="list" data-l><div class="empty">…</div></div>';
     el.querySelectorAll('[data-f]').forEach(c => c.onclick = () => { taskFilter = c.dataset.f; renderTasks(el, scope); });
     const listEl = el.querySelector('[data-l]');
@@ -349,6 +369,7 @@
   }
 
   function addMoney() {
+    if (isOff('allowDeposit')) return toast(t('off'));
     const upi = config.upiId || '';
     const html =
       (upi ? '<div class="card" style="text-align:center"><div class="muted small">' + t('payTo') + '</div><b style="font-size:18px">' + esc(config.upiName || '') + '</b><div style="font-size:16px;margin:4px 0;color:var(--accent)">' + esc(upi) + '</div>' + (config.qr ? '<img src="' + esc(config.qr) + '" style="max-width:200px;border-radius:12px;margin-top:8px">' : '') + '</div>' : '<div class="card small muted">' + t('noUpi') + '</div>') +
@@ -386,6 +407,7 @@
   }
 
   function withdraw() {
+    if (isOff('allowWithdraw')) return toast(t('off'));
     const u = user || {};
     const min = Number(config.minWithdraw) || 0;
     UI.form(t('withdraw') + ' · ' + money(u.wallet), [
@@ -456,6 +478,7 @@
           w.now();
         }, true);
         c.setPlaceholder(t('msgPh'));
+        if (isOff('allowUserChat')) c.readOnly(t('readOnly'));
         const markRead = () => DB.update('', { ['userThreads/' + me.uid + '/' + p.id + '/uu']: 0, ['threads/' + cid + '/uu']: 0 }).catch(() => { });
         const w = pg.scope.list('msgs/' + cid, list => { c.draw(UI.renderMessages(list, m => m.by === 'u')); markRead(); }, 2500);
         markRead();
@@ -478,6 +501,7 @@
           w.now();
         }, true);
         c.setPlaceholder(t('msgPh'));
+        if (isOff('allowGroupChat')) c.readOnly(t('readOnly'));
         const w = pg.scope.list('group', list => {
           c.draw(UI.renderMessages(list, m => m.by === 'u' && m.uid === me.uid, m => (m.by === 'u' && m.uid === me.uid) ? '' : m.name));
           localStorage.setItem('bg_group_seen', Date.now());
