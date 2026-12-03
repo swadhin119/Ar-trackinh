@@ -1,0 +1,73 @@
+# Bhasha Group — Admin app + User app 🗣️💰
+
+Do Android apps jo ek hi database se jude hain:
+
+| APK | Kiske liye | Login |
+|-----|-----------|-------|
+| `BhashaGroup.apk` | Group ke users | Naam + mobile + password `23476891029127937490018377273999183764683001837466582920288` |
+| `BhashaAdmin.apk` | Aap (admin) | Password `admin@123` (pehli baar login karke **More → Settings** me badal dena) |
+
+Dono passwords admin app ke **Settings** se badle ja sakte hain.
+
+## Features
+
+**User app** (Hindi / English, light/dark theme, multi-language "भाषा" theme):
+- **Dashboard (Home):** wallet balance, total earning, tasks done, jama/nikasi, admin ka notice, last 7 din ki earning
+- **Tasks:** admin ke daale hue tasks, har task ke saath uska **price**. Task karke proof (text + screenshot) bhejo; admin approve kare to paisa wallet me
+- **Wallet:** "Add money" (UPI app se pay + UTR/screenshot, admin approve kare to wallet me), Withdraw request, poori history
+- **Chats:** group chat + admin ke banaye har naam (50+) ka **alag chat**
+- **Calculator:** history ke saath (`200 + 10%` = 220 jaisa % bhi chalta hai)
+- **Total earning** page (aaj / hafta / mahina)
+
+**Admin app:**
+- **Dashboard:** total earning (jama − nikasi), users, online users, deposits, payouts, pending requests, top earners
+- **Requests:** task proofs, add-money aur withdraw requests ko Approve / Reject (approve karte waqt reward amount badal sakte ho)
+- **Chats:** 50 naam pehle se bane hain (More → Chat names me aur add/edit/delete karo, ek saath bahut saare bhi). Kisi bhi naam se kisi bhi user ko message karo. Har naam + user ka alag chat, sab ek inbox me, naam ke filter ke saath. Group chat me "As: <naam>" chun kar kisi bhi naam se likho
+- **Tasks:** add / edit / hide / delete, price set karo
+- **More:** Users (wallet me bonus add / deduct, block, call, message), Total earning, Calculator, Settings (group naam, notice, UPI id + QR, minimum withdraw, passwords, server)
+
+## ⚠️ Zaroori: Server (Firebase) jodna
+
+Admin aur User app ek doosre se **online database** ke through baat karte hain. Iske liye free Firebase
+Realtime Database chahiye (5 minute ka kaam). Iske bina app "Demo mode" me chalta hai, jisme data sirf usi phone me rehta hai.
+
+1. https://console.firebase.google.com pe jaao → **Add project** → koi bhi naam → Create
+2. Left menu: **Build → Realtime Database → Create Database** → location chuno → **Start in test mode** → Enable
+3. Upar dikh raha URL copy karo, jaise `https://my-group-default-rtdb.firebaseio.com`
+4. **Rules** tab me `database.rules.json` wala content daal ke Publish karo (test mode 30 din baad band ho jata hai, isliye ye zaroori hai)
+5. Ab URL app me daalo — do tareeke:
+   - **Aasaan:** Admin app → login screen ya More → Settings → *Change server URL*. User app → login screen pe *⚙ Server settings*. Har phone pe ek baar daalna hoga.
+   - **Behtar (users ko kuch nahi karna padega):** URL ke saath APK dobara build karo, URL app ke andar hi aa jayega:
+     ```bash
+     cd group-app/android
+     FIREBASE_URL=https://my-group-default-rtdb.firebaseio.com ./gradlew assembleRelease
+     # APKs: app/build/outputs/apk/{admin,user}/release/
+     ```
+
+> **Security note:** ye simple setup hai — database ke rules sabke liye khule hain, aur password check app ke andar hota hai.
+> Jo bhi aapka database URL jaanta hai wo data padh/badal sakta hai. URL public jagah share mat karna.
+> Bade group ya asli paison ke liye Firebase Authentication + strict rules lagwana chahiye.
+> "Add money" asli payment gateway nahi hai: user aapki UPI id pe pay karta hai aur aap UTR dekh ke approve karte ho.
+
+## Build (khud APK banane ke liye)
+
+Android SDK (platform 34) + JDK 17+ chahiye:
+```bash
+cd group-app/android
+echo "sdk.dir=/path/to/android-sdk" > local.properties
+./gradlew assembleRelease
+```
+Ek hi project se dono APK bante hain (product flavors `admin` aur `user`).
+
+## Code
+
+```
+group-app/
+  web/common/   config.js (URL, default passwords), db.js (Firebase REST + demo mode), ui.js, style.css
+  web/user/     User app (user.js)
+  web/admin/    Admin app (admin.js)
+  android/      WebView wrapper, flavors admin/user
+  database.rules.json
+```
+Browser me test: `cd group-app/web && python3 -m http.server 8000` → `http://localhost:8000/user/index.html`
+aur `http://localhost:8000/admin/index.html` (same browser me dono demo mode me ek hi data share karte hain).

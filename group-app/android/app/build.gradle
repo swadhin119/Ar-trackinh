@@ -1,0 +1,64 @@
+plugins { id 'com.android.application' }
+
+// Firebase Realtime Database URL baked into the apps: FIREBASE_URL=https://xxx.firebaseio.com ./gradlew assembleRelease
+def firebaseUrl = (System.getenv('FIREBASE_URL') ?: (project.findProperty('firebaseUrl') ?: '')).toString().trim()
+def webDir = file('../../web')
+
+android {
+    namespace 'com.bhasha.group'
+    compileSdk 34
+    defaultConfig {
+        applicationId 'com.bhasha.group'
+        minSdk 26
+        targetSdk 34
+        versionCode 1
+        versionName '1.0'
+    }
+    buildFeatures { buildConfig true }
+    flavorDimensions 'role'
+    productFlavors {
+        admin {
+            dimension 'role'
+            applicationIdSuffix '.admin'
+            resValue 'string', 'app_name', 'Bhasha Admin'
+            buildConfigField 'String', 'START_PAGE', '"admin/index.html"'
+        }
+        user {
+            dimension 'role'
+            applicationIdSuffix '.user'
+            resValue 'string', 'app_name', 'Bhasha Group'
+            buildConfigField 'String', 'START_PAGE', '"user/index.html"'
+        }
+    }
+    sourceSets {
+        admin.assets.srcDirs = ["$buildDir/web/admin"]
+        user.assets.srcDirs = ["$buildDir/web/user"]
+    }
+    buildTypes {
+        release {
+            minifyEnabled false
+            signingConfig signingConfigs.debug
+        }
+    }
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+}
+
+// Copy the shared web code + the role's own page into the APK assets (assets/www/...)
+['admin', 'user'].each { role ->
+    def t = tasks.register("stageWeb${role.capitalize()}", Copy) {
+        inputs.property('firebaseUrl', firebaseUrl)
+        from(webDir) { include 'common/**', "${role}/**" }
+        into "$buildDir/web/${role}/www"
+        filesMatching('common/config.js') {
+            filter { String line -> firebaseUrl ? line.replace("firebaseUrl: ''", "firebaseUrl: '${firebaseUrl}'") : line }
+        }
+    }
+    tasks.named('preBuild').configure { dependsOn t }
+}
+
+dependencies {
+    implementation 'androidx.webkit:webkit:1.12.1'
+}
