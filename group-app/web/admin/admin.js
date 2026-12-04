@@ -404,7 +404,7 @@
       L.innerHTML = arr.length ? arr.map(x => {
         const ss = subs.filter(s => s.tid === x.id);
         return '<div class="item" data-id="' + x.id + '" style="' + (x.active === false ? 'opacity:.55' : '') + '"><div class="grow"><b class="ellipsis" style="display:block">' + esc(x.title) + '</b><div class="muted small ellipsis">' + esc(x.desc || '') + '</div>' +
-          '<div class="small" style="margin-top:5px"><span class="pill approved">✓ ' + ss.filter(s => s.status === 'approved').length + '</span> <span class="pill pending">⏳ ' + ss.filter(s => s.status === 'pending').length + '</span> ' + (x.active === false ? '<span class="pill rejected">Hidden</span>' : '<span class="pill">Live</span>') + '</div></div>' +
+          '<div class="small" style="margin-top:5px"><span class="pill approved">✓ ' + ss.filter(s => s.status === 'approved').length + '</span> <span class="pill pending">⏳ ' + ss.filter(s => s.status === 'pending').length + '</span> ' + (x.active === false ? '<span class="pill rejected">Hidden</span>' : '<span class="pill">Live</span>') + ' <span class="pill" style="color:var(--accent3)">' + (isPersonal(x) ? '👤 ' + assignedCount(x) + ' user' : '👥 Sab') + '</span></div></div>' +
           '<div class="task-price">' + money(x.price) + '</div></div>';
       }).join('') : '<div class="empty"><div class="e">📝</div>Abhi koi task nahi</div>';
       L.querySelectorAll('[data-id]').forEach(i => i.onclick = () => taskMenu(tasks.find(x => x.id === i.dataset.id)));
@@ -416,32 +416,81 @@
   function taskMenu(x) {
     UI.sheet(x.title, '<div class="task-price" style="margin-bottom:10px">' + money(x.price) + '</div><div class="list">' +
       '<div class="item" data-a="edit">' + icon('edit') + '<span class="grow">Edit (naam, detail, price)</span></div>' +
+      '<div class="item" data-a="who">' + icon('users') + '<span class="grow">Kisko dikhe: <b>' + (isPersonal(x) ? assignedCount(x) + ' chune hue user' : 'Sab users') + '</b></span><span class="muted">›</span></div>' +
       '<div class="item" data-a="toggle">' + icon(x.active === false ? 'check' : 'x') + '<span class="grow">' + (x.active === false ? 'Users ko dikhao (Live)' : 'Users se chhupao (Hide)') + '</span></div>' +
       '<div class="item" data-a="del" style="color:var(--danger)">' + icon('trash') + '<span class="grow">Delete task</span></div></div>', (sh, close) => {
       sh.querySelectorAll('[data-a]').forEach(b => b.onclick = async () => {
         close();
         const a = b.dataset.a;
         if (a === 'edit') editTask(x);
+        if (a === 'who') {
+          const r = await UI.form('Kisko dikhe', [{ k: 'who', label: x.title, type: 'select', value: isPersonal(x) ? 'some' : 'all', options: [{ v: 'all', t: '👥 Sab users ko' }, { v: 'some', t: '👤 Sirf chune hue users ko' }] }], 'Next');
+          if (!r) return;
+          if (r.who === 'all') await DB.update('tasks/' + x.id, { assign: 'all', users: null });
+          else { const picked = await pickUsers(x.users); if (!picked) return; await DB.update('tasks/' + x.id, { assign: 'some', users: picked }); }
+          toast('✓ Updated'); tabsCtl.go('tasks');
+        }
         if (a === 'toggle') { await DB.update('tasks/' + x.id, { active: x.active === false }); toast('Updated'); tabsCtl.go('tasks'); }
         if (a === 'del' && await UI.confirm('"' + x.title + '" delete karein?', 'Delete')) { await DB.remove('tasks/' + x.id); toast('Deleted'); tabsCtl.go('tasks'); }
       });
     });
   }
 
-  async function editTask(x) {
+  /** Who can see a task: everyone, or only the chosen users. */
+  const isPersonal = x => x.assign === 'some';
+  const assignedCount = x => Object.keys(x.users || {}).length;
+
+  /** Checkbox list of users with search; resolves to {uid:true,...} or null if cancelled. */
+  async function pickUsers(selected, title) {
+    const us = objList(await DB.get('users')).sort((a, b) => String(a.name).localeCompare(b.name));
+    if (!us.length) { toast('Abhi koi user join nahi hua'); return null; }
+    const sel = Object.assign({}, selected || {});
+    return new Promise(res => {
+      let done = false;
+      UI.sheet(title || 'Kis user ko task dena hai?',
+        '<input class="input" data-q placeholder="Search naam / mobile…" style="margin-bottom:10px">' +
+        '<div class="row between" style="margin-bottom:8px"><span class="muted small" data-n></span><button class="btn ghost sm" data-all>Sab chuno</button></div>' +
+        '<div class="list" data-l style="max-height:46vh;overflow-y:auto"></div><button class="btn block" data-ok style="margin-top:12px">✓ Done</button>', (sh, close) => {
+          const L = sh.querySelector('[data-l]'), N = sh.querySelector('[data-n]');
+          let q = '';
+          const vis = () => us.filter(u => !q || (u.name + ' ' + u.id).toLowerCase().includes(q));
+          const draw = () => {
+            L.innerHTML = vis().map(u => '<label class="item" style="gap:12px"><input type="checkbox" data-u="' + esc(u.id) + '"' + (sel[u.id] ? ' checked' : '') + ' style="width:20px;height:20px;accent-color:var(--accent)">' + avatar(u.name, 'sm') + '<div class="grow"><b class="ellipsis" style="display:block">' + esc(u.name) + '</b><div class="muted small">+' + esc(u.id) + '</div></div></label>').join('');
+            N.textContent = Object.keys(sel).length + ' chune gaye';
+            L.querySelectorAll('[data-u]').forEach(c => c.onchange = () => { if (c.checked) sel[c.dataset.u] = true; else delete sel[c.dataset.u]; N.textContent = Object.keys(sel).length + ' chune gaye'; });
+          };
+          sh.querySelector('[data-q]').oninput = e => { q = e.target.value.toLowerCase(); draw(); };
+          sh.querySelector('[data-all]').onclick = () => { const v = vis(); const all = v.every(u => sel[u.id]); v.forEach(u => { if (all) delete sel[u.id]; else sel[u.id] = true; }); draw(); };
+          sh.querySelector('[data-ok]').onclick = () => { if (!Object.keys(sel).length) return toast('Kam se kam ek user chuno'); done = true; close(); res(sel); };
+          draw();
+          const iv = setInterval(() => { if (!document.body.contains(sh)) { clearInterval(iv); if (!done) res(null); } }, 300);
+        });
+    });
+  }
+
+  async function editTask(x, presetUid) {
+    const who = x ? (isPersonal(x) ? 'some' : 'all') : (presetUid ? 'some' : 'all');
     const r = await UI.form(x ? 'Edit task' : 'New task', [
       { k: 'title', label: 'Task ka naam', value: x && x.title, placeholder: 'e.g. Video like + share karo' },
       { k: 'desc', label: 'Detail / instructions', type: 'textarea', value: x && x.desc },
       { k: 'link', label: 'Link (optional)', value: x && x.link, placeholder: 'https://…' },
-      { k: 'price', label: 'Price / Paisa (' + CFG.currency + ')', type: 'number', value: x ? x.price : '', placeholder: '50' }
-    ], x ? 'Save' : 'Add task');
+      { k: 'price', label: 'Price / Paisa (' + CFG.currency + ')', type: 'number', value: x ? x.price : '', placeholder: '50' },
+      { k: 'who', label: 'Ye task kisko dikhe', type: 'select', value: who, options: [{ v: 'all', t: '👥 Sab users ko' }, { v: 'some', t: '👤 Sirf chune hue users ko' }] }
+    ], x ? 'Save' : (presetUid ? 'Next: user chuno →' : 'Add task'));
     if (!r) return;
     if (!r.title || !(Number(r.price) >= 0) || r.price === '') return toast('Naam aur price dono bharo');
-    const data = { title: r.title, desc: r.desc, link: r.link, price: Number(r.price) };
+    const data = { title: r.title, desc: r.desc, link: r.link, price: Number(r.price), assign: r.who === 'some' ? 'some' : 'all', users: null };
+    if (data.assign === 'some') {
+      const pre = (x && x.users) || (presetUid ? { [presetUid]: true } : {});
+      const picked = await pickUsers(pre);
+      if (!picked) return toast('Cancel — task save nahi hua');
+      data.users = picked;
+    }
     try {
       if (x) await DB.update('tasks/' + x.id, data);
       else await DB.push('tasks', Object.assign(data, { active: true, createdAt: Date.now() }));
-      toast('✓ Saved'); tabsCtl.go('tasks');
+      toast('✓ Saved' + (data.assign === 'some' ? ' · ' + Object.keys(data.users).length + ' user(s) ko diya' : ''));
+      if (!presetUid) tabsCtl.go('tasks');
     } catch (e) { toast(e.message); }
   }
 
@@ -495,7 +544,8 @@
     UI.page({
       title: 'User', render: (pg) => {
         const draw = async () => {
-          const [u, tx] = await Promise.all([DB.get('users/' + uid), DB.get('txns/' + uid, { last: 50 })]);
+          const [u, tx, tk] = await Promise.all([DB.get('users/' + uid), DB.get('txns/' + uid, { last: 50 }), DB.get('tasks')]);
+          const tasksCache = tk || {};
           if (!u) { pg.body.innerHTML = '<div class="empty">User nahi mila</div>'; return; }
           const txl = objList(tx).sort((a, b) => b.at - a.at);
           pg.body.innerHTML =
@@ -504,14 +554,18 @@
             '<div class="card hero money" data-script="₹"><div class="label">💸 Money Wallet</div><div class="big">' + money(u.money) + '</div><div class="small">Transfer kiye: ' + money(u.sent) + '</div></div>' +
             '<div class="grid2">' + stat('Jama', money(u.deposited), 'var(--ok)') + stat('Nikasi', money(u.withdrawn), 'var(--danger)') + '</div>' +
             '<div class="grid2" style="margin-top:12px"><button class="btn" data-a="bonus">＋ Bonus / Add</button><button class="btn ghost" data-a="debit">－ Deduct</button>' +
+            '<button class="btn" data-a="task" style="grid-column:span 2">📝 Is user ko alag task do</button>' +
             '<button class="btn ghost" data-a="chat">💬 Message</button><button class="btn ' + (u.blocked ? 'ok' : 'bad') + '" data-a="block">' + (u.blocked ? 'Unblock' : 'Block') + '</button>' +
             '<button class="btn ghost" data-a="edit">✏️ Edit naam / wallet</button><button class="btn ghost" data-a="del" style="color:var(--danger)">🗑 Delete user</button></div>' +
+            '<div class="sec-title">Is user ke personal tasks</div><div class="list">' + (objList(tasksCache).filter(t => isPersonal(t) && (t.users || {})[uid]).map(t => '<div class="item" data-tk="' + esc(t.id) + '"><div class="grow"><b class="ellipsis" style="display:block">' + esc(t.title) + '</b><div class="muted small">' + (assignedCount(t) > 1 ? assignedCount(t) + ' users ko diya' : 'Sirf is user ka') + (t.active === false ? ' · Hidden' : '') + '</div></div><b class="task-price" style="font-size:16px">' + money(t.price) + '</b></div>').join('') || '<div class="muted small" style="padding:0 4px">Koi personal task nahi (sab users wale tasks isko bhi dikhte hain)</div>') + '</div>' +
             '<div class="sec-title">Is user ke chats</div><div class="list">' + (objList(threads).filter(x => x.uid === uid).sort((a, b) => (b.at || 0) - (a.at || 0)).map(x => '<div class="item" data-th="' + esc(x.pid) + '">' + avatar(x.pname, 'sm', (personas[x.pid] || {}).color) + '<div class="grow"><b class="ellipsis">' + esc(x.pname) + '</b><div class="muted small ellipsis">' + esc(x.last || '') + '</div></div><span class="muted small">' + fmtWhen(x.at) + '</span></div>').join('') || '<div class="muted small" style="padding:0 4px">Koi chat nahi</div>') + '</div>' +
             '<div class="sec-title">Transactions</div><div class="list">' + (txl.map(x => '<div class="item" style="cursor:default"><div class="grow"><div class="ellipsis">' + esc(x.note || x.type) + '</div><div class="muted small">' + fmtWhen(x.at) + '</div></div><b class="' + (x.amount >= 0 ? 'pos' : 'neg') + '">' + (x.amount >= 0 ? '+' : '') + money(x.amount) + '</b></div>').join('') || '<div class="empty">—</div>') + '</div>';
           pg.body.querySelectorAll('[data-th]').forEach(b => b.onclick = () => openThread(b.dataset.th, uid));
+          pg.body.querySelectorAll('[data-tk]').forEach(b => b.onclick = () => taskMenu(Object.assign({ id: b.dataset.tk }, tasksCache[b.dataset.tk])));
           pg.body.querySelectorAll('[data-a]').forEach(b => b.onclick = async () => {
             const a = b.dataset.a;
             if (a === 'chat') return newChat(uid);
+            if (a === 'task') { await editTask(null, uid); return draw(); }
             if (a === 'block') { await DB.update('users/' + uid, { blocked: !u.blocked }); toast(u.blocked ? 'Unblocked' : 'Blocked'); return draw(); }
             if (a === 'edit') {
               const r = await UI.form('Edit user', [{ k: 'name', label: 'Naam', value: u.name }, { k: 'wallet', label: 'Wallet balance (exact set karo)', type: 'number', value: u.wallet || 0 }, { k: 'money', label: 'Money Wallet balance (exact set karo)', type: 'number', value: u.money || 0 }, { k: 'earned', label: 'Total earning', type: 'number', value: u.earned || 0 }], 'Save');

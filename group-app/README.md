@@ -40,6 +40,9 @@ Dono same Firebase database se jude hain, to laptop wala user aur mobile admin a
 - **Requests:** task proofs, add-money aur withdraw requests ko Approve / Reject (approve karte waqt reward amount badal sakte ho)
 - **Chats:** 50 naam pehle se bane hain (More → Chat names me aur add/edit/delete karo, ek saath bahut saare bhi). Kisi bhi naam se kisi bhi user ko message karo. Har naam + user ka alag chat, sab ek inbox me, naam ke filter ke saath. Group chat me "As: <naam>" chun kar kisi bhi naam se likho
 - **Tasks:** add / edit / hide / delete, price set karo
+- **Har user ko alag task:** task banate waqt *"Ye task kisko dikhe"* → *Sab users* ya *Sirf chune hue users* (search + checkbox se chuno).
+  Ya Users → kisi user pe tap → **📝 Is user ko alag task do**. Task pe tap → *Kisko dikhe* se baad me bhi badal sakte ho.
+  User ko apna personal task ⭐ ke saath dikhta hai, doosre users ko wo task nahi dikhta
 - **More:** Users (wallet me bonus add / deduct, exact balance set, naam edit, block, delete, us user ke saare chats), Total earning, Calculator, Settings (group naam, notice, UPI id + QR, minimum withdraw, passwords, server)
 - **App control:** naye users join on/off, Tasks on/off, Add money on/off, Withdraw on/off, group chat me users likh sakein ya nahi, private chat me users reply kar sakein ya nahi, **Maintenance mode** (user app band + aapka message), **sab users ko logout**
 - **Dono wallet ka control:** User page pe *Edit* se Wallet aur Money Wallet ka balance exact set karo, ya *Bonus/Deduct* me wallet chun ke add/kaato

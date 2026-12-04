@@ -309,13 +309,14 @@
     const listEl = el.querySelector('[data-l]');
     let tasks = [], subs = {};
     const draw = () => {
-      let arr = tasks.filter(x => x.active !== false).sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+      // a task is visible if it is for everyone, or the admin assigned it to this user
+      let arr = tasks.filter(x => x.active !== false && (x.assign !== 'some' || (x.users && x.users[me.uid]))).sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
       if (taskFilter === 'available') arr = arr.filter(x => !subs[x.id] || subs[x.id].status === 'rejected');
       if (taskFilter === 'submitted') arr = arr.filter(x => subs[x.id]);
       listEl.innerHTML = arr.length ? arr.map(x => {
         const s = subs[x.id];
         return '<div class="item" data-id="' + x.id + '"><div class="avatar" style="background:linear-gradient(135deg,' + UI.colorFor(x.title) + ',#7b6cff)">' + icon('tasks').replace('<svg', '<svg style="width:22px;height:22px"') + '</div>' +
-          '<div class="grow"><b class="ellipsis" style="display:block">' + esc(x.title) + '</b><div class="muted small ellipsis">' + esc(x.desc || '') + '</div>' +
+          '<div class="grow"><b class="ellipsis" style="display:block">' + (x.assign === 'some' ? '⭐ ' : '') + esc(x.title) + '</b><div class="muted small ellipsis">' + esc(x.desc || '') + '</div>' +
           (s ? '<span class="pill ' + s.status + '" style="display:inline-block;margin-top:5px">' + statusText(s.status) + '</span>' : '') + '</div>' +
           '<div class="task-price">' + money(x.price) + '</div></div>';
       }).join('') : '<div class="empty"><div class="e">📝</div>' + t('noTasks') + '</div>';
