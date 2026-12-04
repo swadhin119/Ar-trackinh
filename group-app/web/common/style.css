@@ -294,3 +294,53 @@ select.input { appearance: none; }
 .msg.me .paycard .pc-ok { color: #eafff4; }
 .hero.money { background: linear-gradient(135deg, #2ec4b6 0%, #00bbf9 55%, #7b6cff 100%); }
 .wtag { font-size: 10px; font-weight: 700; padding: 2px 6px; border-radius: 6px; background: color-mix(in srgb, var(--accent3) 22%, transparent); color: var(--accent3); margin-left: 6px; }
+
+/* ================= Laptop / desktop layout (≥900px) ================= */
+.calc .k.press { transform: scale(.9); }
+body.desk { --side: 250px; }
+body.desk #app { padding-left: var(--side); }
+body.desk .top { padding: 0 24px; }
+body.desk .tabs {
+  left: 0; top: 0; bottom: 0; right: auto; width: var(--side); height: auto; border-radius: 0; flex-direction: column;
+  justify-content: flex-start; align-items: stretch; padding: 86px 14px 20px; gap: 6px; border-width: 0 1px 0 0; box-shadow: none;
+}
+body.desk .tabs::before {
+  content: "भाषा · Bhasha"; position: absolute; top: 22px; left: 22px; font-weight: 800; font-size: 20px;
+  background: var(--grad); -webkit-background-clip: text; background-clip: text; color: transparent;
+}
+body.desk .tabs button { flex: none; height: 50px; flex-direction: row; justify-content: flex-start; gap: 14px; padding: 0 16px; font-size: 15px; border-radius: 14px; }
+body.desk .tabs button:hover { background: var(--card); color: var(--text); }
+body.desk .tabs button.on { background: color-mix(in srgb, var(--accent) 16%, transparent); }
+body.desk .tabs button.on svg { transform: none; }
+body.desk .tabs button.on::after { left: 4px; bottom: auto; top: 50%; margin-top: -10px; width: 4px; height: 20px; border-radius: 3px; }
+body.desk .tabs .badge { position: static; margin-left: auto; }
+body.desk .view { padding: 24px 28px 32px; }
+body.desk #view > * { max-width: 980px; margin-left: auto; margin-right: auto; }
+body.desk #view > .grid2 { grid-template-columns: repeat(4, 1fr); }
+body.desk .hero .big { font-size: 40px; }
+body.desk .item:hover { background: color-mix(in srgb, var(--accent) 8%, var(--card)); }
+body.desk .btn:hover { filter: brightness(1.08); }
+/* split view: detail / chat opens on the right, list stays visible on the left */
+body.desk .page { left: calc(var(--side) + (100vw - var(--side)) * .40); border-left: 1px solid var(--card-b); }
+body.desk .page .view { padding: 20px 24px; }
+body.desk .page .chat { padding: 18px 24px; }
+body.desk .msg { max-width: 62%; }
+body.desk .composer { padding: 12px 20px; }
+/* sheets become centered dialogs */
+body.desk .sheet {
+  left: 50%; right: auto; bottom: auto; top: 50%; width: 480px; max-height: 86vh; border-radius: 24px; border: 1px solid var(--card-b);
+  transform: translate(-50%, -50%); animation: dlgIn .25s var(--ease); box-shadow: 0 30px 80px rgba(0, 0, 0, .5);
+}
+body.desk .sheet.out { animation: dlgOut .18s var(--ease) forwards; }
+body.desk .sheet .grab { display: none; }
+@keyframes dlgIn { from { opacity: 0; transform: translate(-50%, -46%) scale(.96); } }
+@keyframes dlgOut { to { opacity: 0; transform: translate(-50%, -46%) scale(.96); } }
+body.desk .toast { bottom: 30px; left: calc(50% + var(--side) / 2); }
+body.desk .login > * { width: 100%; max-width: 420px; margin-left: auto; margin-right: auto; }
+body.desk .calc { max-width: 420px; margin: 0 auto; }
+body.desk .calc .k { height: 70px; }
+body.desk ::-webkit-scrollbar { width: 10px; }
+body.desk ::-webkit-scrollbar-thumb { background: var(--card-b); border-radius: 10px; }
+body.desk .page .top .brand { font-size: 17px; }
+body.desk.has-page #app { right: calc((100vw - var(--side)) * .60); transition: right .3s var(--ease); }
+body.desk.has-page .top #langBtn, body.desk.has-page .top #themeBtn { display: none; }

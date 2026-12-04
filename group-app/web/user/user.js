@@ -383,7 +383,7 @@
       (upi ? '<div class="card" style="text-align:center"><div class="muted small">' + t('payTo') + '</div><b style="font-size:18px">' + esc(config.upiName || '') + '</b><div style="font-size:16px;margin:4px 0;color:var(--accent)">' + esc(upi) + '</div>' + (config.qr ? '<img src="' + esc(config.qr) + '" style="max-width:200px;border-radius:12px;margin-top:8px">' : '') + '</div>' : '<div class="card small muted">' + t('noUpi') + '</div>') +
       '<div class="field"><label>' + t('amount') + '</label><input class="input" data-amt type="number" inputmode="decimal" placeholder="500"></div>' +
       '<div class="chips">' + [100, 200, 500, 1000, 2000].map(a => '<button class="chip" data-q="' + a + '">' + money(a) + '</button>').join('') + '</div>' +
-      (upi ? '<button class="btn ghost block" data-pay style="margin-bottom:12px">📲 ' + t('payUpi') + '</button>' : '') +
+      (upi && UI.isMobileDevice ? '<button class="btn ghost block" data-pay style="margin-bottom:12px">📲 ' + t('payUpi') + '</button>' : '') +
       '<div class="field"><label>' + t('utr') + '</label><input class="input" data-utr placeholder="123456789012"></div>' +
       '<button class="btn ghost block" data-img style="margin-bottom:6px">' + icon('image') + ' ' + t('screenshot') + '</button><img class="thumb" data-prev style="display:none">' +
       '<button class="btn block" data-go style="margin-top:10px">' + t('sendReq') + '</button>';

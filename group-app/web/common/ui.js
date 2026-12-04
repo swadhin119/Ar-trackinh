@@ -70,6 +70,16 @@
 
   // ---------- back stack ----------
   const stack = []; // functions that close the top-most layer
+  const pageClosers = [];
+  const isDesk = () => window.innerWidth >= 900;
+  const isMobileDevice = /Android|iPhone|iPad|Mobile/i.test(navigator.userAgent);
+  let lastClickInPage = false;
+  document.addEventListener('pointerdown', e => { lastClickInPage = !!(e.target.closest && e.target.closest('.page, .sheet')); }, true);
+  // Esc closes the top dialog/page on laptop (like the phone's back button)
+  document.addEventListener('keydown', e => { if (e.key === 'Escape' && stack.length) { e.stopImmediatePropagation(); e.preventDefault(); window.appBack(); } });
+  function applyDesk() { document.body.classList.toggle('desk', isDesk()); }
+  window.addEventListener('resize', applyDesk);
+  document.addEventListener('DOMContentLoaded', applyDesk); applyDesk();
   window.appBack = function () {
     const f = stack.pop();
     if (f) { f(true); return true; }
@@ -165,6 +175,7 @@
 
   // ---------- full-screen stacked page ----------
   function page(opts) {
+    if (isDesk() && !lastClickInPage) pageClosers.slice().forEach(c => c());
     const el = document.createElement('div'); el.className = 'page';
     el.innerHTML = '<div class="top"><button class="iconbtn" data-back>' + icon('back') + '</button><div class="brand"><span class="t">' + (opts.titleHtml || esc(opts.title || '')) + '</span></div><div data-actions class="row"></div></div><div class="view" data-body></div>';
     document.body.appendChild(el);
@@ -173,11 +184,14 @@
     const close = (fromBack) => {
       if (closed) return; closed = true;
       if (!fromBack) { const i = stack.indexOf(close); if (i >= 0) stack.splice(i, 1); }
+      const j = pageClosers.indexOf(close); if (j >= 0) pageClosers.splice(j, 1);
+      document.body.classList.toggle('has-page', pageClosers.length > 0);
       scope.stop(); opts.onClose && opts.onClose();
       el.classList.add('out'); setTimeout(() => el.remove(), 250);
     };
     el.querySelector('[data-back]').onclick = () => close();
-    stack.push(close);
+    stack.push(close); pageClosers.push(close);
+    document.body.classList.add('has-page');
     const api = { el, body: el.querySelector('[data-body]'), actions: el.querySelector('[data-actions]'), close, scope };
     opts.render && opts.render(api);
     return api;
@@ -201,6 +215,7 @@
     function go(id) {
       const d = defs.find(x => x.id === id) || defs[0];
       scope.stop(); scope = makeScope();
+      if (cur !== d.id) pageClosers.slice().forEach(c => c());
       cur = d.id;
       navEl.querySelectorAll('button').forEach(b => b.classList.toggle('on', b.dataset.tab === cur));
       viewEl.classList.remove('enter'); void viewEl.offsetWidth; viewEl.classList.add('enter');
@@ -318,6 +333,16 @@
       e += k; live();
     });
     el.querySelector('[data-clr]').onclick = () => { hist.length = 0; localStorage.removeItem('bg_calc_hist'); drawHist(); };
+    // keyboard support (laptop): digits, + - * / % ( ) . Enter Backspace Esc
+    const map = { '*': '×', '/': '÷', '-': '−', 'Enter': '=', '=': '=', 'Backspace': '⌫', 'Escape': 'C', 'Delete': 'C' };
+    const onKey = (ev) => {
+      if (!document.body.contains(el)) { document.removeEventListener('keydown', onKey); return; }
+      if (ev.target.closest && ev.target.closest('input,textarea,select')) return;
+      const k = map[ev.key] || ev.key;
+      const b = el.querySelector('[data-k="' + (k === '"' ? '' : k) + '"]');
+      if (b) { ev.preventDefault(); b.click(); b.classList.add('press'); setTimeout(() => b.classList.remove('press'), 120); }
+    };
+    document.addEventListener('keydown', onKey);
   }
 
   /** Simple 7-day bar chart of amounts. days: [{label, value}] */
@@ -368,6 +393,8 @@
       try { await onSend(t, null); } catch (e) { toast(e.message); }
     };
     comp.querySelector('.sendbtn').onclick = go;
+    ta.addEventListener('keydown', e => { if (e.key === 'Enter' && !e.shiftKey && !isMobileDevice) { e.preventDefault(); go(); } });
+    if (!isMobileDevice) setTimeout(() => ta.focus(), 350);
     if (allowImg) comp.querySelector('[data-img]').onclick = async () => { const d = await pickImage(700); if (d) try { await onSend('', d); } catch (e) { toast(e.message); } };
     return {
       ta, setPlaceholder(p) { ta.placeholder = p; },
@@ -383,6 +410,7 @@
 
   window.UI = {
     icon, esc, money, fmtTime, fmtDate, fmtWhen, avatar, colorFor, objList, toast, sheet, confirm: confirmBox, form, page, tabs,
+    isDesk, isMobileDevice,
     scope: makeScope, scriptBackground, applyTheme, toggleTheme, calculator, evaluate, pickImage, bars, last7, renderMessages, chatPage
   };
 })();

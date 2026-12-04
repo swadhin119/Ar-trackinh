@@ -9,6 +9,20 @@ Do Android apps jo ek hi database se jude hain:
 
 Dono passwords admin app ke **Settings** se badle ja sakte hain.
 
+## 💻 Laptop / PC pe User app
+
+User app laptop pe bhi chalta hai (admin mobile pe hi rahega). Laptop pe layout alag hai: left me menu, chat list ke
+bagal me chat khulta hai, **Enter** se message jata hai (Shift+Enter = nayi line), **Esc** se band, calculator keyboard se chalta hai.
+
+Do tareeke (`group-app/desktop/build-windows.sh` dono banata hai, output `desktop/dist/` me):
+1. **Windows app — `BhashaGroup-Windows.zip`:** unzip karo → folder me **`Bhasha Group.exe`** double-click.
+   Pehli baar Windows "protected your PC" bole to *More info → Run anyway* (app signed nahi hai).
+   Desktop shortcut: exe pe right-click → *Send to → Desktop*.
+2. **Browser version — `BhashaGroup-Browser.zip` (30 KB, Windows/Mac/Linux):** unzip karo →
+   **`Bhasha Group.html`** ko Chrome ya Edge me kholo.
+
+Dono same Firebase database se jude hain, to laptop wala user aur mobile admin aapas me chat/transfer kar sakte hain.
+
 ## Features
 
 **User app** (Hindi / English, light/dark theme, multi-language "भाषा" theme):
