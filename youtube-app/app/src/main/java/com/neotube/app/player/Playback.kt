@@ -1,0 +1,303 @@
+package com.neotube.app.player
+
+import android.content.ComponentName
+import android.content.Context
+import android.net.Uri
+import androidx.annotation.OptIn
+import androidx.media3.common.MediaItem
+import androidx.media3.common.MediaMetadata
+import androidx.media3.common.PlaybackException
+import androidx.media3.common.Player
+import androidx.media3.common.util.UnstableApi
+import androidx.media3.datasource.HttpDataSource
+import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.hls.HlsMediaSource
+import androidx.media3.exoplayer.source.MediaSource
+import androidx.media3.exoplayer.source.MergingMediaSource
+import androidx.media3.exoplayer.source.ProgressiveMediaSource
+import androidx.media3.session.MediaController
+import androidx.media3.session.SessionToken
+import com.google.common.util.concurrent.ListenableFuture
+import com.neotube.app.data.AppPrefs
+import com.neotube.app.data.Quality
+import com.neotube.app.data.ResolvedStream
+import com.neotube.app.data.StreamResolver
+import com.neotube.app.data.VideoItem
+import com.neotube.app.download.DownloadEntry
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.launch
+
+/** App-wide playback state + queue (what is playing, quality, audio-only, sleep timer...). */
+@OptIn(UnstableApi::class)
+object Playback {
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private lateinit var app: Context
+    private lateinit var player: ExoPlayer
+
+    val current = MutableStateFlow<VideoItem?>(null)
+    val stream = MutableStateFlow<ResolvedStream?>(null)
+    val loading = MutableStateFlow(false)
+    val error = MutableStateFlow<String?>(null)
+    val quality = MutableStateFlow<Quality?>(null)
+    val audioOnly = MutableStateFlow(false)
+    val isPlaying = MutableStateFlow(false)
+    val buffering = MutableStateFlow(false)
+    val speed = MutableStateFlow(1f)
+    val loop = MutableStateFlow(false)
+    val offline = MutableStateFlow(false)
+    /** Epoch ms when the sleep timer fires, -1 = "end of video", null = off. */
+    val sleepAt = MutableStateFlow<Long?>(null)
+
+    private val back = ArrayDeque<VideoItem>()
+    private var resolveJob: Job? = null
+    private var sleepJob: Job? = null
+    private var retriedFor: String? = null
+    private var controller: ListenableFuture<MediaController>? = null
+
+    fun attach(ctx: Context, p: ExoPlayer) {
+        app = ctx
+        player = p
+        p.addListener(object : Player.Listener {
+            override fun onIsPlayingChanged(playing: Boolean) { isPlaying.value = playing }
+            override fun onPlaybackStateChanged(state: Int) {
+                buffering.value = state == Player.STATE_BUFFERING
+                if (state == Player.STATE_ENDED) onEnded()
+            }
+            override fun onPlayerError(e: PlaybackException) = onError(e)
+        })
+    }
+
+    /** Creates the player + binds the background service (once). */
+    fun ensureStarted(ctx: Context) {
+        PlayerHolder.init(ctx)
+        if (controller == null) {
+            val c = ctx.applicationContext
+            controller = MediaController.Builder(c, SessionToken(c, ComponentName(c, PlaybackService::class.java))).buildAsync()
+        }
+    }
+
+    fun play(ctx: Context, item: VideoItem, addToBack: Boolean = true) {
+        ensureStarted(ctx)
+        current.value?.let { if (addToBack && it.id != item.id) back.addLast(it) }
+        while (back.size > 50) back.removeFirst()
+        current.value = item
+        stream.value = null
+        error.value = null
+        offline.value = false
+        loading.value = true
+        retriedFor = null
+        player.stop()
+        player.clearMediaItems()
+        resolveJob?.cancel()
+        resolveJob = scope.launch {
+            try {
+                val rs = StreamResolver.resolve(item.id)
+                val merged = rs.copy(
+                    item = rs.item.copy(
+                        thumb = item.thumb.ifEmpty { rs.item.thumb },
+                        channelAvatar = rs.item.channelAvatar ?: item.channelAvatar,
+                        channelId = item.channelId.ifEmpty { rs.item.channelId },
+                        published = item.published.ifEmpty { rs.item.published },
+                        views = if (rs.item.views >= 0) rs.item.views else item.views,
+                    )
+                )
+                stream.value = merged
+                current.value = merged.item
+                AppPrefs.addHistory(merged.item)
+                val q = pickQuality(merged)
+                quality.value = q
+                load(merged, q, 0, true)
+            } catch (c: CancellationException) {
+                throw c
+            } catch (e: Throwable) {
+                if (current.value?.id == item.id) error.value = friendly(e)
+            } finally {
+                if (current.value?.id == item.id) loading.value = false
+            }
+        }
+    }
+
+    fun retry(ctx: Context) { current.value?.let { play(ctx, it, addToBack = false) } }
+
+    /** Plays a file saved by the downloader (works offline). */
+    fun playLocal(ctx: Context, d: DownloadEntry) {
+        ensureStarted(ctx)
+        resolveJob?.cancel()
+        current.value?.let { if (it.id != d.videoId) back.addLast(it) }
+        val item = VideoItem(id = d.videoId, title = d.title, channel = d.channel, thumb = d.thumb)
+        current.value = item
+        stream.value = null
+        error.value = null
+        loading.value = false
+        quality.value = null
+        offline.value = true
+        val mi = MediaItem.Builder().setUri(Uri.parse(d.uri)).setMediaId(d.videoId).setMediaMetadata(meta(item)).build()
+        player.setMediaSource(ProgressiveMediaSource.Factory(PlayerHolder.dataSourceFactory).createMediaSource(mi))
+        player.prepare()
+        player.playWhenReady = true
+    }
+
+    private fun meta(item: VideoItem) = MediaMetadata.Builder()
+        .setTitle(item.title)
+        .setArtist(item.channel)
+        .setArtworkUri(Uri.parse(item.thumb))
+        .build()
+
+    private fun progressive(url: String, mediaId: String, m: MediaMetadata?): MediaSource {
+        val b = MediaItem.Builder().setUri(url).setMediaId(mediaId)
+        if (m != null) b.setMediaMetadata(m)
+        return ProgressiveMediaSource.Factory(PlayerHolder.dataSourceFactory).createMediaSource(b.build())
+    }
+
+    private fun load(rs: ResolvedStream, q: Quality?, positionMs: Long, playWhenReady: Boolean) {
+        val m = meta(rs.item)
+        val id = rs.item.id
+        val source: MediaSource = when {
+            rs.isLive && rs.hlsUrl != null -> HlsMediaSource.Factory(PlayerHolder.dataSourceFactory).createMediaSource(
+                MediaItem.Builder().setUri(rs.hlsUrl).setMediaId(id).setMediaMetadata(m).build()
+            )
+            audioOnly.value && rs.audioUrl != null -> progressive(rs.audioUrl, id, m)
+            q == null -> {
+                error.value = "Is video ka koi playable stream nahi mila"
+                return
+            }
+            q.audioUrl == null -> progressive(q.videoUrl, id, m)
+            else -> MergingMediaSource(true, progressive(q.videoUrl, id, m), progressive(q.audioUrl, "$id-a", null))
+        }
+        player.setMediaSource(source, positionMs)
+        player.repeatMode = if (loop.value) Player.REPEAT_MODE_ONE else Player.REPEAT_MODE_OFF
+        player.setPlaybackSpeed(speed.value)
+        player.prepare()
+        player.playWhenReady = playWhenReady
+    }
+
+    private fun pickQuality(rs: ResolvedStream): Quality? {
+        val list = rs.qualities
+        if (list.isEmpty()) return null
+        val pref = AppPrefs.quality
+        if (pref == 0) return list.first()
+        return list.firstOrNull { it.height <= pref } ?: list.last()
+    }
+
+    fun setQuality(q: Quality) {
+        val rs = stream.value ?: return
+        quality.value = q
+        AppPrefs.quality = q.height
+        load(rs, q, player.currentPosition, player.playWhenReady)
+    }
+
+    fun setAudioOnly(on: Boolean) {
+        if (audioOnly.value == on) return
+        audioOnly.value = on
+        val rs = stream.value ?: return
+        load(rs, quality.value, player.currentPosition, player.playWhenReady)
+    }
+
+    fun setSpeed(s: Float) { speed.value = s; player.setPlaybackSpeed(s) }
+
+    fun setLoop(on: Boolean) {
+        loop.value = on
+        player.repeatMode = if (on) Player.REPEAT_MODE_ONE else Player.REPEAT_MODE_OFF
+    }
+
+    fun togglePlay() {
+        if (!::player.isInitialized) return
+        if (player.playbackState == Player.STATE_ENDED) player.seekTo(0)
+        if (player.isPlaying) player.pause() else player.play()
+    }
+
+    /** minutes: 0 = off, -1 = end of current video. */
+    fun setSleep(minutes: Int) {
+        sleepJob?.cancel()
+        when {
+            minutes == 0 -> sleepAt.value = null
+            minutes < 0 -> sleepAt.value = -1
+            else -> {
+                val at = System.currentTimeMillis() + minutes * 60_000L
+                sleepAt.value = at
+                sleepJob = scope.launch {
+                    delay(minutes * 60_000L)
+                    player.pause()
+                    sleepAt.value = null
+                }
+            }
+        }
+    }
+
+    fun next() {
+        val ctx = if (::app.isInitialized) app else return
+        val rs = stream.value ?: return
+        val seen = back.map { it.id }.toSet() + (current.value?.id ?: "")
+        val nxt = rs.related.firstOrNull { it.id !in seen && !it.isLive } ?: rs.related.firstOrNull() ?: return
+        play(ctx, nxt)
+    }
+
+    fun previous() {
+        if (!::player.isInitialized) return
+        if (player.currentPosition > 5_000 || back.isEmpty()) { player.seekTo(0); return }
+        play(app, back.removeLast(), addToBack = false)
+    }
+
+    fun close() {
+        resolveJob?.cancel()
+        sleepJob?.cancel()
+        sleepAt.value = null
+        if (::player.isInitialized) { player.stop(); player.clearMediaItems() }
+        current.value = null
+        stream.value = null
+        loading.value = false
+        error.value = null
+    }
+
+    private fun onEnded() {
+        if (sleepAt.value == -1L) { sleepAt.value = null; return }
+        if (!loop.value && AppPrefs.autoplay && !offline.value) next()
+    }
+
+    private fun onError(e: PlaybackException) {
+        val cause = e.cause
+        val expired = cause is HttpDataSource.InvalidResponseCodeException && cause.responseCode in listOf(403, 410)
+        val cur = current.value
+        // Stream links expire after a few hours (or get rejected): resolve again once and continue.
+        if (cur != null && !offline.value && retriedFor != cur.id && (expired || e.errorCode in RETRY_CODES)) {
+            retriedFor = cur.id
+            val pos = player.currentPosition
+            scope.launch {
+                runCatching { StreamResolver.resolve(cur.id) }.onSuccess { rs ->
+                    stream.value = rs.copy(item = stream.value?.item ?: rs.item)
+                    val q = rs.qualities.firstOrNull { it.height == quality.value?.height } ?: pickQuality(rs)
+                    quality.value = q
+                    load(stream.value!!, q, pos, true)
+                }.onFailure { error.value = friendly(it) }
+            }
+            return
+        }
+        error.value = "Playback error: ${e.errorCodeName}"
+    }
+
+    private val RETRY_CODES = setOf(
+        PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS,
+        PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED,
+        PlaybackException.ERROR_CODE_PARSING_CONTAINER_MALFORMED,
+    )
+
+    fun friendly(e: Throwable): String {
+        val n = e.javaClass.simpleName
+        val m = e.message.orEmpty()
+        return when {
+            n.contains("AgeRestricted") -> "Ye video age-restricted hai"
+            n.contains("Private") -> "Ye video private hai"
+            n.contains("GeoRestricted") -> "Ye video aapke desh mein available nahi hai"
+            n.contains("ContentNotAvailable") -> "Video available nahi hai: $m"
+            n.contains("ReCaptcha") -> "YouTube ne thodi der ke liye rok diya (captcha). Baad mein try karo"
+            e is java.io.IOException -> "Internet check karo"
+            else -> "Video load nahi hua: ${m.ifEmpty { n }}"
+        }
+    }
+}
