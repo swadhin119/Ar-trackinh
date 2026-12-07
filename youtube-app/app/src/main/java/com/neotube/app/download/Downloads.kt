@@ -5,6 +5,7 @@ import android.content.SharedPreferences
 import com.neotube.app.data.DownloadOption
 import com.neotube.app.data.VideoItem
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.update
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -59,7 +60,7 @@ object Downloads {
         sp.edit().putString("list", JSONArray().apply { done.value.forEach { put(it.toJson()) } }.toString()).apply()
     }
 
-    fun add(e: DownloadEntry) { done.value = listOf(e) + done.value; persist() }
+    fun add(e: DownloadEntry) { done.update { listOf(e) + it }; persist() }
 
     fun remove(ctx: Context, e: DownloadEntry) {
         runCatching { ctx.contentResolver.delete(android.net.Uri.parse(e.uri), null, null) }
@@ -69,8 +70,8 @@ object Downloads {
     }
 
     fun update(key: String, f: (DownloadTask) -> DownloadTask) {
-        active.value = active.value.map { if (it.key == key) f(it) else it }
+        active.update { list -> list.map { if (it.key == key) f(it) else it } }
     }
 
-    fun drop(key: String) { active.value = active.value.filter { it.key != key } }
+    fun drop(key: String) { active.update { list -> list.filter { it.key != key } } }
 }

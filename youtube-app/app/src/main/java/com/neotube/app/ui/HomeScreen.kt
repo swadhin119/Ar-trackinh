@@ -140,7 +140,7 @@ fun HomeScreen(
                 LibraryPane(bottomPad, onPlay, onPlayLocal)
             } else {
                 val feed = vm.feed(tab)
-                LaunchedEffect(tab, apiKey) { if (!vm.feed(tab).loaded) vm.load(tab) }
+                LaunchedEffect(tab, apiKey, feed.loaded) { if (!vm.feed(tab).loaded) vm.load(tab) }
                 val nearEnd by remember(listState) {
                     derivedStateOf {
                         val last = listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0

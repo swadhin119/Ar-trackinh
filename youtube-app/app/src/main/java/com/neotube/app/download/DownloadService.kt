@@ -32,6 +32,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import okhttp3.Request
@@ -51,7 +52,7 @@ class DownloadService : Service() {
 
         fun start(ctx: Context, item: VideoItem, opt: DownloadOption) {
             val key = "${item.id}-${opt.label}-${System.currentTimeMillis()}"
-            Downloads.active.value = Downloads.active.value + DownloadTask(key, item, opt)
+            Downloads.active.update { it + DownloadTask(key, item, opt) }
             val i = Intent(ctx, DownloadService::class.java)
                 .putExtra("key", key)
                 .putExtra("item", item.toJson().toString())
@@ -95,6 +96,7 @@ class DownloadService : Service() {
             cancelled += key
             if (key == currentKey) currentJob?.cancel()
             Downloads.drop(key)
+            if (pending <= 0) finishOne()
             return START_NOT_STICKY
         }
         val key = intent.getStringExtra("key") ?: return START_NOT_STICKY
@@ -196,7 +198,7 @@ class DownloadService : Service() {
             while (total < 0 || pos < total) {
                 coroutineContext.ensureActive()
                 val end = pos + CHUNK - 1
-                val req = Request.Builder().url(url).header("User-Agent", Http.UA).header("Range", "bytes=$pos-$end").build()
+                val req = Request.Builder().url(url).header("User-Agent", Http.uaFor(url)).header("Range", "bytes=$pos-$end").build()
                 var attempt = 0
                 while (true) {
                     try {

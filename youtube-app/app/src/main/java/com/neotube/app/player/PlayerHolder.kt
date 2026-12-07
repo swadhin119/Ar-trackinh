@@ -6,6 +6,7 @@ import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DefaultDataSource
+import androidx.media3.datasource.ResolvingDataSource
 import androidx.media3.datasource.okhttp.OkHttpDataSource
 import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.DefaultRenderersFactory
@@ -23,8 +24,13 @@ object PlayerHolder {
     fun init(ctx: Context) {
         if (::player.isInitialized) return
         val app = ctx.applicationContext
-        val http = OkHttpDataSource.Factory(Http.client).setUserAgent(Http.UA)
-        dataSourceFactory = DefaultDataSource.Factory(app, http) // handles https:// and content:// (offline)
+        val http = OkHttpDataSource.Factory(Http.client)
+        // Per-request User-Agent matching the client the stream URL was issued for.
+        val withUa = ResolvingDataSource.Factory(http) { spec ->
+            val u = spec.uri.toString()
+            if (u.startsWith("http")) spec.withAdditionalHeaders(mapOf("User-Agent" to Http.uaFor(u))) else spec
+        }
+        dataSourceFactory = DefaultDataSource.Factory(app, withUa) // handles https:// and content:// (offline)
         val load = DefaultLoadControl.Builder()
             .setBufferDurationsMs(15_000, 120_000, 1_000, 2_000)
             .build()
