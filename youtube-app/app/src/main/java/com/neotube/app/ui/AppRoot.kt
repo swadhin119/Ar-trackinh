@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -48,6 +49,9 @@ enum class Screen { HOME, SEARCH, DOWNLOADS }
 sealed interface Overlay {
     data class ChannelPage(val id: String, val title: String) : Overlay
     data class Collection(val title: String, val src: Source) : Overlay
+    data object LikedSongs : Overlay
+    data class LocalPlaylistPage(val id: String) : Overlay
+    data object Subs : Overlay
 }
 
 @Composable
@@ -62,6 +66,9 @@ fun AppRoot(vm: HomeViewModel) {
     var screen by rememberSaveable { mutableStateOf(Screen.HOME) }
     var tab by rememberSaveable { mutableStateOf(RailTab.HOME) }
     var playerOpen by rememberSaveable { mutableStateOf(false) }
+    var nowPlayingOpen by rememberSaveable { mutableStateOf(false) }
+    var addSongTo by remember { mutableStateOf<VideoItem?>(null) }
+    val musicMode by Playback.musicMode.collectAsStateWithLifecycle()
     var miniVisible by rememberSaveable { mutableStateOf(true) }
     var linkOpen by remember { mutableStateOf(false) }
     var themeOpen by remember { mutableStateOf(false) }
@@ -80,17 +87,28 @@ fun AppRoot(vm: HomeViewModel) {
     fun openChannel(id: String, title: String) {
         if (id.isEmpty()) return
         playerOpen = false
+        nowPlayingOpen = false
         overlays.add(Overlay.ChannelPage(id, title))
+    }
+    fun openPlayerUi() { if (Playback.musicMode.value) nowPlayingOpen = true else playerOpen = true }
+    val music = remember {
+        MusicCallbacks(
+            openNowPlaying = { nowPlayingOpen = true; miniVisible = true },
+            addToPlaylist = { addSongTo = it },
+            download = { downloadTarget = it to null },
+            openOverlay = { overlays.add(it) },
+            openChannel = { id, t -> openChannel(id, t) },
+        )
     }
 
     LaunchedEffect(playerOpen) { UiBus.playerOpen.value = playerOpen }
     val pending by UiBus.pendingPlay.collectAsStateWithLifecycle()
     LaunchedEffect(pending) { pending?.let { play(it); UiBus.pendingPlay.value = null } }
     val openSig by UiBus.openPlayer.collectAsStateWithLifecycle()
-    LaunchedEffect(openSig) { if (openSig > 0 && Playback.current.value != null) playerOpen = true }
+    LaunchedEffect(openSig) { if (openSig > 0 && Playback.current.value != null) openPlayerUi() }
     val dlSig by UiBus.openDownloads.collectAsStateWithLifecycle()
     LaunchedEffect(dlSig) { if (dlSig > 0) { playerOpen = false; screen = Screen.DOWNLOADS } }
-    LaunchedEffect(current) { if (current == null) playerOpen = false }
+    LaunchedEffect(current) { if (current == null) { playerOpen = false; nowPlayingOpen = false } }
 
     if (pip) {
         Box(Modifier.fillMaxSize().background(Color.Black)) { VideoSurface(Modifier.fillMaxSize()) }
@@ -98,7 +116,7 @@ fun AppRoot(vm: HomeViewModel) {
     }
 
     val shortsTab = screen == Screen.HOME && tab == RailTab.SHORTS && overlays.isEmpty()
-    BackHandler(enabled = !playerOpen && overlays.isEmpty() && screen != Screen.HOME) { screen = Screen.HOME }
+    BackHandler(enabled = !playerOpen && !nowPlayingOpen && overlays.isEmpty() && screen != Screen.HOME) { screen = Screen.HOME }
 
     val nav = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     val showMini = miniVisible && current != null && !(shortsTab && inShorts)
@@ -111,8 +129,10 @@ fun AppRoot(vm: HomeViewModel) {
         onAccount = { accountOpen = true },
         onChannel = ::openChannel,
         onCollection = { t, src -> overlays.add(Overlay.Collection(t, src)) },
+        onSubs = { overlays.add(Overlay.Subs) },
     )
 
+    CompositionLocalProvider(LocalMusic provides music) {
     Box(Modifier.fillMaxSize().background(neo.bg)) {
         when {
             shortsTab -> ShortsScreen(
@@ -138,6 +158,16 @@ fun AppRoot(vm: HomeViewModel) {
             when (ov) {
                 is Overlay.ChannelPage -> ChannelScreen(vm, ov.id, ov.title, bottomPad, back, ::play, { accountOpen = true }, { themeOpen = true })
                 is Overlay.Collection -> CollectionScreen(vm, ov.title, ov.src, bottomPad, back, ::play, { accountOpen = true })
+                Overlay.LikedSongs -> {
+                    val liked by com.neotube.app.data.MusicLib.liked.collectAsStateWithLifecycle()
+                    SongListScreen("Liked songs", liked, null, bottomPad, back)
+                }
+                is Overlay.LocalPlaylistPage -> {
+                    val pls by com.neotube.app.data.MusicLib.playlists.collectAsStateWithLifecycle()
+                    val pl = pls.firstOrNull { it.id == ov.id }
+                    if (pl == null) LaunchedEffect(Unit) { back() } else SongListScreen(pl.name, pl.items, pl.id, bottomPad, back)
+                }
+                Overlay.Subs -> SubsScreen(vm, bottomPad, actions, back)
             }
         }
 
@@ -147,7 +177,7 @@ fun AppRoot(vm: HomeViewModel) {
             onLink = { linkOpen = true },
             onSearch = { overlays.clear(); if (tab == RailTab.SHORTS) tab = RailTab.HOME; screen = if (screen == Screen.SEARCH) Screen.HOME else Screen.SEARCH },
             onMiniToggle = { miniVisible = !miniVisible },
-            onOpenPlayer = { playerOpen = true },
+            onOpenPlayer = { openPlayerUi() },
             onTheme = { themeOpen = true },
             onDownloads = { overlays.clear(); if (tab == RailTab.SHORTS) tab = RailTab.HOME; screen = if (screen == Screen.DOWNLOADS) Screen.HOME else Screen.DOWNLOADS },
             searchSelected = screen == Screen.SEARCH,
@@ -170,6 +200,14 @@ fun AppRoot(vm: HomeViewModel) {
             )
         }
 
+        AnimatedVisibility(
+            visible = nowPlayingOpen && current != null && !playerOpen,
+            enter = slideInVertically(tween(340)) { it } + fadeIn(),
+            exit = slideOutVertically(tween(260)) { it } + fadeOut(),
+        ) {
+            NowPlayingScreen(onClose = { nowPlayingOpen = false }, onVideo = { nowPlayingOpen = false; playerOpen = true })
+        }
+
         if (linkOpen) LinkSheet(
             onDismiss = { linkOpen = false },
             onPlay = { linkOpen = false; play(it) },
@@ -180,5 +218,7 @@ fun AppRoot(vm: HomeViewModel) {
         commentsFor?.let { CommentsSheet(it, onDismiss = { commentsFor = null }) }
         playlistFor?.let { PlaylistPickerSheet(vm, it, onDismiss = { playlistFor = null }) }
         downloadTarget?.let { (item, rs) -> DownloadSheet(item, rs, onDismiss = { downloadTarget = null }) }
+        addSongTo?.let { LocalPlaylistSheet(it) { addSongTo = null } }
+    }
     }
 }

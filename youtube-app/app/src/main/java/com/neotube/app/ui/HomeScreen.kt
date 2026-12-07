@@ -36,6 +36,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.PlaylistPlay
 import androidx.compose.material.icons.rounded.DownloadDone
 import androidx.compose.material.icons.rounded.Home
+import androidx.compose.material.icons.rounded.LibraryMusic
 import androidx.compose.material.icons.rounded.Key
 import androidx.compose.material.icons.rounded.Login
 import androidx.compose.material.icons.rounded.Slideshow
@@ -85,7 +86,7 @@ import kotlinx.coroutines.launch
 private fun RailTab.icon(): ImageVector = when (this) {
     RailTab.HOME -> Icons.Rounded.Home
     RailTab.SHORTS -> Icons.Rounded.Slideshow
-    RailTab.SUBS -> Icons.Rounded.Subscriptions
+    RailTab.MUSIC -> Icons.Rounded.LibraryMusic
     RailTab.LIBRARY -> Icons.Rounded.VideoLibrary
 }
 
@@ -194,6 +195,7 @@ class HomeActions(
     val onAccount: () -> Unit,
     val onChannel: (String, String) -> Unit,
     val onCollection: (String, Source) -> Unit,
+    val onSubs: () -> Unit = {},
 )
 
 @Composable
@@ -203,7 +205,7 @@ fun HomeScreen(vm: HomeViewModel, tab: RailTab, onTab: (RailTab) -> Unit, bottom
         Box(Modifier.weight(1f).fillMaxHeight()) {
             when (tab) {
                 RailTab.LIBRARY -> LibraryPane(vm, bottomPad, a)
-                RailTab.SUBS -> SubsPane(vm, bottomPad, a)
+                RailTab.MUSIC -> MusicScreen(vm, bottomPad, a.onAccount, a.onNeedKey)
                 else -> HomePane(vm, bottomPad, a, scrollTopSignal)
             }
         }
@@ -243,6 +245,13 @@ private fun HomePane(vm: HomeViewModel, bottomPad: Dp, a: HomeActions, scrollTop
             }
         }
     }
+}
+
+/** Subscriptions page, opened from Library. */
+@Composable
+fun SubsScreen(vm: HomeViewModel, bottomPad: Dp, a: HomeActions, onBack: () -> Unit) {
+    androidx.activity.compose.BackHandler(onBack = onBack)
+    Box(Modifier.fillMaxSize().background(LocalNeo.current.bg)) { SubsPane(vm, bottomPad, a) }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -300,6 +309,7 @@ private fun LibraryPane(vm: HomeViewModel, bottomPad: Dp, a: HomeActions) {
         item { ScreenHeader("Library", a.onAccount) }
         if (user != null) {
             item { SectionTitle("Your YouTube") }
+            item { LibraryRow(Icons.Rounded.Subscriptions, "Subscriptions", "Channels aur naye videos") { a.onSubs() } }
             item { LibraryRow(Icons.Rounded.ThumbUp, "Liked videos", "YouTube account se") { a.onCollection("Liked videos", Source.Liked) } }
             items(vm.playlists, key = { "p" + it.id }) { p ->
                 Row(

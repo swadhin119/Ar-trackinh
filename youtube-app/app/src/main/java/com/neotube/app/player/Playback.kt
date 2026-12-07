@@ -22,6 +22,7 @@ import android.media.audiofx.LoudnessEnhancer
 import com.neotube.app.data.AppPrefs
 import com.neotube.app.data.Chapter
 import com.neotube.app.data.Extras
+import com.neotube.app.data.MusicLib
 import com.neotube.app.data.SkipSegment
 import com.neotube.app.data.Votes
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -72,6 +73,15 @@ object Playback {
     /** One-off messages for the player UI (e.g. "Sponsor skipped"). */
     val events = MutableSharedFlow<String>(extraBufferCapacity = 8)
 
+    // ---- Music queue ----
+    /** Started from the Music hub: audio-first, queue + radio. */
+    val musicMode = MutableStateFlow(false)
+    val queue = MutableStateFlow<List<VideoItem>>(emptyList())
+    val queueIndex = MutableStateFlow(-1)
+    val shuffle = MutableStateFlow(false)
+    /** 0 = off, 1 = repeat all, 2 = repeat one */
+    val repeat = MutableStateFlow(0)
+
     private var extrasJob: Job? = null
     private var enhancer: LoudnessEnhancer? = null
     private val skipped = mutableSetOf<Long>()
@@ -92,8 +102,12 @@ object Playback {
                 if (state == Player.STATE_ENDED) onEnded()
             }
             override fun onPlayerError(e: PlaybackException) = onError(e)
-            override fun onAudioSessionIdChanged(audioSessionId: Int) = applyBoost()
+            override fun onAudioSessionIdChanged(audioSessionId: Int) {
+                applyBoost()
+                AudioFx.attach(audioSessionId)
+            }
         })
+        AudioFx.attach(p.audioSessionId)
         // Watcher: SponsorBlock auto-skip + A-B repeat.
         scope.launch {
             while (true) {
@@ -169,8 +183,101 @@ object Playback {
         }
     }
 
-    fun play(ctx: Context, item: VideoItem, addToBack: Boolean = true, shortsMode: Boolean = false) {
+    // ---------- queue API ----------
+
+    /** Play a list of songs (Music hub). */
+    fun playQueue(ctx: Context, list: List<VideoItem>, start: Int = 0, shuffled: Boolean = false) {
+        if (list.isEmpty()) return
+        var l = list
+        var s = start.coerceIn(l.indices)
+        if (shuffled) {
+            val first = l[s]
+            l = listOf(first) + (l - first).shuffled()
+            s = 0
+        }
+        shuffle.value = shuffled
+        queue.value = l
+        queueIndex.value = s
+        play(ctx, l[s], music = true, fromQueue = true)
+    }
+
+    /** One song from the Music hub: becomes a radio (related songs get added automatically). */
+    fun playSong(ctx: Context, item: VideoItem) = playQueue(ctx, listOf(item))
+
+    fun playAt(i: Int) {
+        val l = queue.value
+        if (i !in l.indices || !::app.isInitialized) return
+        queueIndex.value = i
+        play(app, l[i], music = musicMode.value, fromQueue = true)
+    }
+
+    fun addToQueue(ctx: Context, item: VideoItem) {
+        if (current.value == null) { playQueue(ctx, listOf(item)); return }
+        queue.value = queue.value.filter { it.id != item.id } + item
+        if (queueIndex.value < 0) queueIndex.value = queue.value.indexOfFirst { it.id == current.value?.id }
+    }
+
+    fun playNext(ctx: Context, item: VideoItem) {
+        if (current.value == null) { playQueue(ctx, listOf(item)); return }
+        val l = queue.value.filter { it.id != item.id }.toMutableList()
+        val idx = l.indexOfFirst { it.id == current.value?.id }
+        if (idx < 0) { l.add(0, current.value!!); l.add(1, item); queueIndex.value = 0 }
+        else { l.add(idx + 1, item); queueIndex.value = idx }
+        queue.value = l
+    }
+
+    fun removeFromQueue(i: Int) {
+        val l = queue.value.toMutableList()
+        if (i !in l.indices || i == queueIndex.value) return
+        l.removeAt(i)
+        if (i < queueIndex.value) queueIndex.value -= 1
+        queue.value = l
+    }
+
+    fun moveInQueue(from: Int, to: Int) {
+        val l = queue.value.toMutableList()
+        if (from !in l.indices || to !in l.indices) return
+        val cur = l.getOrNull(queueIndex.value)
+        l.add(to, l.removeAt(from))
+        queue.value = l
+        queueIndex.value = l.indexOf(cur)
+    }
+
+    fun toggleShuffle() {
+        val on = !shuffle.value
+        shuffle.value = on
+        if (on) {
+            val i = queueIndex.value
+            val l = queue.value
+            if (i >= 0 && i < l.size - 1) queue.value = l.take(i + 1) + l.drop(i + 1).shuffled()
+        }
+    }
+
+    fun cycleRepeat() {
+        repeat.value = (repeat.value + 1) % 3
+        setLoop(repeat.value == 2)
+    }
+
+    /** Endless radio from a song: it plays and similar songs keep getting queued. */
+    fun startRadio(ctx: Context, item: VideoItem) = playQueue(ctx, listOf(item))
+
+    fun play(
+        ctx: Context,
+        item: VideoItem,
+        addToBack: Boolean = true,
+        shortsMode: Boolean = false,
+        music: Boolean = false,
+        fromQueue: Boolean = false,
+    ) {
         ensureStarted(ctx)
+        if (!fromQueue) {
+            queue.value = emptyList()
+            queueIndex.value = -1
+        }
+        if (music != musicMode.value) {
+            musicMode.value = music
+            audioOnly.value = music && MusicLib.audioOnly
+        }
         shorts.value = shortsMode
         resetExtras()
         current.value?.let { if (addToBack && it.id != item.id) back.addLast(it) }
@@ -199,6 +306,15 @@ object Playback {
                 stream.value = merged
                 current.value = merged.item
                 if (!AppPrefs.incognito) AppPrefs.addHistory(merged.item)
+                if (musicMode.value) {
+                    if (!AppPrefs.incognito) MusicLib.addRecent(merged.item)
+                    // Radio: keep the queue filled with similar songs.
+                    if (queueIndex.value >= queue.value.size - 2) {
+                        val have = queue.value.map { it.id }.toHashSet()
+                        val more = merged.related.filter { !it.isLive && it.id !in have && it.duration.isNotEmpty() }.take(15)
+                        queue.value = queue.value.map { if (it.id == merged.item.id) merged.item else it } + more
+                    }
+                }
                 chapters.value = Extras.chapters(merged.description)
                 loadExtras(item.id)
                 val q = pickQuality(merged)
@@ -214,7 +330,7 @@ object Playback {
         }
     }
 
-    fun retry(ctx: Context) { current.value?.let { play(ctx, it, addToBack = false) } }
+    fun retry(ctx: Context) { current.value?.let { play(ctx, it, addToBack = false, music = musicMode.value, fromQueue = true) } }
 
     /** Plays a file saved by the downloader (works offline). */
     fun playLocal(ctx: Context, d: DownloadEntry) {
@@ -325,21 +441,37 @@ object Playback {
 
     fun next() {
         val ctx = if (::app.isInitialized) app else return
+        val l = queue.value
+        val i = queueIndex.value
+        if (l.isNotEmpty() && i >= 0) {
+            when {
+                i < l.size - 1 -> { playAt(i + 1); return }
+                repeat.value == 1 -> { playAt(0); return }
+            }
+        }
         val rs = stream.value ?: return
         val seen = back.map { it.id }.toSet() + (current.value?.id ?: "")
         val nxt = rs.related.firstOrNull { it.id !in seen && !it.isLive } ?: rs.related.firstOrNull() ?: return
-        play(ctx, nxt)
+        if (musicMode.value) {
+            queue.value = queue.value + nxt
+            playAt(queue.value.lastIndex)
+        } else play(ctx, nxt)
     }
 
     fun previous() {
         if (!::player.isInitialized) return
-        if (player.currentPosition > 5_000 || back.isEmpty()) { player.seekTo(0); return }
+        if (player.currentPosition > 5_000) { player.seekTo(0); return }
+        if (queue.value.isNotEmpty() && queueIndex.value > 0) { playAt(queueIndex.value - 1); return }
+        if (back.isEmpty()) { player.seekTo(0); return }
         play(app, back.removeLast(), addToBack = false)
     }
 
     fun pause() { if (::player.isInitialized) player.pause() }
 
     fun close() {
+        queue.value = emptyList()
+        queueIndex.value = -1
+        musicMode.value = false
         resetExtras()
         resolveJob?.cancel()
         sleepJob?.cancel()
@@ -353,7 +485,8 @@ object Playback {
 
     private fun onEnded() {
         if (sleepAt.value == -1L) { sleepAt.value = null; return }
-        if (!loop.value && !shorts.value && AppPrefs.autoplay && !offline.value) next()
+        if (loop.value || shorts.value || offline.value) return
+        if (musicMode.value || (queue.value.isNotEmpty() && queueIndex.value < queue.value.size - 1) || AppPrefs.autoplay) next()
     }
 
     private fun onError(e: PlaybackException) {

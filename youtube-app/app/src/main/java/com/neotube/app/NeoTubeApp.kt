@@ -12,6 +12,7 @@ class NeoTubeApp : Application() {
         AppPrefs.init(this)
         Downloads.init(this)
         com.neotube.app.data.Account.init(this)
+        com.neotube.app.data.MusicLib.init(this)
         NewPipe.init(NeoDownloader())
     }
 }

@@ -157,12 +157,13 @@ object YouTubeApi {
         return Page(withAvatars(parseVideos(json)), json.optString("nextPageToken").ifEmpty { null })
     }
 
-    suspend fun search(query: String, pageToken: String?, shorts: Boolean = false): Page {
+    suspend fun search(query: String, pageToken: String?, shorts: Boolean = false, music: Boolean = false): Page {
         val s = get(
             "search", mapOf(
                 "part" to "snippet", "type" to "video", "q" to query, "maxResults" to if (shorts) "25" else "20",
                 "regionCode" to AppPrefs.region, "pageToken" to pageToken,
                 "videoDuration" to if (shorts) "short" else null,
+                "videoCategoryId" to if (music) CAT_MUSIC else null,
             )
         )
         val ids = buildList {

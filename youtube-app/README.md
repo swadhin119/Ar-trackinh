@@ -34,6 +34,18 @@ aur video download karke seedha Gallery mein save hota hai. UI sketch ke hisaab 
 - **↑ Link**: kisi bhi YouTube link ko paste karke play ya download karo. YouTube app se "Share → NeoTube" bhi kaam karta hai
 - Library: history, saved videos, offline downloads
 
+## v3.0 – Music 🎵 (naya)
+
+- **Music tab** (left rail): aurora header, gaana search, mood chips (Bollywood, Romantic, Punjabi, Lo-fi, Workout…), Quick picks, Recently played, Mix for you, Top artists, Trending songs
+- **Now Playing screen**: blurred artwork background, artwork ke rang se colour theme, artwork ko left/right slide karke next/previous, double-tap se play/pause, neeche swipe karke band
+- **Synced lyrics** (lrclib.net): chalti line highlight hoti hai, line par tap karke wahan seek
+- **Queue**: play next, add to queue, remove, upar/neeche move, shuffle, repeat (off / all / one), queue khatam hone par auto **Radio**
+- **Liked songs** aur **apni playlists** (phone par save, login ki zaroorat nahi): create, rename, delete
+- **Equalizer**: presets, 5-band EQ, bass boost, virtualizer
+- Music audio-only chalta hai (data bachata hai). 🎥 button se video par switch karo
+- Mini player music mode mein Now Playing kholta hai. Sleep timer, download, share
+- Subscriptions ab Library ke andar hain
+
 ## v2.0 mein naya
 - **Slide gestures**
   - **Shorts**: full-screen, upar/neeche swipe karke agla/pichla short

@@ -19,7 +19,7 @@ import kotlinx.coroutines.launch
 enum class RailTab(val title: String) {
     HOME("Home"),
     SHORTS("Shorts"),
-    SUBS("Subs"),
+    MUSIC("Music"),
     LIBRARY("Library"),
 }
 
@@ -45,6 +45,11 @@ sealed interface Source {
     data object Shorts : Source {
         override val key = "shorts"
         override suspend fun fetch(token: String?) = YouTubeApi.shorts(token)
+    }
+    /** Songs for a mood / genre / typed query in the Music hub. */
+    data class MusicSearch(val query: String) : Source {
+        override val key get() = "ms:$query"
+        override suspend fun fetch(token: String?) = YouTubeApi.search(query, token, music = true)
     }
     data object Liked : Source {
         override val key = "liked"
