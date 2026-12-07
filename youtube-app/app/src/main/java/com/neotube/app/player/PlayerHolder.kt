@@ -32,7 +32,8 @@ object PlayerHolder {
         }
         dataSourceFactory = DefaultDataSource.Factory(app, withUa) // handles https:// and content:// (offline)
         val load = DefaultLoadControl.Builder()
-            .setBufferDurationsMs(15_000, 120_000, 1_000, 2_000)
+            .setBufferDurationsMs(12_000, 90_000, 500, 1_500)
+            .setPrioritizeTimeOverSizeThresholds(true)
             .build()
         player = ExoPlayer.Builder(app, DefaultRenderersFactory(app).setEnableDecoderFallback(true))
             .setLoadControl(load)

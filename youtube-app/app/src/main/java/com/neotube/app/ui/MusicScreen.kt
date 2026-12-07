@@ -132,7 +132,7 @@ fun MusicScreen(vm: HomeViewModel, bottomPad: Dp, onAccount: () -> Unit, onNeedK
 
     Box(Modifier.fillMaxSize()) {
         Aurora(Modifier.fillMaxWidth().height(360.dp), neo.accent, neo.accent2)
-        LazyColumn(Modifier.fillMaxSize().statusBarsPadding(), contentPadding = PaddingValues(start = 6.dp, end = 14.dp, bottom = bottomPad)) {
+        LazyColumn(Modifier.fillMaxSize().statusBarsPadding(), contentPadding = PaddingValues(start = 14.dp, end = 14.dp, bottom = bottomPad)) {
             item {
                 Column(Modifier.padding(top = 4.dp)) {
                     ScreenHeader("Music", onAccount)

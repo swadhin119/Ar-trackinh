@@ -1,7 +1,14 @@
 package com.neotube.app.data
 
 import androidx.core.text.HtmlCompat
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import org.schabi.newpipe.extractor.Image
 import org.schabi.newpipe.extractor.MediaFormat
@@ -64,7 +71,45 @@ object StreamResolver {
 
     private fun isAvc(v: VideoStream) = v.codec?.startsWith("avc") == true
 
-    suspend fun resolve(id: String): ResolvedStream = withContext(Dispatchers.IO) {
+    private class Entry(val at: Long, val job: Deferred<ResolvedStream>)
+    private val cache = LinkedHashMap<String, Entry>()
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private const val TTL = 2L * 60 * 60 * 1000 // stream links stay valid ~6 h; refresh well before
+
+    /**
+     * Cached + de-duplicated: a prefetch that is still running is simply awaited,
+     * so tapping a video that was prefetched starts instantly.
+     */
+    suspend fun resolve(id: String): ResolvedStream {
+        val e = synchronized(cache) {
+            val now = System.currentTimeMillis()
+            cache[id]?.takeIf { now - it.at < TTL && !(it.job.isCompleted && it.job.getCompletionExceptionOrNull() != null) }
+                ?: Entry(now, scope.async { fetch(id) }).also {
+                    cache[id] = it
+                    while (cache.size > 40) cache.remove(cache.keys.first())
+                }
+        }
+        return try {
+            e.job.await()
+        } catch (t: Throwable) {
+            synchronized(cache) { if (cache[id] === e) cache.remove(id) }
+            throw t
+        }
+    }
+
+    /** Forget a cached result (e.g. its links were rejected). */
+    fun invalidate(id: String) = synchronized(cache) { cache.remove(id); Unit }
+
+    private val prefetchGate = Semaphore(2)
+
+    /** Resolve in the background so a later tap plays immediately. */
+    fun prefetch(id: String) {
+        if (id.isBlank()) return
+        synchronized(cache) { if (cache.containsKey(id)) return }
+        scope.launch { prefetchGate.withPermit { runCatching { resolve(id) } } }
+    }
+
+    private suspend fun fetch(id: String): ResolvedStream = withContext(Dispatchers.IO) {
         val info = StreamInfo.getInfo("https://www.youtube.com/watch?v=$id")
 
         val audioAny = bestAudio(info.audioStreams, m4aOnly = false)

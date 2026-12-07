@@ -20,6 +20,9 @@ object AppPrefs {
     val saved: StateFlow<List<VideoItem>> = _saved
     private val _searches = MutableStateFlow<List<String>>(emptyList())
     val searches: StateFlow<List<String>> = _searches
+    private val _snow = MutableStateFlow(true)
+    /** Falling-snow effect over the home screens. */
+    val snowFlow: StateFlow<Boolean> = _snow
     private val _apiKeyFlow = MutableStateFlow("")
     val apiKeyFlow: StateFlow<String> = _apiKeyFlow
 
@@ -31,7 +34,12 @@ object AppPrefs {
         _saved.value = VideoItem.listFromJson(sp.getString("saved", null))
         _searches.value = sp.getString("searches", "")!!.split('\n').filter { it.isNotBlank() }
         _apiKeyFlow.value = apiKey
+        _snow.value = sp.getBoolean("snow", true)
     }
+
+    var snow: Boolean
+        get() = _snow.value
+        set(v) { sp.edit().putBoolean("snow", v).apply(); _snow.value = v }
 
     var apiKey: String
         get() = sp.getString("apiKey", null)?.takeIf { it.isNotBlank() } ?: BuildConfig.YT_API_KEY

@@ -34,6 +34,14 @@ aur video download karke seedha Gallery mein save hota hai. UI sketch ke hisaab 
 - **↑ Link**: kisi bhi YouTube link ko paste karke play ya download karo. YouTube app se "Share → NeoTube" bhi kaam karta hai
 - Library: history, saved videos, offline downloads
 
+## v3.1 (naya)
+
+- **Ek hi menu button**: side wale gole aur neeche ka bar ab chhupe rehte hain. Neeche right mein chamakta button dabao to dono slide hokar aate hain. Bahar tap karo ya Back dabao to band
+- **Video slider**: Trending ke top videos ek 3D slider mein, jo apne aap slide hota hai
+- **Snow effect ❄**: menu mein ya Theme mein on/off
+- **Fast video load**: stream links cache hote hain, agla video pehle se ready hota hai, aur player jaldi start hota hai
+- **Fast download**: 4 connections ek saath, video aur audio parallel
+
 ## v3.0 – Music 🎵 (naya)
 
 - **Music tab** (left rail): aurora header, gaana search, mood chips (Bollywood, Romantic, Punjabi, Lo-fi, Workout…), Quick picks, Recently played, Mix for you, Top artists, Trending songs

@@ -5,9 +5,13 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
@@ -29,6 +33,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.neotube.app.data.AppPrefs
 import com.neotube.app.data.ResolvedStream
 import com.neotube.app.data.VideoItem
 import com.neotube.app.download.Downloads
@@ -70,6 +75,8 @@ fun AppRoot(vm: HomeViewModel) {
     var addSongTo by remember { mutableStateOf<VideoItem?>(null) }
     val musicMode by Playback.musicMode.collectAsStateWithLifecycle()
     var miniVisible by rememberSaveable { mutableStateOf(true) }
+    var navOpen by rememberSaveable { mutableStateOf(false) }
+    val snow by AppPrefs.snowFlow.collectAsStateWithLifecycle()
     var linkOpen by remember { mutableStateOf(false) }
     var themeOpen by remember { mutableStateOf(false) }
     var accountOpen by remember { mutableStateOf(false) }
@@ -120,7 +127,7 @@ fun AppRoot(vm: HomeViewModel) {
 
     val nav = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     val showMini = miniVisible && current != null && !(shortsTab && inShorts)
-    val bottomPad = nav + 96.dp + if (showMini) 100.dp else 0.dp
+    val bottomPad = nav + if (showMini) 130.dp else 90.dp
 
     val actions = HomeActions(
         onPlay = ::play,
@@ -136,7 +143,7 @@ fun AppRoot(vm: HomeViewModel) {
     Box(Modifier.fillMaxSize().background(neo.bg)) {
         when {
             shortsTab -> ShortsScreen(
-                vm, nav + 96.dp,
+                vm, nav + 90.dp,
                 onBack = { tab = RailTab.HOME },
                 onComments = { commentsFor = it.id },
                 onDownload = { downloadTarget = it to null },
@@ -171,19 +178,50 @@ fun AppRoot(vm: HomeViewModel) {
             }
         }
 
+        // Snow falls over the pages but never over the players, and never blocks touches.
+        if (snow && !playerOpen && !nowPlayingOpen) SnowOverlay()
+
+        // Menu open: dim the page, side panel slides in from the left.
+        AnimatedVisibility(navOpen, enter = fadeIn(), exit = fadeOut()) {
+            Box(
+                Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.55f))
+                    .clickable(remember { MutableInteractionSource() }, null) { navOpen = false }
+            )
+        }
+        AnimatedVisibility(
+            navOpen,
+            enter = slideInHorizontally { -it } + fadeIn(),
+            exit = slideOutHorizontally { -it } + fadeOut(),
+        ) {
+            FloatingRail(
+                selected = tab,
+                onSelect = { t ->
+                    navOpen = false
+                    overlays.clear()
+                    screen = Screen.HOME
+                    if (t == tab) scrollTop++
+                    tab = t
+                },
+            )
+        }
+
         NeoBottomBar(
             miniVisible = showMini,
             activeDownloads = active.count { !it.failed },
-            onLink = { linkOpen = true },
-            onSearch = { overlays.clear(); if (tab == RailTab.SHORTS) tab = RailTab.HOME; screen = if (screen == Screen.SEARCH) Screen.HOME else Screen.SEARCH },
+            expanded = navOpen,
+            onOrb = { navOpen = true },
+            onLink = { navOpen = false; linkOpen = true },
+            onSearch = { navOpen = false; overlays.clear(); if (tab == RailTab.SHORTS) tab = RailTab.HOME; screen = if (screen == Screen.SEARCH) Screen.HOME else Screen.SEARCH },
             onMiniToggle = { miniVisible = !miniVisible },
             onOpenPlayer = { openPlayerUi() },
-            onTheme = { themeOpen = true },
-            onDownloads = { overlays.clear(); if (tab == RailTab.SHORTS) tab = RailTab.HOME; screen = if (screen == Screen.DOWNLOADS) Screen.HOME else Screen.DOWNLOADS },
+            onTheme = { navOpen = false; themeOpen = true },
+            onDownloads = { navOpen = false; overlays.clear(); if (tab == RailTab.SHORTS) tab = RailTab.HOME; screen = if (screen == Screen.DOWNLOADS) Screen.HOME else Screen.DOWNLOADS },
             searchSelected = screen == Screen.SEARCH,
             downloadsSelected = screen == Screen.DOWNLOADS,
             modifier = Modifier.align(Alignment.BottomCenter),
         )
+
+        BackHandler(enabled = navOpen) { navOpen = false }
 
         AnimatedVisibility(
             visible = playerOpen && current != null,

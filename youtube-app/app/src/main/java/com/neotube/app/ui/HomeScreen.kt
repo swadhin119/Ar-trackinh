@@ -157,7 +157,7 @@ fun ScreenHeader(title: String, onAccount: () -> Unit) {
 }
 
 /** Shared feed rendering: errors, shimmer, cards, paging. */
-fun LazyListScope.feedItems(feed: FeedUi, onPlay: (VideoItem) -> Unit, onRetry: () -> Unit, onNeedKey: () -> Unit, onChannel: ((String, String) -> Unit)? = null) {
+fun LazyListScope.feedItems(feed: FeedUi, onPlay: (VideoItem) -> Unit, onRetry: () -> Unit, onNeedKey: () -> Unit, onChannel: ((String, String) -> Unit)? = null, hero: Boolean = false) {
     when {
         feed.error == "NO_KEY" -> item {
             MessageBox(
@@ -170,7 +170,9 @@ fun LazyListScope.feedItems(feed: FeedUi, onPlay: (VideoItem) -> Unit, onRetry: 
         feed.items.isEmpty() && !feed.loaded -> item { LoadingCards() }
         feed.items.isEmpty() -> item { MessageBox("Kuch nahi mila", icon = Icons.Rounded.VideoLibrary) }
     }
-    items(feed.items, key = { it.id }) { v ->
+    val useHero = hero && feed.items.size >= 8
+    if (useHero) item(key = "hero") { HeroSlider(feed.items.take(6), onPlay, Modifier.padding(horizontal = 0.dp)) }
+    items(if (useHero) feed.items.drop(6) else feed.items, key = { it.id }) { v ->
         VideoCard(v, onClick = { onPlay(v) }, onChannel = onChannel?.let { cb -> { cb(v.channelId, v.channel) } })
     }
     if (feed.items.isNotEmpty() && feed.loading) item {
@@ -200,8 +202,8 @@ class HomeActions(
 
 @Composable
 fun HomeScreen(vm: HomeViewModel, tab: RailTab, onTab: (RailTab) -> Unit, bottomPad: Dp, a: HomeActions, scrollTopSignal: Int) {
+    // The side menu now floats over the content (see FloatingRail), so pages use the full width.
     Row(Modifier.fillMaxSize()) {
-        LeftRail(tab, onTab)
         Box(Modifier.weight(1f).fillMaxHeight()) {
             when (tab) {
                 RailTab.LIBRARY -> LibraryPane(vm, bottomPad, a)
@@ -224,7 +226,7 @@ private fun HomePane(vm: HomeViewModel, bottomPad: Dp, a: HomeActions, scrollTop
     LaunchedEffect(pager.currentPage) { chips.animateScrollToItem((pager.currentPage - 1).coerceAtLeast(0)) }
     LaunchedEffect(scrollTopSignal) { if (scrollTopSignal > 0) states[pager.currentPage]?.animateScrollToItem(0) }
 
-    Column(Modifier.fillMaxSize().statusBarsPadding().padding(end = 14.dp, start = 6.dp)) {
+    Column(Modifier.fillMaxSize().statusBarsPadding().padding(end = 14.dp, start = 14.dp)) {
         ScreenHeader(CATEGORIES[pager.currentPage].title.let { if (it == "All") "Trending" else it }, a.onAccount)
         LazyRow(state = chips, horizontalArrangement = Arrangement.spacedBy(8.dp), contentPadding = PaddingValues(bottom = 10.dp)) {
             itemsIndexed(CATEGORIES) { i, c ->
@@ -240,7 +242,7 @@ private fun HomePane(vm: HomeViewModel, bottomPad: Dp, a: HomeActions, scrollTop
             rememberLoadMore(list, feed.canLoadMore) { vm.load(src) }
             PullToRefreshBox(isRefreshing = feed.loading && feed.items.isNotEmpty(), onRefresh = { vm.load(src, refresh = true) }) {
                 LazyColumn(state = list, contentPadding = PaddingValues(bottom = bottomPad), modifier = Modifier.fillMaxSize()) {
-                    feedItems(feed, a.onPlay, { vm.load(src, refresh = true) }, a.onNeedKey, a.onChannel)
+                    feedItems(feed, a.onPlay, { vm.load(src, refresh = true) }, a.onNeedKey, a.onChannel, hero = true)
                 }
             }
         }
@@ -262,7 +264,7 @@ private fun SubsPane(vm: HomeViewModel, bottomPad: Dp, a: HomeActions) {
     LaunchedEffect(user) { if (user != null) vm.loadSubs() }
     val feed = vm.subsFeed
     PullToRefreshBox(isRefreshing = feed.loading && feed.loaded, onRefresh = { vm.loadSubs(refresh = true) }) {
-        LazyColumn(state = list, contentPadding = PaddingValues(start = 6.dp, end = 14.dp, bottom = bottomPad), modifier = Modifier.fillMaxSize().statusBarsPadding()) {
+        LazyColumn(state = list, contentPadding = PaddingValues(start = 14.dp, end = 14.dp, bottom = bottomPad), modifier = Modifier.fillMaxSize().statusBarsPadding()) {
             item { ScreenHeader("Subscriptions", a.onAccount) }
             if (user == null) {
                 item {
@@ -303,7 +305,7 @@ private fun LibraryPane(vm: HomeViewModel, bottomPad: Dp, a: HomeActions) {
     val neo = LocalNeo.current
     LaunchedEffect(user) { if (user != null && vm.playlists.isEmpty()) vm.loadPlaylists() }
     LazyColumn(
-        contentPadding = PaddingValues(start = 6.dp, end = 14.dp, bottom = bottomPad),
+        contentPadding = PaddingValues(start = 14.dp, end = 14.dp, bottom = bottomPad),
         modifier = Modifier.fillMaxSize().statusBarsPadding()
     ) {
         item { ScreenHeader("Library", a.onAccount) }

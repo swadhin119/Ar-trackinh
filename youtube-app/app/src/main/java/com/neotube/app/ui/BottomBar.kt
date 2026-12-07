@@ -7,6 +7,8 @@ import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
@@ -129,21 +131,39 @@ fun NeoBottomBar(
     searchSelected: Boolean,
     downloadsSelected: Boolean,
     modifier: Modifier = Modifier,
+    expanded: Boolean = true,
+    onOrb: () -> Unit = {},
 ) {
     val neo = LocalNeo.current
     val current by Playback.current.collectAsStateWithLifecycle()
     val playing by Playback.isPlaying.collectAsStateWithLifecycle()
 
     Column(modifier.fillMaxWidth().navigationBarsPadding().padding(start = 12.dp, end = 12.dp, bottom = 10.dp)) {
-        AnimatedVisibility(
-            visible = miniVisible && current != null,
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Bottom) {
+            Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
+                androidx.compose.animation.AnimatedVisibility(
+                    visible = miniVisible && current != null,
+                    enter = slideInVertically { it } + fadeIn(),
+                    exit = slideOutVertically { it } + fadeOut(),
+                ) {
+                    MiniPlayerCard(
+                        onOpenPlayer = onOpenPlayer, onClose = onMiniToggle,
+                        modifier = if (expanded) Modifier.fillMaxWidth(0.74f) else Modifier.fillMaxWidth().padding(end = 8.dp)
+                    )
+                }
+            }
+            // Collapsed: just one glowing button. Tap = whole menu slides in.
+            androidx.compose.animation.AnimatedVisibility(
+                visible = !expanded,
+                enter = scaleIn() + fadeIn(),
+                exit = scaleOut() + fadeOut(),
+            ) { MenuOrb(onOrb) }
+        }
+        androidx.compose.animation.AnimatedVisibility(
+            visible = expanded,
             enter = slideInVertically { it } + fadeIn(),
             exit = slideOutVertically { it } + fadeOut(),
         ) {
-            Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-                MiniPlayerCard(onOpenPlayer = onOpenPlayer, onClose = onMiniToggle, modifier = Modifier.fillMaxWidth(0.74f))
-            }
-        }
         val skew = 14.dp
         Row(
             Modifier
@@ -204,6 +224,7 @@ fun NeoBottomBar(
                     Icon(Icons.Rounded.Download, "Downloads", tint = if (downloadsSelected) Color.White else neo.accent, modifier = Modifier.size(30.dp))
                 }
             }
+        }
         }
     }
 }

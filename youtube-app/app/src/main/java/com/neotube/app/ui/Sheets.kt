@@ -235,6 +235,8 @@ fun ThemeSheet(onDismiss: () -> Unit, onKeyChanged: () -> Unit) {
             ToggleRow("Background play", "Screen off / dusra app kholne par bhi chalta rahe", bg) { bg = it; AppPrefs.backgroundPlay = it }
             ToggleRow("Auto pop-up (PiP)", "Video chalte waqt Home dabao → floating window", pip) { pip = it; AppPrefs.autoPip = it }
             ToggleRow("Autoplay next", "Video khatam hone par agla related video", auto) { auto = it; AppPrefs.autoplay = it }
+            val snowOn by AppPrefs.snowFlow.collectAsStateWithLifecycle()
+            ToggleRow("Snow effect ❄", "Screen par girti hui baraf", snowOn) { AppPrefs.snow = it }
             var inc by remember { mutableStateOf(AppPrefs.incognito) }
             var sb by remember { mutableStateOf(AppPrefs.sponsorBlock) }
             var dis by remember { mutableStateOf(AppPrefs.dislikes) }

@@ -320,6 +320,7 @@ object Playback {
                 val q = pickQuality(merged)
                 quality.value = q
                 load(merged, q, 0, true)
+                prefetchNext(merged)
             } catch (c: CancellationException) {
                 throw c
             } catch (e: Throwable) {
@@ -330,7 +331,18 @@ object Playback {
         }
     }
 
-    fun retry(ctx: Context) { current.value?.let { play(ctx, it, addToBack = false, music = musicMode.value, fromQueue = true) } }
+    /** Warm up whatever is likely to play next so "next" starts instantly. */
+    private fun prefetchNext(rs: ResolvedStream) {
+        val l = queue.value
+        val i = queueIndex.value
+        val nextId = if (l.isNotEmpty() && i in 0 until l.size - 1) l[i + 1].id
+        else if (musicMode.value || AppPrefs.autoplay) rs.related.firstOrNull { !it.isLive }?.id else null
+        nextId?.let { scope.launch { kotlinx.coroutines.delay(4000); StreamResolver.prefetch(it) } }
+    }
+
+    fun retry(ctx: Context) {
+        current.value?.let { StreamResolver.invalidate(it.id); play(ctx, it, addToBack = false, music = musicMode.value, fromQueue = true) }
+    }
 
     /** Plays a file saved by the downloader (works offline). */
     fun playLocal(ctx: Context, d: DownloadEntry) {
@@ -496,6 +508,7 @@ object Playback {
         // Stream links expire after a few hours (or get rejected): resolve again once and continue.
         if (cur != null && !offline.value && retriedFor != cur.id && (expired || e.errorCode in RETRY_CODES)) {
             retriedFor = cur.id
+            StreamResolver.invalidate(cur.id)
             val pos = player.currentPosition
             scope.launch {
                 runCatching { StreamResolver.resolve(cur.id) }.onSuccess { rs ->
