@@ -120,10 +120,30 @@ fun PlayerSettingsSheet(rs: ResolvedStream?, onDismiss: () -> Unit) {
     val sleepAt by Playback.sleepAt.collectAsStateWithLifecycle()
     var bg by remember { mutableStateOf(AppPrefs.backgroundPlay) }
     var pip by remember { mutableStateOf(AppPrefs.autoPip) }
+    var sb by remember { mutableStateOf(AppPrefs.sponsorBlock) }
+    val boost by Playback.boost.collectAsStateWithLifecycle()
+    val abA by Playback.abA.collectAsStateWithLifecycle()
+    val abB by Playback.abB.collectAsStateWithLifecycle()
+    val segs by Playback.segments.collectAsStateWithLifecycle()
 
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = neo.surface) {
         Column(Modifier.padding(horizontal = 20.dp).verticalScroll(rememberScrollState()).navigationBarsPadding().padding(bottom = 16.dp)) {
             SheetTitle("Player settings")
+            Text("Volume boost", fontWeight = FontWeight.SemiBold)
+            Spacer(Modifier.height(8.dp))
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf(100, 125, 150, 175, 200).forEach { p -> Chip(if (p == 100) "Normal" else "$p%", boost == p) { Playback.setBoost(p) } }
+            }
+            Spacer(Modifier.height(16.dp))
+            Text("A-B repeat", fontWeight = FontWeight.SemiBold)
+            Text("Video ka ek hissa baar-baar chalao (gaana seekhne / dance practice ke liye)", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Spacer(Modifier.height(8.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Chip(abA?.let { "A ${Format.time(it)}" } ?: "Set A", abA != null) { Playback.setAB() }
+                Chip(abB?.let { "B ${Format.time(it)}" } ?: "Set B", abB != null) { if (abA != null) Playback.setAB() }
+                if (abA != null) Chip("Clear", false) { Playback.clearAB() }
+            }
+            Spacer(Modifier.height(16.dp))
             if (rs != null && rs.qualities.isNotEmpty()) {
                 Text("Quality", fontWeight = FontWeight.SemiBold)
                 Spacer(Modifier.height(8.dp))
@@ -156,6 +176,11 @@ fun PlayerSettingsSheet(rs: ResolvedStream?, onDismiss: () -> Unit) {
             ToggleRow("Background play", "App band/screen off hone par bhi chalta rahe", bg) { bg = it; AppPrefs.backgroundPlay = it }
             ToggleRow("Auto pop-up (PiP)", "Home dabane par chhoti floating window", pip) { pip = it; AppPrefs.autoPip = it }
             ToggleRow("Loop", "Ye video baar-baar chalega", loop) { Playback.setLoop(it) }
+            ToggleRow(
+                "SponsorBlock",
+                if (segs.isEmpty()) "Sponsor / intro / outro apne aap skip" else "Is video mein ${segs.size} segment skip honge (seek bar pe hare)",
+                sb
+            ) { sb = it; AppPrefs.sponsorBlock = it }
         }
     }
 }
@@ -210,6 +235,12 @@ fun ThemeSheet(onDismiss: () -> Unit, onKeyChanged: () -> Unit) {
             ToggleRow("Background play", "Screen off / dusra app kholne par bhi chalta rahe", bg) { bg = it; AppPrefs.backgroundPlay = it }
             ToggleRow("Auto pop-up (PiP)", "Video chalte waqt Home dabao → floating window", pip) { pip = it; AppPrefs.autoPip = it }
             ToggleRow("Autoplay next", "Video khatam hone par agla related video", auto) { auto = it; AppPrefs.autoplay = it }
+            var inc by remember { mutableStateOf(AppPrefs.incognito) }
+            var sb by remember { mutableStateOf(AppPrefs.sponsorBlock) }
+            var dis by remember { mutableStateOf(AppPrefs.dislikes) }
+            ToggleRow("Incognito mode 🕶", "History aur searches save nahi honge", inc) { inc = it; AppPrefs.incognito = it }
+            ToggleRow("SponsorBlock", "Videos ke sponsor ads, intro, outro apne aap skip", sb) { sb = it; AppPrefs.sponsorBlock = it }
+            ToggleRow("Dislike count", "Return YouTube Dislike se dislikes dikhao", dis) { dis = it; AppPrefs.dislikes = it }
 
             Spacer(Modifier.height(10.dp))
             Text("YouTube Data API v3 key", fontWeight = FontWeight.SemiBold)

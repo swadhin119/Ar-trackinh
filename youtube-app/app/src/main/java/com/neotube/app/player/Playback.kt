@@ -18,7 +18,13 @@ import androidx.media3.exoplayer.source.ProgressiveMediaSource
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
 import com.google.common.util.concurrent.ListenableFuture
+import android.media.audiofx.LoudnessEnhancer
 import com.neotube.app.data.AppPrefs
+import com.neotube.app.data.Chapter
+import com.neotube.app.data.Extras
+import com.neotube.app.data.SkipSegment
+import com.neotube.app.data.Votes
+import kotlinx.coroutines.flow.MutableSharedFlow
 import com.neotube.app.data.Quality
 import com.neotube.app.data.ResolvedStream
 import com.neotube.app.data.StreamResolver
@@ -53,6 +59,22 @@ object Playback {
     val offline = MutableStateFlow(false)
     /** Epoch ms when the sleep timer fires, -1 = "end of video", null = off. */
     val sleepAt = MutableStateFlow<Long?>(null)
+    /** Playing inside the vertical Shorts slider (loops, no autoplay-next). */
+    val shorts = MutableStateFlow(false)
+    val segments = MutableStateFlow<List<SkipSegment>>(emptyList())
+    val votes = MutableStateFlow<Votes?>(null)
+    val chapters = MutableStateFlow<List<Chapter>>(emptyList())
+    /** A-B repeat points in ms. */
+    val abA = MutableStateFlow<Long?>(null)
+    val abB = MutableStateFlow<Long?>(null)
+    /** Volume boost in percent (100 = normal). */
+    val boost = MutableStateFlow(100)
+    /** One-off messages for the player UI (e.g. "Sponsor skipped"). */
+    val events = MutableSharedFlow<String>(extraBufferCapacity = 8)
+
+    private var extrasJob: Job? = null
+    private var enhancer: LoudnessEnhancer? = null
+    private val skipped = mutableSetOf<Long>()
 
     private val back = ArrayDeque<VideoItem>()
     private var resolveJob: Job? = null
@@ -70,7 +92,72 @@ object Playback {
                 if (state == Player.STATE_ENDED) onEnded()
             }
             override fun onPlayerError(e: PlaybackException) = onError(e)
+            override fun onAudioSessionIdChanged(audioSessionId: Int) = applyBoost()
         })
+        // Watcher: SponsorBlock auto-skip + A-B repeat.
+        scope.launch {
+            while (true) {
+                delay(300)
+                if (!player.isPlaying) continue
+                val pos = player.currentPosition
+                val a = abA.value
+                val b = abB.value
+                if (a != null && b != null && b > a && pos >= b) { player.seekTo(a); continue }
+                if (AppPrefs.sponsorBlock) {
+                    val seg = segments.value.firstOrNull { pos >= it.startMs && pos < it.endMs - 400 }
+                    if (seg != null && seg.startMs !in skipped) {
+                        skipped += seg.startMs
+                        player.seekTo(seg.endMs)
+                        events.tryEmit("⏭ ${seg.label} skip kiya")
+                    }
+                }
+            }
+        }
+    }
+
+    fun setBoost(percent: Int) {
+        boost.value = percent
+        applyBoost()
+    }
+
+    private fun applyBoost() {
+        runCatching { enhancer?.release() }
+        enhancer = null
+        val p = boost.value
+        if (p <= 100 || !::player.isInitialized) return
+        runCatching {
+            enhancer = LoudnessEnhancer(player.audioSessionId).apply {
+                setTargetGain((2000 * kotlin.math.log10(p / 100.0)).toInt())
+                enabled = true
+            }
+        }
+    }
+
+    fun setAB() {
+        val pos = player.currentPosition
+        when {
+            abA.value == null -> { abA.value = pos; events.tryEmit("A point set") }
+            abB.value == null && pos > abA.value!! -> { abB.value = pos; events.tryEmit("A-B repeat on") }
+            else -> clearAB()
+        }
+    }
+
+    fun clearAB() { abA.value = null; abB.value = null }
+
+    private fun resetExtras() {
+        extrasJob?.cancel()
+        segments.value = emptyList()
+        votes.value = null
+        chapters.value = emptyList()
+        skipped.clear()
+        clearAB()
+    }
+
+    private fun loadExtras(id: String) {
+        extrasJob = scope.launch {
+            if (AppPrefs.sponsorBlock) launch { segments.value = Extras.skipSegments(id) }
+            if (AppPrefs.dislikes) launch { votes.value = Extras.votes(id) }
+        }
     }
 
     /** Creates the player + binds the background service (once). */
@@ -82,8 +169,10 @@ object Playback {
         }
     }
 
-    fun play(ctx: Context, item: VideoItem, addToBack: Boolean = true) {
+    fun play(ctx: Context, item: VideoItem, addToBack: Boolean = true, shortsMode: Boolean = false) {
         ensureStarted(ctx)
+        shorts.value = shortsMode
+        resetExtras()
         current.value?.let { if (addToBack && it.id != item.id) back.addLast(it) }
         while (back.size > 50) back.removeFirst()
         current.value = item
@@ -109,7 +198,9 @@ object Playback {
                 )
                 stream.value = merged
                 current.value = merged.item
-                AppPrefs.addHistory(merged.item)
+                if (!AppPrefs.incognito) AppPrefs.addHistory(merged.item)
+                chapters.value = Extras.chapters(merged.description)
+                loadExtras(item.id)
                 val q = pickQuality(merged)
                 quality.value = q
                 load(merged, q, 0, true)
@@ -131,6 +222,8 @@ object Playback {
         resolveJob?.cancel()
         current.value?.let { if (it.id != d.videoId) back.addLast(it) }
         val item = VideoItem(id = d.videoId, title = d.title, channel = d.channel, thumb = d.thumb)
+        resetExtras()
+        shorts.value = false
         current.value = item
         stream.value = null
         error.value = null
@@ -171,7 +264,7 @@ object Playback {
             else -> MergingMediaSource(true, progressive(q.videoUrl, id, m), progressive(q.audioUrl, "$id-a", null))
         }
         player.setMediaSource(source, positionMs)
-        player.repeatMode = if (loop.value) Player.REPEAT_MODE_ONE else Player.REPEAT_MODE_OFF
+        player.repeatMode = if (loop.value || shorts.value) Player.REPEAT_MODE_ONE else Player.REPEAT_MODE_OFF
         player.setPlaybackSpeed(speed.value)
         player.prepare()
         player.playWhenReady = playWhenReady
@@ -244,7 +337,10 @@ object Playback {
         play(app, back.removeLast(), addToBack = false)
     }
 
+    fun pause() { if (::player.isInitialized) player.pause() }
+
     fun close() {
+        resetExtras()
         resolveJob?.cancel()
         sleepJob?.cancel()
         sleepAt.value = null
@@ -257,7 +353,7 @@ object Playback {
 
     private fun onEnded() {
         if (sleepAt.value == -1L) { sleepAt.value = null; return }
-        if (!loop.value && AppPrefs.autoplay && !offline.value) next()
+        if (!loop.value && !shorts.value && AppPrefs.autoplay && !offline.value) next()
     }
 
     private fun onError(e: PlaybackException) {

@@ -22,10 +22,19 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
       - name: Build release APK
         env:
-          # Optional: add a repo secret YT_API_KEY to bake the key into the APK
+          # Optional repo secrets:
+          #   YT_API_KEY        -> baked into the APK
+          #   SIGNING_KEY_B64   -> base64 of a .jks (alias "neotube"), keeps the SHA-1 stable for Google login
+          #   SIGNING_PASSWORD  -> its password
           YT_API_KEY: ${{ secrets.YT_API_KEY }}
+          SIGNING_KEY_B64: ${{ secrets.SIGNING_KEY_B64 }}
+          SIGNING_PASSWORD: ${{ secrets.SIGNING_PASSWORD }}
         run: |
           chmod +x gradlew
+          if [ -n "$SIGNING_KEY_B64" ]; then
+            echo "$SIGNING_KEY_B64" | base64 -d > "$RUNNER_TEMP/neotube.jks"
+            export SIGNING_KEY_FILE="$RUNNER_TEMP/neotube.jks"
+          fi
           set -o pipefail
           ./gradlew --no-daemon assembleRelease 2>&1 | tee build.log
       - name: Report compiler errors

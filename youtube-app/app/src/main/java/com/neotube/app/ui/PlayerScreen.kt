@@ -52,6 +52,12 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.VolumeUp
+import androidx.compose.material.icons.automirrored.rounded.Comment
+import androidx.compose.material.icons.automirrored.rounded.PlaylistAdd
+import androidx.compose.material.icons.rounded.CameraAlt
+import androidx.compose.material.icons.rounded.ThumbDown
+import com.neotube.app.data.Account
+import com.neotube.app.data.YouTubeApi
 import androidx.compose.material.icons.rounded.AspectRatio
 import androidx.compose.material.icons.rounded.Bookmark
 import androidx.compose.material.icons.rounded.BookmarkBorder
@@ -98,6 +104,7 @@ import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -161,6 +168,7 @@ fun VideoSurface(modifier: Modifier = Modifier, resize: Int = 0) {
                 setBackgroundColor(android.graphics.Color.BLACK)
                 setKeepContentOnPlayerReset(true)
                 player = PlayerHolder.player
+                com.neotube.app.player.FrameGrab.view = java.lang.ref.WeakReference(this)
             }
         },
         update = { it.resizeMode = resizeOf(resize) },
@@ -179,7 +187,14 @@ fun enterPip(activity: Activity?) {
 }
 
 @Composable
-fun PlayerScreen(onMinimize: () -> Unit, onDownload: (VideoItem, ResolvedStream?) -> Unit) {
+fun PlayerScreen(
+    onMinimize: () -> Unit,
+    onDownload: (VideoItem, ResolvedStream?) -> Unit,
+    onChannel: (String, String) -> Unit = { _, _ -> },
+    onComments: (String) -> Unit = {},
+    onPlaylist: (String) -> Unit = {},
+    onNeedLogin: () -> Unit = {},
+) {
     val ctx = LocalContext.current
     val activity = remember(ctx) { ctx.findActivity() }
     val landscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
@@ -221,8 +236,23 @@ fun PlayerScreen(onMinimize: () -> Unit, onDownload: (VideoItem, ResolvedStream?
 
     val item = current ?: return
     var settingsOpen by remember { mutableStateOf(false) }
+    // Slide down on the video to minimize into the mini player.
+    var dragY by remember { mutableFloatStateOf(0f) }
+    val shownY by animateFloatAsState(dragY, label = "drag")
+    val density = LocalDensity.current
+    val threshold = with(density) { 140.dp.toPx() }
 
-    Box(Modifier.fillMaxSize().background(if (fullscreen) Color.Black else neo.bg)) {
+    Box(
+        Modifier
+            .fillMaxSize()
+            .graphicsLayer {
+                translationY = shownY.coerceAtLeast(0f)
+                alpha = (1f - shownY.coerceAtLeast(0f) / (threshold * 4)).coerceIn(0.3f, 1f)
+                val sc = (1f - shownY.coerceAtLeast(0f) / (threshold * 12)).coerceIn(0.85f, 1f)
+                scaleX = sc; scaleY = sc
+            }
+            .background(if (fullscreen) Color.Black else neo.bg)
+    ) {
         if (fullscreen) {
             VideoStage(
                 Modifier.fillMaxSize(), fullscreen = true, item = item,
@@ -245,8 +275,20 @@ fun PlayerScreen(onMinimize: () -> Unit, onDownload: (VideoItem, ResolvedStream?
                     onFullscreen = { setFullscreen(true) },
                     onSettings = { settingsOpen = true },
                     onPip = { enterPip(activity) },
+                    onSlide = { dy -> dragY = (dragY + dy).coerceIn(-threshold, threshold * 4) },
+                    onSlideEnd = {
+                        when {
+                            dragY > threshold -> { dragY = 0f; onMinimize() }
+                            dragY < -threshold * 0.6f -> { dragY = 0f; setFullscreen(true) }
+                            else -> dragY = 0f
+                        }
+                    },
                 )
-                Details(item, stream, onDownload = { onDownload(item, stream) }, onPip = { enterPip(activity) })
+                Details(
+                    item, stream,
+                    onDownload = { onDownload(item, stream) }, onPip = { enterPip(activity) },
+                    onChannel = onChannel, onComments = onComments, onPlaylist = onPlaylist, onNeedLogin = onNeedLogin,
+                )
             }
         }
         if (settingsOpen) PlayerSettingsSheet(stream, onDismiss = { settingsOpen = false })
@@ -263,6 +305,8 @@ private fun VideoStage(
     onFullscreen: () -> Unit,
     onSettings: () -> Unit,
     onPip: () -> Unit,
+    onSlide: (Float) -> Unit = {},
+    onSlideEnd: () -> Unit = {},
 ) {
     val ctx = LocalContext.current
     val neo = LocalNeo.current
@@ -286,7 +330,9 @@ private fun VideoStage(
         if (controls && (playing || locked)) { delay(3500); controls = false }
     }
     LaunchedEffect(seekFlashTick) { if (seekFlashTick > 0) { delay(650); seekFlash = 0 } }
-    LaunchedEffect(toast) { if (toast != null) { delay(1200); toast = null } }
+    LaunchedEffect(toast) { if (toast != null) { delay(1400); toast = null } }
+    LaunchedEffect(Unit) { Playback.events.collect { toast = it } }
+    var turbo by remember { mutableStateOf(false) }
 
     val audio = remember { ctx.getSystemService(Context.AUDIO_SERVICE) as AudioManager }
     val activity = remember(ctx) { ctx.findActivity() }
@@ -302,6 +348,13 @@ private fun VideoStage(
                 .fillMaxSize()
                 .pointerInput(locked) {
                     detectTapGestures(
+                        onPress = {
+                            tryAwaitRelease()
+                            if (turbo) { turbo = false; PlayerHolder.player.setPlaybackSpeed(Playback.speed.value) }
+                        },
+                        onLongPress = {
+                            if (!locked) { turbo = true; controls = false; PlayerHolder.player.setPlaybackSpeed(2f) }
+                        },
                         onTap = { controls = !controls; poke++ },
                         onDoubleTap = { o ->
                             if (locked) return@detectTapGestures
@@ -312,8 +365,15 @@ private fun VideoStage(
                         }
                     )
                 }
-                .pointerInput(locked) {
+                .pointerInput(locked, fullscreen) {
                     if (locked) return@pointerInput
+                    if (!fullscreen) {
+                        // Portrait: slide down = minimize, slide up = fullscreen.
+                        detectVerticalDragGestures(onDragEnd = onSlideEnd, onDragCancel = onSlideEnd) { change, dy ->
+                            change.consume(); onSlide(dy)
+                        }
+                        return@pointerInput
+                    }
                     var left = true
                     var value = 0f
                     detectVerticalDragGestures(
@@ -379,6 +439,13 @@ private fun VideoStage(
                 Spacer(Modifier.width(8.dp))
                 Text("${(v * 100).toInt()}", color = Color.White, fontSize = 12.sp)
             }
+        }
+
+        if (turbo) {
+            Row(
+                Modifier.align(Alignment.TopCenter).padding(top = 14.dp).background(Color.Black.copy(alpha = 0.6f), RoundedCornerShape(20.dp)).padding(horizontal = 14.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) { Text("2x  ▶▶", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 13.sp) }
         }
 
         toast?.let {
@@ -492,6 +559,10 @@ private fun VideoStage(
                             IconBtn(Icons.Rounded.PictureInPictureAlt, "PiP", onPip, size = 20.dp)
                             IconBtn(if (fullscreen) Icons.Rounded.FullscreenExit else Icons.Rounded.Fullscreen, "Fullscreen", onFullscreen, size = 24.dp)
                         }
+                        val chapters by Playback.chapters.collectAsStateWithLifecycle()
+                        chapters.lastOrNull { it.startMs <= prog.pos }?.let { ch ->
+                            Text("• ${ch.title}", color = Color.White.copy(alpha = 0.85f), fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
                         PremiumSeekBar(prog, onInteract = { poke++ })
                     }
                 }
@@ -557,6 +628,8 @@ private fun PremiumSeekBar(prog: Progress, onInteract: () -> Unit) {
     val neo = LocalNeo.current
     var scrub by remember { mutableStateOf<Float?>(null) }
     val thumbR by animateFloatAsState(if (scrub != null) 9f else 6f, label = "t")
+    val segs by Playback.segments.collectAsStateWithLifecycle()
+    val chaps by Playback.chapters.collectAsStateWithLifecycle()
     androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxWidth().height(34.dp)) {
         val travel = maxWidth - 56.dp
         scrub?.let { f ->
@@ -600,6 +673,15 @@ private fun PremiumSeekBar(prog: Progress, onInteract: () -> Unit) {
                     val f = scrub ?: prog.fraction
                     drawLine(Color.White.copy(alpha = 0.2f), Offset(0f, y), Offset(size.width, y), h, StrokeCap.Round)
                     drawLine(Color.White.copy(alpha = 0.4f), Offset(0f, y), Offset(size.width * prog.bufFraction, y), h, StrokeCap.Round)
+                    if (prog.dur > 0) {
+                        segs.forEach { s ->
+                            drawLine(Color(0xFF34D399), Offset(size.width * s.startMs / prog.dur, y), Offset(size.width * s.endMs / prog.dur, y), h)
+                        }
+                        chaps.drop(1).forEach { c ->
+                            val x = size.width * c.startMs / prog.dur
+                            drawLine(Color.Black, Offset(x, y - h), Offset(x, y + h), 2.dp.toPx())
+                        }
+                    }
                     if (f > 0f) drawLine(
                         Brush.horizontalGradient(listOf(neo.accent2, neo.accent), endX = size.width * f),
                         Offset(0f, y), Offset(size.width * f, y), h, StrokeCap.Round
@@ -613,18 +695,49 @@ private fun PremiumSeekBar(prog: Progress, onInteract: () -> Unit) {
 }
 
 @Composable
-private fun Details(item: VideoItem, rs: ResolvedStream?, onDownload: () -> Unit, onPip: () -> Unit) {
+private fun Details(
+    item: VideoItem,
+    rs: ResolvedStream?,
+    onDownload: () -> Unit,
+    onPip: () -> Unit,
+    onChannel: (String, String) -> Unit,
+    onComments: (String) -> Unit,
+    onPlaylist: (String) -> Unit,
+    onNeedLogin: () -> Unit,
+) {
     val ctx = LocalContext.current
     val neo = LocalNeo.current
+    val scope = rememberCoroutineScope()
     val saved by AppPrefs.saved.collectAsStateWithLifecycle()
     val isSaved = saved.any { it.id == item.id }
     val audioOnly by Playback.audioOnly.collectAsStateWithLifecycle()
     val loop by Playback.loop.collectAsStateWithLifecycle()
     val loading by Playback.loading.collectAsStateWithLifecycle()
     val offline by Playback.offline.collectAsStateWithLifecycle()
+    val votes by Playback.votes.collectAsStateWithLifecycle()
+    val chapters by Playback.chapters.collectAsStateWithLifecycle()
+    val user by Account.user.collectAsStateWithLifecycle()
     var expanded by remember { mutableStateOf(false) }
     var autoplay by remember { mutableStateOf(AppPrefs.autoplay) }
+    var rating by remember(item.id) { mutableStateOf("none") }
+    LaunchedEffect(item.id, user) {
+        if (user != null && !offline) rating = runCatching { YouTubeApi.myRating(item.id) }.getOrDefault("none")
+    }
 
+    fun rate(r: String) {
+        if (user == null) { onNeedLogin(); return }
+        val newR = if (rating == r) "none" else r
+        val old = rating
+        rating = newR
+        scope.launch {
+            runCatching { YouTubeApi.rate(item.id, newR) }.onFailure {
+                rating = old
+                android.widget.Toast.makeText(ctx, it.message, android.widget.Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
+
+    val likeCount = rs?.likes?.takeIf { it > 0 } ?: votes?.likes
     LazyColumn(contentPadding = PaddingValues(start = 14.dp, end = 14.dp, top = 12.dp, bottom = 40.dp), modifier = Modifier.navigationBarsPadding()) {
         item {
             Column(Modifier.animateContentSize().clickable { expanded = !expanded }) {
@@ -636,11 +749,25 @@ private fun Details(item: VideoItem, rs: ResolvedStream?, onDownload: () -> Unit
         }
         item {
             LazyRow(Modifier.padding(vertical = 14.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                if (rs != null && rs.likes > 0) item { Pill(Icons.Rounded.ThumbUp, Format.count(rs.likes), false) {} }
+                if (!offline) {
+                    item { Pill(Icons.Rounded.ThumbUp, likeCount?.let { Format.count(it) } ?: "Like", rating == "like") { rate("like") } }
+                    item { Pill(Icons.Rounded.ThumbDown, votes?.dislikes?.let { Format.count(it) } ?: "Dislike", rating == "dislike") { rate("dislike") } }
+                    item { Pill(Icons.AutoMirrored.Rounded.Comment, "Comments", false) { onComments(item.id) } }
+                    item { Pill(Icons.Rounded.Download, "Download", true, highlight = true, onClick = onDownload) }
+                }
                 item {
                     Pill(if (isSaved) Icons.Rounded.Bookmark else Icons.Rounded.BookmarkBorder, if (isSaved) "Saved" else "Save", isSaved) { AppPrefs.toggleSaved(item) }
                 }
-                if (!offline) item { Pill(Icons.Rounded.Download, "Download", true, highlight = true, onClick = onDownload) }
+                if (!offline) item {
+                    Pill(Icons.AutoMirrored.Rounded.PlaylistAdd, "Playlist", false) { if (user == null) onNeedLogin() else onPlaylist(item.id) }
+                }
+                item {
+                    Pill(Icons.Rounded.CameraAlt, "Screenshot", false) {
+                        com.neotube.app.player.FrameGrab.capture(ctx, item.title) { ok ->
+                            android.widget.Toast.makeText(ctx, if (ok) "Frame Gallery mein save ✔ (Pictures/NeoTube)" else "Screenshot nahi hua", android.widget.Toast.LENGTH_SHORT).show()
+                        }
+                    }
+                }
                 item { Pill(Icons.Rounded.Headphones, "Audio only", audioOnly) { Playback.setAudioOnly(!audioOnly) } }
                 item { Pill(Icons.Rounded.PictureInPictureAlt, "Pop-up", false, onClick = onPip) }
                 item { Pill(Icons.Rounded.Repeat, "Loop", loop) { Playback.setLoop(!loop) } }
@@ -653,7 +780,8 @@ private fun Details(item: VideoItem, rs: ResolvedStream?, onDownload: () -> Unit
         }
         item {
             Row(
-                Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(neo.card.copy(alpha = 0.7f)).padding(10.dp),
+                Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(neo.card.copy(alpha = 0.7f))
+                    .clickable(enabled = item.channelId.isNotEmpty()) { onChannel(item.channelId, item.channel) }.padding(10.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Avatar(item.channelAvatar, 40.dp)
@@ -661,6 +789,23 @@ private fun Details(item: VideoItem, rs: ResolvedStream?, onDownload: () -> Unit
                 Column(Modifier.weight(1f)) {
                     Text(item.channel, fontWeight = FontWeight.SemiBold, maxLines = 1)
                     if (rs != null && rs.subscribers > 0) Text("${Format.count(rs.subscribers)} subscribers", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                if (item.channelId.isNotEmpty() && !offline) SubscribeButton(item.channelId, onNeedLogin)
+            }
+        }
+        if (chapters.isNotEmpty()) item {
+            Column(Modifier.padding(top = 12.dp)) {
+                SectionTitle("Chapters · ${chapters.size}")
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    items(chapters) { c ->
+                        Column(
+                            Modifier.width(150.dp).clip(RoundedCornerShape(12.dp)).background(neo.card)
+                                .clickable { PlayerHolder.player.seekTo(c.startMs) }.padding(10.dp)
+                        ) {
+                            Text(Format.time(c.startMs), color = neo.accent, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                            Text(c.title, fontSize = 12.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                        }
+                    }
                 }
             }
         }

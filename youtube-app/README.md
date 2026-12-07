@@ -4,9 +4,9 @@ YouTube Data API v3 pe bana Android app. Isme apna premium video player hai, bac
 aur video download karke seedha Gallery mein save hota hai. UI sketch ke hisaab se bana hai:
 
 ```
- (◯) Trending
- (◯) Music          ← left side ke 4 circles = categories
- (◯) Gaming
+ (◯) Home
+ (◯) Shorts         ← left side ke 4 circles
+ (◯) Subs
  (◯) Library             ┌─────── mini player card ───────┐
                          │ ▢ title ─────●──────── 3:12   │
                          │        ◁   ▶   ▷              │
@@ -33,6 +33,33 @@ aur video download karke seedha Gallery mein save hota hai. UI sketch ke hisaab 
 - **Theme**: 6 accent colours + AMOLED / Midnight / Graphite background
 - **↑ Link**: kisi bhi YouTube link ko paste karke play ya download karo. YouTube app se "Share → NeoTube" bhi kaam karta hai
 - Library: history, saved videos, offline downloads
+
+## v2.0 mein naya
+- **Slide gestures**
+  - **Shorts**: full-screen, upar/neeche swipe karke agla/pichla short
+  - **Home**: categories (All, Music, Gaming, News…) ke beech left/right swipe
+  - **Player**: video ko neeche kheencho → minimize, upar → fullscreen
+  - **Mini player card**: upar swipe → full player, left → next, right → previous
+  - **Long press** video pe → 2x speed (chhodo to normal)
+- **Google account login**: Subscriptions feed, liked videos, apni playlists, Like / Dislike / Subscribe, "Playlist mein add karo"
+- **Channel page**: banner, subscribers, saari videos, subscribe button
+- **Comments** (Top / Newest)
+- **SponsorBlock**: sponsor ads, intro, outro apne aap skip (seek bar pe hare nishaan)
+- **Dislike count** (Return YouTube Dislike)
+- **Chapters**: description ke timestamps se chapters, seek bar pe marks
+- **Screenshot**: video ka frame full quality mein Gallery (Pictures/NeoTube) mein
+- **A-B repeat**, **Volume boost** 200% tak, **Incognito mode**
+
+## Google login setup (ek baar)
+App mein login button (upar right) dabao. Wahan package name aur SHA-1 copy button ke saath dikhenge. Phir:
+1. Google Cloud Console → wahi project jisme API key hai
+2. OAuth consent screen → External → Test users mein apna Gmail add karo
+3. Credentials → Create credentials → OAuth client ID → **Android** → package `com.neotube.app` aur app mein dikha SHA-1
+4. Kuch minute baad app mein login karo
+
+**SHA-1 har build mein same rakhne ke liye** (warna har naye APK ka SHA-1 alag hoga aur Google Cloud mein naya
+Android client add karna padega): apni ek signing key banao aur repo ke Settings → Secrets → Actions mein
+`SIGNING_KEY_B64` (keystore ka base64, alias `neotube`) aur `SIGNING_PASSWORD` daalo. Key kabhi repo mein commit mat karna.
 
 ## API key
 1. https://console.cloud.google.com → naya project → **YouTube Data API v3** enable karo

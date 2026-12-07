@@ -13,10 +13,11 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.navigationBars
-import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -32,7 +33,6 @@ import com.neotube.app.data.VideoItem
 import com.neotube.app.download.Downloads
 import com.neotube.app.player.Playback
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.launch
 
 /** Small bus between the Activity (intents, PiP) and Compose. */
 object UiBus {
@@ -45,28 +45,42 @@ object UiBus {
 
 enum class Screen { HOME, SEARCH, DOWNLOADS }
 
+sealed interface Overlay {
+    data class ChannelPage(val id: String, val title: String) : Overlay
+    data class Collection(val title: String, val src: Source) : Overlay
+}
+
 @Composable
 fun AppRoot(vm: HomeViewModel) {
     val ctx = LocalContext.current
     val neo = LocalNeo.current
     val pip by UiBus.pip.collectAsStateWithLifecycle()
     val current by Playback.current.collectAsStateWithLifecycle()
+    val inShorts by Playback.shorts.collectAsStateWithLifecycle()
     val active by Downloads.active.collectAsStateWithLifecycle()
 
     var screen by rememberSaveable { mutableStateOf(Screen.HOME) }
-    var tab by rememberSaveable { mutableStateOf(RailTab.TRENDING) }
+    var tab by rememberSaveable { mutableStateOf(RailTab.HOME) }
     var playerOpen by rememberSaveable { mutableStateOf(false) }
     var miniVisible by rememberSaveable { mutableStateOf(true) }
     var linkOpen by remember { mutableStateOf(false) }
     var themeOpen by remember { mutableStateOf(false) }
+    var accountOpen by remember { mutableStateOf(false) }
+    var commentsFor by remember { mutableStateOf<String?>(null) }
+    var playlistFor by remember { mutableStateOf<String?>(null) }
     var downloadTarget by remember { mutableStateOf<Pair<VideoItem, ResolvedStream?>?>(null) }
-    val listStates = remember { RailTab.entries.associateWith { LazyListState() } }
-    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    val overlays = remember { mutableStateListOf<Overlay>() }
+    var scrollTop by remember { mutableIntStateOf(0) }
 
     fun play(v: VideoItem) {
         Playback.play(ctx, v)
         playerOpen = true
         miniVisible = true
+    }
+    fun openChannel(id: String, title: String) {
+        if (id.isEmpty()) return
+        playerOpen = false
+        overlays.add(Overlay.ChannelPage(id, title))
     }
 
     LaunchedEffect(playerOpen) { UiBus.playerOpen.value = playerOpen }
@@ -83,38 +97,59 @@ fun AppRoot(vm: HomeViewModel) {
         return
     }
 
-    BackHandler(enabled = !playerOpen && screen != Screen.HOME) { screen = Screen.HOME }
+    val shortsTab = screen == Screen.HOME && tab == RailTab.SHORTS && overlays.isEmpty()
+    BackHandler(enabled = !playerOpen && overlays.isEmpty() && screen != Screen.HOME) { screen = Screen.HOME }
 
     val nav = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
-    val bottomPad = nav + 96.dp + if (miniVisible && current != null) 100.dp else 0.dp
+    val showMini = miniVisible && current != null && !(shortsTab && inShorts)
+    val bottomPad = nav + 96.dp + if (showMini) 100.dp else 0.dp
+
+    val actions = HomeActions(
+        onPlay = ::play,
+        onPlayLocal = { Playback.playLocal(ctx, it); playerOpen = true },
+        onNeedKey = { themeOpen = true },
+        onAccount = { accountOpen = true },
+        onChannel = ::openChannel,
+        onCollection = { t, src -> overlays.add(Overlay.Collection(t, src)) },
+    )
 
     Box(Modifier.fillMaxSize().background(neo.bg)) {
-        when (screen) {
-            Screen.HOME -> HomeScreen(
-                vm = vm, tab = tab,
-                onTab = { t ->
-                    if (t == tab) scope.launch { listStates[t]!!.animateScrollToItem(0) }
-                    tab = t
-                },
-                bottomPad = bottomPad,
-                onPlay = ::play,
-                onPlayLocal = { Playback.playLocal(ctx, it); playerOpen = true },
+        when {
+            shortsTab -> ShortsScreen(
+                vm, nav + 96.dp,
+                onBack = { tab = RailTab.HOME },
+                onComments = { commentsFor = it.id },
+                onDownload = { downloadTarget = it to null },
+                onOpenFull = { playerOpen = true },
+                onChannel = ::openChannel,
                 onNeedKey = { themeOpen = true },
-                listState = listStates[tab]!!,
             )
-            Screen.SEARCH -> SearchScreen(vm, bottomPad, onBack = { screen = Screen.HOME }, onPlay = ::play)
-            Screen.DOWNLOADS -> DownloadsScreen(bottomPad, onPlayLocal = { Playback.playLocal(ctx, it); playerOpen = true })
+            screen == Screen.HOME -> HomeScreen(
+                vm, tab,
+                onTab = { t -> if (t == tab) scrollTop++; tab = t },
+                bottomPad = bottomPad, a = actions, scrollTopSignal = scrollTop,
+            )
+            screen == Screen.SEARCH -> SearchScreen(vm, bottomPad, onBack = { screen = Screen.HOME }, onPlay = ::play)
+            else -> DownloadsScreen(bottomPad, onPlayLocal = { Playback.playLocal(ctx, it); playerOpen = true })
+        }
+
+        overlays.lastOrNull()?.let { ov ->
+            val back = { overlays.removeAt(overlays.lastIndex); Unit }
+            when (ov) {
+                is Overlay.ChannelPage -> ChannelScreen(vm, ov.id, ov.title, bottomPad, back, ::play, { accountOpen = true }, { themeOpen = true })
+                is Overlay.Collection -> CollectionScreen(vm, ov.title, ov.src, bottomPad, back, ::play, { accountOpen = true })
+            }
         }
 
         NeoBottomBar(
-            miniVisible = miniVisible,
+            miniVisible = showMini,
             activeDownloads = active.count { !it.failed },
             onLink = { linkOpen = true },
-            onSearch = { screen = if (screen == Screen.SEARCH) Screen.HOME else Screen.SEARCH },
+            onSearch = { overlays.clear(); if (tab == RailTab.SHORTS) tab = RailTab.HOME; screen = if (screen == Screen.SEARCH) Screen.HOME else Screen.SEARCH },
             onMiniToggle = { miniVisible = !miniVisible },
             onOpenPlayer = { playerOpen = true },
             onTheme = { themeOpen = true },
-            onDownloads = { screen = if (screen == Screen.DOWNLOADS) Screen.HOME else Screen.DOWNLOADS },
+            onDownloads = { overlays.clear(); if (tab == RailTab.SHORTS) tab = RailTab.HOME; screen = if (screen == Screen.DOWNLOADS) Screen.HOME else Screen.DOWNLOADS },
             searchSelected = screen == Screen.SEARCH,
             downloadsSelected = screen == Screen.DOWNLOADS,
             modifier = Modifier.align(Alignment.BottomCenter),
@@ -128,6 +163,10 @@ fun AppRoot(vm: HomeViewModel) {
             PlayerScreen(
                 onMinimize = { playerOpen = false },
                 onDownload = { item, rs -> downloadTarget = item to rs },
+                onChannel = ::openChannel,
+                onComments = { commentsFor = it },
+                onPlaylist = { playlistFor = it },
+                onNeedLogin = { accountOpen = true },
             )
         }
 
@@ -137,6 +176,9 @@ fun AppRoot(vm: HomeViewModel) {
             onDownload = { linkOpen = false; downloadTarget = it to null },
         )
         if (themeOpen) ThemeSheet(onDismiss = { themeOpen = false }, onKeyChanged = { vm.reset() })
+        if (accountOpen) AccountSheet(onDismiss = { accountOpen = false }, onChanged = { vm.reset() })
+        commentsFor?.let { CommentsSheet(it, onDismiss = { commentsFor = null }) }
+        playlistFor?.let { PlaylistPickerSheet(vm, it, onDismiss = { playlistFor = null }) }
         downloadTarget?.let { (item, rs) -> DownloadSheet(item, rs, onDismiss = { downloadTarget = null }) }
     }
 }

@@ -7,17 +7,20 @@ import androidx.compose.runtime.setValue
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.neotube.app.data.AppPrefs
+import com.neotube.app.data.Channel
 import com.neotube.app.data.Page
-import com.neotube.app.data.YouTubeApi
+import com.neotube.app.data.Playlist
 import com.neotube.app.data.VideoItem
+import com.neotube.app.data.YouTubeApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 
-enum class RailTab(val title: String, val category: String?) {
-    TRENDING("Trending", null),
-    MUSIC("Music", YouTubeApi.CAT_MUSIC),
-    GAMING("Gaming", YouTubeApi.CAT_GAMING),
-    LIBRARY("Library", null),
+/** The four outlined circles of the sketch. */
+enum class RailTab(val title: String) {
+    HOME("Home"),
+    SHORTS("Shorts"),
+    SUBS("Subs"),
+    LIBRARY("Library"),
 }
 
 data class FeedUi(
@@ -30,27 +33,62 @@ data class FeedUi(
     val canLoadMore get() = loaded && next != null && !loading && error == null
 }
 
+/** Something that can be listed in a [CollectionScreen]. */
+sealed interface Source {
+    val key: String
+    suspend fun fetch(token: String?): Page
+
+    data class Category(val id: String?) : Source {
+        override val key get() = "cat:${id ?: "all"}"
+        override suspend fun fetch(token: String?) = YouTubeApi.trending(id, token)
+    }
+    data object Shorts : Source {
+        override val key = "shorts"
+        override suspend fun fetch(token: String?) = YouTubeApi.shorts(token)
+    }
+    data object Liked : Source {
+        override val key = "liked"
+        override suspend fun fetch(token: String?) = YouTubeApi.likedVideos(token)
+    }
+    data class PlaylistSrc(val id: String) : Source {
+        override val key get() = "pl:$id"
+        override suspend fun fetch(token: String?) = YouTubeApi.playlistVideos(id, token)
+    }
+    data class ChannelSrc(val id: String) : Source {
+        override val key get() = "ch:$id"
+        override suspend fun fetch(token: String?) = YouTubeApi.channelVideos(id, token)
+    }
+}
+
 class HomeViewModel : ViewModel() {
-    val feeds = mutableStateMapOf<RailTab, FeedUi>()
+    val feeds = mutableStateMapOf<String, FeedUi>()
     var search by mutableStateOf(FeedUi())
         private set
     var lastQuery by mutableStateOf("")
         private set
     private var searchJob: Job? = null
 
-    fun feed(tab: RailTab) = feeds[tab] ?: FeedUi()
+    // Account data
+    var subs by mutableStateOf<List<Channel>>(emptyList())
+        private set
+    var subsFeed by mutableStateOf(FeedUi())
+        private set
+    var playlists by mutableStateOf<List<Playlist>>(emptyList())
+        private set
+    val channelInfo = mutableStateMapOf<String, Channel>()
 
-    fun load(tab: RailTab, refresh: Boolean = false) {
-        if (tab == RailTab.LIBRARY) return
-        val cur = feed(tab)
+    fun feed(src: Source) = feeds[src.key] ?: FeedUi()
+
+    fun load(src: Source, refresh: Boolean = false) {
+        val cur = feed(src)
         if (cur.loading) return
         if (!refresh && cur.loaded && cur.next == null) return
         val token = if (refresh) null else cur.next
-        feeds[tab] = cur.copy(loading = true, error = null)
+        feeds[src.key] = cur.copy(loading = true, error = null)
         viewModelScope.launch {
-            runCatching { YouTubeApi.trending(tab.category, token) }
-                .onSuccess { p -> feeds[tab] = merge(if (refresh) FeedUi() else feed(tab), p) }
-                .onFailure { e -> feeds[tab] = feed(tab).copy(loading = false, error = e.message ?: "Error", loaded = true) }
+            runCatching { src.fetch(token) }
+                .onSuccess { p -> feeds[src.key] = merge(if (refresh) FeedUi() else feed(src), p) }
+                .onFailure { e -> feeds[src.key] = feed(src).copy(loading = false, error = e.message ?: "Error", loaded = true) }
         }
     }
 
@@ -59,10 +97,32 @@ class HomeViewModel : ViewModel() {
         return FeedUi(old.items + p.items.filter { seen.add(it.id) }, p.nextToken, loading = false, error = null, loaded = true)
     }
 
+    fun loadSubs(refresh: Boolean = false) {
+        if (subsFeed.loading || (subsFeed.loaded && !refresh)) return
+        subsFeed = subsFeed.copy(loading = true, error = null)
+        viewModelScope.launch {
+            runCatching {
+                val s = YouTubeApi.mySubscriptions()
+                subs = s
+                YouTubeApi.subscriptionFeed(s)
+            }.onSuccess { subsFeed = FeedUi(it.items, null, loading = false, loaded = true) }
+                .onFailure { e -> subsFeed = subsFeed.copy(loading = false, loaded = true, error = e.message ?: "Error") }
+        }
+    }
+
+    fun loadPlaylists() {
+        viewModelScope.launch { runCatching { YouTubeApi.myPlaylists() }.onSuccess { playlists = it } }
+    }
+
+    fun loadChannel(id: String) {
+        if (channelInfo.containsKey(id)) return
+        viewModelScope.launch { runCatching { YouTubeApi.channels(listOf(id)).firstOrNull() }.getOrNull()?.let { channelInfo[id] = it } }
+    }
+
     fun search(q: String) {
         val query = q.trim()
         if (query.isEmpty()) return
-        AppPrefs.addSearch(query)
+        if (!AppPrefs.incognito) AppPrefs.addSearch(query)
         lastQuery = query
         searchJob?.cancel()
         search = FeedUi(loading = true)
@@ -84,9 +144,12 @@ class HomeViewModel : ViewModel() {
         }
     }
 
-    /** After the user enters a new API key: reload everything. */
+    /** After a new API key / login change: reload everything. */
     fun reset() {
         feeds.clear()
         search = FeedUi()
+        subsFeed = FeedUi()
+        subs = emptyList()
+        playlists = emptyList()
     }
 }

@@ -22,16 +22,31 @@ android {
         applicationId = "com.neotube.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = 1
-        versionName = "1.0"
+        versionCode = 2
+        versionName = "2.0"
         buildConfigField("String", "YT_API_KEY", "\"$ytKey\"")
     }
 
+    // Optional fixed signing key (keeps the SHA-1 the same on every build, needed for Google login).
+    // CI: repo secrets SIGNING_KEY_B64 + SIGNING_PASSWORD. Local: SIGNING_KEY_FILE + SIGNING_PASSWORD env vars.
+    // Without them the normal debug key is used.
+    val keyFile = System.getenv("SIGNING_KEY_FILE")?.let { file(it) }?.takeIf { it.exists() }
+    val keyPass = System.getenv("SIGNING_PASSWORD")
+    if (keyFile != null && !keyPass.isNullOrEmpty()) {
+        signingConfigs.create("neo") {
+            storeFile = keyFile
+            storePassword = keyPass
+            keyAlias = "neotube"
+            keyPassword = keyPass
+        }
+    }
+    val signing = signingConfigs.findByName("neo") ?: signingConfigs.getByName("debug")
     buildTypes {
         release {
             isMinifyEnabled = false
-            signingConfig = signingConfigs.getByName("debug")
+            signingConfig = signing
         }
+        debug { signingConfig = signing }
     }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
@@ -75,6 +90,8 @@ dependencies {
     implementation("io.coil-kt:coil-compose:2.7.0")
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
+    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-play-services:1.9.0")
+    implementation("com.google.android.gms:play-services-auth:21.3.0")
 
     // Resolves playable stream URLs (custom player, background play, downloads).
     // Bump this version if YouTube changes something and playback stops working.

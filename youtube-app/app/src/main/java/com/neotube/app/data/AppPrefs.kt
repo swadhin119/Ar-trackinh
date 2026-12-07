@@ -58,6 +58,21 @@ object AppPrefs {
         get() = sp.getInt("quality", 720)
         set(v) = sp.edit().putInt("quality", v).apply()
 
+    /** Incognito: nothing is added to watch history. */
+    var incognito: Boolean
+        get() = sp.getBoolean("incognito", false)
+        set(v) = sp.edit().putBoolean("incognito", v).apply()
+
+    /** Auto-skip sponsor / intro / outro segments (SponsorBlock community data). */
+    var sponsorBlock: Boolean
+        get() = sp.getBoolean("sponsorBlock", true)
+        set(v) = sp.edit().putBoolean("sponsorBlock", v).apply()
+
+    /** Show dislike counts (Return YouTube Dislike). */
+    var dislikes: Boolean
+        get() = sp.getBoolean("dislikes", true)
+        set(v) = sp.edit().putBoolean("dislikes", v).apply()
+
     fun setAccent(i: Int) { _accent.value = i; sp.edit().putInt("accent", i).apply() }
     fun setBackground(i: Int) { _background.value = i; sp.edit().putInt("bg", i).apply() }
 

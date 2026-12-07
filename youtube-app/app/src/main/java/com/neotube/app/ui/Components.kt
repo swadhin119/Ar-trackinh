@@ -111,11 +111,14 @@ fun metaLine(item: VideoItem) = listOf(item.channel, Format.views(item.views), i
 
 /** Big feed card: thumbnail + avatar + title + meta. */
 @Composable
-fun VideoCard(item: VideoItem, onClick: () -> Unit, modifier: Modifier = Modifier) {
+fun VideoCard(item: VideoItem, onClick: () -> Unit, modifier: Modifier = Modifier, onChannel: (() -> Unit)? = null) {
     Column(modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).clickable(onClick = onClick).padding(bottom = 14.dp)) {
         Thumb(item, Modifier.fillMaxWidth())
         Row(Modifier.padding(top = 10.dp, start = 2.dp, end = 2.dp)) {
-            Avatar(item.channelAvatar, 34.dp)
+            Avatar(
+                item.channelAvatar, 34.dp,
+                if (onChannel != null && item.channelId.isNotEmpty()) Modifier.clip(CircleShape).clickable(onClick = onChannel) else Modifier
+            )
             Spacer(Modifier.width(10.dp))
             Column(Modifier.weight(1f)) {
                 Text(item.title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)

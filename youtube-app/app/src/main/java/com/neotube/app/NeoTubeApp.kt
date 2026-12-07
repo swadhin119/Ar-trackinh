@@ -11,6 +11,7 @@ class NeoTubeApp : Application() {
         super.onCreate()
         AppPrefs.init(this)
         Downloads.init(this)
+        com.neotube.app.data.Account.init(this)
         NewPipe.init(NeoDownloader())
     }
 }

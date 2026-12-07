@@ -16,6 +16,7 @@ import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
@@ -63,6 +64,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -240,9 +242,27 @@ fun MiniPlayerCard(onOpenPlayer: () -> Unit, onClose: () -> Unit, modifier: Modi
     val prog = rememberProgress()
     var scrub by remember { mutableStateOf<Float?>(null) }
 
+    var dragX by remember { mutableFloatStateOf(0f) }
+    var dragYv by remember { mutableFloatStateOf(0f) }
     Column(
         modifier
             .offset(y = 1.dp)
+            .graphicsLayer { translationX = dragX * 0.5f; translationY = dragYv.coerceAtMost(0f) * 0.4f }
+            .pointerInput(Unit) {
+                // Slide gestures: up = open full player, left = next, right = previous.
+                detectDragGestures(
+                    onDragEnd = {
+                        val t = 60.dp.toPx()
+                        when {
+                            dragYv < -t -> onOpenPlayer()
+                            dragX < -t -> Playback.next()
+                            dragX > t -> Playback.previous()
+                        }
+                        dragX = 0f; dragYv = 0f
+                    },
+                    onDragCancel = { dragX = 0f; dragYv = 0f },
+                ) { change, d -> change.consume(); dragX += d.x; dragYv += d.y }
+            }
             .clip(slantShape(10.dp))
             .background(Brush.verticalGradient(listOf(neo.card, neo.surface)))
             .border(1.dp, neo.accent, slantShape(10.dp))
