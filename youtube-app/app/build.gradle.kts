@@ -80,5 +80,5 @@ dependencies {
     // Bump this version if YouTube changes something and playback stops working.
     val stubJar = providers.gradleProperty("newpipeStubJar").orNull
     if (stubJar != null) compileOnly(files(stubJar))
-    else implementation("com.github.TeamNewPipe:NewPipeExtractor:v0.24.8")
+    else implementation("com.github.TeamNewPipe:NewPipeExtractor:v0.26.5")
 }
