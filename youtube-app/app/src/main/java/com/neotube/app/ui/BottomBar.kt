@@ -184,7 +184,7 @@ fun NeoBottomBar(
                         Spacer(Modifier.width(8.dp))
                         Column(Modifier.weight(1f)) {
                             Text(current!!.title, color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, modifier = Modifier.basicMarquee())
-                            Text(if (miniVisible) "tap: hide · hold: open" else "tap: mini player", color = neo.accent, fontSize = 9.sp, maxLines = 1)
+                            Text(if (miniVisible) "hold = full player" else "tap = mini player", color = neo.accent, fontSize = 9.sp, maxLines = 1)
                         }
                     }
                 }

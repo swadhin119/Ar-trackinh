@@ -1,5 +1,6 @@
 package com.neotube.app.ui
 
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
@@ -67,6 +68,8 @@ fun NeoTheme(content: @Composable () -> Unit) {
         labelSmall = TextStyle(fontSize = 10.sp, fontWeight = FontWeight.Medium, letterSpacing = 0.3.sp),
     )
     CompositionLocalProvider(LocalNeo provides neo) {
-        MaterialTheme(colorScheme = scheme, typography = type, content = content)
+        MaterialTheme(colorScheme = scheme, typography = type) {
+            CompositionLocalProvider(LocalContentColor provides Color.White, content = content)
+        }
     }
 }
