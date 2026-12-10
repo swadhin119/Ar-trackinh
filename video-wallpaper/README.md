@@ -18,6 +18,16 @@ Ye ek simple Android app hai: koi bhi video chuno, aur woh phone ka **live wallp
 - Wallpaper badalna ho to app kholo aur naya video chuno. Wallpaper apne aap update ho jayega.
 - Android 8.0+ chahiye.
 
+## ⏳ Doomsday Countdown wallpaper
+
+App mein ek doosra live wallpaper bhi hai: **Avengers: Doomsday** ka live countdown (17 Dec 2026, raat 12 baje, phone ke time ke hisaab se).
+
+- Din, ghante, minute aur second asli time ke saath chalte hain
+- Aakhri 10 second mein bada number dhadakta hai
+- 0 hote hi **patake phootne lagte hain 🎆** aur "OUT NOW" dikhta hai. Us time screen par tap karoge to wahan extra patakha phootega
+- Set karne ke liye: app mein **⏳ Countdown set karo** dabao
+- Abhi dekhna hai? **🎆 Patake test karo** dabao: 10 second ka countdown chalega, phir patake
+
 ## Khud build karna
 
 ```bash

@@ -19,6 +19,25 @@
             </intent-filter>
         </activity>
 
+        <activity
+            android:name=".DemoActivity"
+            android:exported="false"
+            android:screenOrientation="portrait"
+            android:theme="@android:style/Theme.Black.NoTitleBar.Fullscreen" />
+
+        <service
+            android:name=".CountdownWallpaperService"
+            android:exported="true"
+            android:label="@string/countdown_name"
+            android:permission="android.permission.BIND_WALLPAPER">
+            <intent-filter>
+                <action android:name="android.service.wallpaper.WallpaperService" />
+            </intent-filter>
+            <meta-data
+                android:name="android.service.wallpaper"
+                android:resource="@xml/countdown_wallpaper" />
+        </service>
+
         <service
             android:name=".VideoWallpaperService"
             android:exported="true"

@@ -1,4 +1,6 @@
 <resources>
     <string name="app_name">Video Wallpaper</string>
     <string name="wallpaper_desc">Aapka chuna hua video wallpaper par chalta rahega</string>
+    <string name="countdown_name">Doomsday Countdown</string>
+    <string name="countdown_desc">17 Dec 2026 tak live countdown, phir patake 🎆</string>
 </resources>

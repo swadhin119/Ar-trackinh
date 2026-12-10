@@ -52,7 +52,9 @@ public class MainActivity extends Activity {
             i.setType("video/*");
             startActivityForResult(i, REQ_PICK);
         });
-        apply.setOnClickListener(v -> applyWallpaper());
+        apply.setOnClickListener(v -> applyWallpaper(VideoWallpaperService.class));
+        findViewById(R.id.countdown).setOnClickListener(v -> applyWallpaper(CountdownWallpaperService.class));
+        findViewById(R.id.demo).setOnClickListener(v -> startActivity(new Intent(this, DemoActivity.class)));
 
         if (VideoStore.hasVideo(this)) showPreview();
     }
@@ -135,17 +137,18 @@ public class MainActivity extends Activity {
         return info != null && info.getPackageName().equals(getPackageName());
     }
 
-    private void applyWallpaper() {
+    private void applyWallpaper(Class<?> service) {
         Intent i = new Intent(WallpaperManager.ACTION_CHANGE_LIVE_WALLPAPER);
         i.putExtra(WallpaperManager.EXTRA_LIVE_WALLPAPER_COMPONENT,
-                new ComponentName(this, VideoWallpaperService.class));
+                new ComponentName(this, service));
         try {
             startActivity(i);
         } catch (Exception e) {
             // kuch phones pe direct screen nahi khulti, tab live wallpaper list kholo
             try {
                 startActivity(new Intent(WallpaperManager.ACTION_LIVE_WALLPAPER_CHOOSER));
-                Toast.makeText(this, "List mein \"Video Wallpaper\" chuno", Toast.LENGTH_LONG).show();
+                Toast.makeText(this, "List mein \"" + (service == VideoWallpaperService.class
+                        ? "Video Wallpaper" : "Doomsday Countdown") + "\" chuno", Toast.LENGTH_LONG).show();
             } catch (Exception e2) {
                 Toast.makeText(this, "Is phone pe live wallpaper support nahi hai", Toast.LENGTH_LONG).show();
             }
