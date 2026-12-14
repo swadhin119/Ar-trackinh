@@ -272,6 +272,7 @@ public final class LauncherActivity extends Activity implements PagedView.Listen
         cell.setOrientation(LinearLayout.VERTICAL);
         cell.setGravity(Gravity.CENTER);
         cell.setClipChildren(false);
+        cell.setDefaultFocusHighlightEnabled(false);
         ImageView icon = new ImageView(this);
         icon.setScaleType(ImageView.ScaleType.FIT_CENTER);
         cell.addView(icon, new LinearLayout.LayoutParams(iconPx(), iconPx()));
@@ -387,9 +388,18 @@ public final class LauncherActivity extends Activity implements PagedView.Listen
         search = new Dialog(this, android.R.style.Theme_Translucent_NoTitleBar);
         Window w = search.getWindow();
         w.setLayout(-1, -1);
-        w.addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);
-        w.setDimAmount(prefs.smooth() ? 0.55f : 0.3f);
-        if (Build.VERSION.SDK_INT >= 31 && !prefs.smooth()) {
+        // Edge to edge like the home screen, the sheet's own scrim behind the bars.
+        w.clearFlags(WindowManager.LayoutParams.FLAG_TRANSLUCENT_STATUS
+                | WindowManager.LayoutParams.FLAG_TRANSLUCENT_NAVIGATION);
+        w.addFlags(WindowManager.LayoutParams.FLAG_DRAWS_SYSTEM_BAR_BACKGROUNDS);
+        w.setStatusBarColor(Color.TRANSPARENT);
+        w.setNavigationBarColor(Color.TRANSPARENT);
+        if (Build.VERSION.SDK_INT >= 30) w.setDecorFitsSystemWindows(false);
+        else w.getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_LAYOUT_STABLE
+                | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN);
+        boolean blur = Build.VERSION.SDK_INT >= 31 && !prefs.smooth()
+                && getSystemService(WindowManager.class).isCrossWindowBlurEnabled();
+        if (blur) {
             w.addFlags(WindowManager.LayoutParams.FLAG_BLUR_BEHIND);
             w.getAttributes().setBlurBehindRadius(dp(36));
         }
@@ -399,6 +409,8 @@ public final class LauncherActivity extends Activity implements PagedView.Listen
 
         LinearLayout sheet = new LinearLayout(this);
         sheet.setOrientation(LinearLayout.VERTICAL);
+        // Frosted where the system blurs behind windows; a deeper tint where it does not.
+        sheet.setBackgroundColor(blur ? 0x8C101018 : 0xD9141420);
         sheet.setPadding(0, content.getPaddingTop() + dp(24), 0, 0);
         int side = root.getWidth() >= dp(700) ? root.getWidth() / 5 : dp(20);
 
