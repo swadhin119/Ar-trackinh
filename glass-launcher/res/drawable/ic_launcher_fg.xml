@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp"
+    android:viewportWidth="108" android:viewportHeight="108">
+    <!-- A 2x2 grid of rounded tiles: the home screen in small. -->
+    <path android:fillColor="#FFFFFFFF" android:fillAlpha="0.95"
+        android:pathData="M40,36h6a4,4 0,0 1,4,4v6a4,4 0,0 1,-4,4h-6a4,4 0,0 1,-4,-4v-6a4,4 0,0 1,4,-4z"/>
+    <path android:fillColor="#FFFFFFFF" android:fillAlpha="0.75"
+        android:pathData="M62,36h6a4,4 0,0 1,4,4v6a4,4 0,0 1,-4,4h-6a4,4 0,0 1,-4,-4v-6a4,4 0,0 1,4,-4z"/>
+    <path android:fillColor="#FFFFFFFF" android:fillAlpha="0.75"
+        android:pathData="M40,58h6a4,4 0,0 1,4,4v6a4,4 0,0 1,-4,4h-6a4,4 0,0 1,-4,-4v-6a4,4 0,0 1,4,-4z"/>
+    <path android:fillColor="#FFFFFFFF" android:fillAlpha="0.55"
+        android:pathData="M62,58h6a4,4 0,0 1,4,4v6a4,4 0,0 1,-4,4h-6a4,4 0,0 1,-4,-4v-6a4,4 0,0 1,4,-4z"/>
+</vector>

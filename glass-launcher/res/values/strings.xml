@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Glass Launcher</string>
+    <string name="settings_title">Glass Settings</string>
+    <string name="search_hint">Search apps</string>
+    <string name="add_dock">Add to dock</string>
+    <string name="remove_dock">Remove from dock</string>
+    <string name="app_info">App info</string>
+    <string name="uninstall">Uninstall</string>
+    <string name="home_settings">Home settings</string>
+    <string name="wallpaper">Change wallpaper</string>
+    <string name="dock_full">The dock is full</string>
+    <string name="cannot_open">Cannot open this app</string>
+    <string name="no_results">No apps found</string>
+</resources>
