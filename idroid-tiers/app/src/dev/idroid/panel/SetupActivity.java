@@ -365,7 +365,10 @@ public final class SetupActivity extends Activity {
     /** Memory is advisory. Android reports less than the capacity sold, so use the same
      * rounded size for the check and its label. Only the iPhone has been tested at 6 GB. */
     private void memory() {
-        item(R.string.device_memory, memoryText(), memoryOk() ? GREEN : AMBER);
+        PerformanceTier tier = PerformanceTier.auto(this);
+        item(R.string.device_memory, memoryText() + "\n"
+                + getString(R.string.tier_setup, getString(tier.label), getString(tier.detail)),
+                memoryOk() ? GREEN : AMBER);
     }
 
     /**

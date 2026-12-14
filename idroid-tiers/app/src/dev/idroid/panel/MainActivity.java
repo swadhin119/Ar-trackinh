@@ -474,6 +474,8 @@ public final class MainActivity extends Activity {
 
     private void openCameraLink() {
         if (camera != null) return;
+        // The Lite tier keeps the camera's hundreds of megabytes of buffers for iOS itself.
+        if (!PerformanceTier.current(this).camera) return;
         try { camera = new CameraLink(this); }
         catch (java.io.IOException e) { android.util.Log.w("iDroidCamera", "Cannot serve camera", e); }
     }

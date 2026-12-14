@@ -47,7 +47,7 @@ void usage() {
   fprintf(stderr,
           "usage: ikernel --root DIR [--log trap,missing,load,vm,path] [-e KEY=VALUE]... "
           "[--phone-display WxH@SCALE] [--panel-port N] [--panel WxH[@PPI]] [--touch-rotate DEG] [--refresh HZ] [--gpu SOCKET | --gpu-record FILE] [--gpu-not PROGRAM]... "
-          "[--scratch DIR] [--battery-socket PATH] [--torch-socket PATH] "
+          "[--scratch DIR] [--battery-socket PATH] [--torch-socket PATH] [--shed PCT:SEVERE] "
           "/guest/program [args...]\n");
   exit(2);
 }
@@ -139,6 +139,16 @@ int main(int argc, char** argv) {
       if (deg == 0 || deg == 90 || deg == 180 || deg == 270) iokit::g_touch_rotate = deg;
     }
     else if (!strcmp(argv[i], "--torch-socket") && i + 1 < argc) torch_socket = argv[++i];
+    else if (!strcmp(argv[i], "--shed") && i + 1 < argc) {
+      // PCT:SEVERE, the memory left (percent of total) under which pid 1 starts shedding
+      // restartable guest processes, and under which it sheds non-core daemons too.
+      int pct = 0, severe = 0;
+      if (sscanf(argv[++i], "%d:%d", &pct, &severe) == 2 && pct >= 1 && pct <= 50 &&
+          severe >= 1 && severe <= pct) {
+        proc::g_shed_pct = pct;
+        proc::g_shed_severe_pct = severe;
+      }
+    }
     else if (!strcmp(argv[i], "--refresh") && i + 1 < argc) {
       // The panel's refresh rate. The framebuffer here reports no timing, so Core Animation
       // takes its display's beat from its default (60 a second) or from this variable of its

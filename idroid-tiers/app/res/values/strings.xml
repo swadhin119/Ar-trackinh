@@ -36,6 +36,18 @@
     <string name="device_memory_experimental">Support for %1$s is experimental. Enable memory expansion if available. Android may stop iOS when memory runs low.</string>
     <string name="device_memory_low">%1$s: 8 GB is recommended. iOS may be slow, or Android may stop it.</string>
     <string name="device_storage">Free storage</string>
+
+    <string name="tier_title">Performance</string>
+    <string name="tier_full">Full (8 GB+)</string>
+    <string name="tier_full_detail">Everything on: full refresh rate, full sharpness, camera, motion sensors.</string>
+    <string name="tier_balanced">Balanced (6 GB)</string>
+    <string name="tier_balanced_detail">Refresh capped at 90 Hz, motion sensors at 100 Hz, background widgets closed sooner.</string>
+    <string name="tier_lite">Lite (4 GB)</string>
+    <string name="tier_lite_detail">For smoothness: 60 Hz, iPhone screen at 2x, iOS camera off, motion sensors at 50 Hz, widgets and background services closed early.</string>
+    <string name="tier_auto">%1$s, chosen for %2$s</string>
+    <string name="tier_manual">%1$s (chosen by you; this device has %2$s)</string>
+    <string name="tier_choice_auto">Automatic: %1$s</string>
+    <string name="tier_setup">Mode: %1$s. %2$s</string>
     <string name="device_storage_ok">%1$s free</string>
     <string name="device_storage_low">%1$s free: %2$s are needed. Free some space, then check again.</string>
     <string name="device_storage_local">%1$s free: enough to install from an IPSW on the phone. Downloading it needs %2$s.</string>

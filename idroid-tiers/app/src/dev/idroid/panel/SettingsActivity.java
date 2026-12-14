@@ -238,6 +238,14 @@ public final class SettingsActivity extends Activity {
         bar.leftMargin = bar.rightMargin = dp(16);
         bar.bottomMargin = dp(12);
         g.addView(brightness, bar);
+        PerformanceTier tier = PerformanceTier.current(this);
+        LinearLayout perf = group(null);
+        row(perf, getString(R.string.tier_title),
+                getString(PerformanceTier.overridden(this) ? R.string.tier_manual : R.string.tier_auto,
+                        getString(tier.label), PerformanceTier.soldMemoryGb(this) + " GB")
+                        + "\n" + getString(tier.detail),
+                v -> choosePerformanceTier());
+        ui.footer(perf, Device.current(this).words(getString(R.string.display_next_boot)));
         Gpu.RefreshMode refresh = Gpu.RefreshMode.current(this);
         LinearLayout rate = group(null);
         row(rate, getString(R.string.settings_refresh), getString(refresh.detail), v -> chooseRefreshMode(refresh));
@@ -284,6 +292,19 @@ public final class SettingsActivity extends Activity {
         for (int i = 0; i < modes.length; i++) labels[i] = getString(modes[i].label);
         ui.choose(getString(R.string.settings_refresh), labels, current.ordinal(), which -> {
             modes[which].save(this);
+            render();
+        });
+    }
+
+    /** Automatic (from memory), or one of the tiers chosen by hand. */
+    private void choosePerformanceTier() {
+        PerformanceTier[] tiers = PerformanceTier.values();
+        String[] labels = new String[tiers.length + 1];
+        labels[0] = getString(R.string.tier_choice_auto, getString(PerformanceTier.auto(this).label));
+        for (int i = 0; i < tiers.length; i++) labels[i + 1] = getString(tiers[i].label);
+        int checked = PerformanceTier.overridden(this) ? PerformanceTier.current(this).ordinal() + 1 : 0;
+        ui.choose(getString(R.string.tier_title), labels, checked, which -> {
+            PerformanceTier.save(this, which == 0 ? null : tiers[which - 1]);
             render();
         });
     }

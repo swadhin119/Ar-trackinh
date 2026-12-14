@@ -44,6 +44,7 @@ extern char g_exe_path[1024];
 
 namespace idroid::proc {
 const char* g_guest_env[16];
+int g_shed_pct = 12, g_shed_severe_pct = 6;
 int g_nguest_env = 0;
 const char* g_panel_env = nullptr;
 namespace {
@@ -443,7 +444,7 @@ void on_exit(int status) {
 // and until now the first thing to die under Android pressure was the panel app whole
 // (LMK-killed, every guest process in it). So pid 1, from poll_children, watches the host's
 // MemAvailable and under pressure kills restartable guest processes: on-demand extensions
-// (widget and poster .appex processes, which launchd starts again when asked) below 12%,
+// (widget and poster .appex processes, which launchd starts again when asked) below 12% (by default; --shed),
 // and non-core system daemons below 6%. Core daemons (including iDroid's own installer and
 // DNS daemons), active camera capture, and foreground apps are never shed.
 int32_t memorystatus_level() { return g ? g->mem_level.load() : 80; }
@@ -514,8 +515,8 @@ void shed_under_pressure() {
   if (pct < 0) pct = 0;
   if (pct > 100) pct = 100;
   g->mem_level = static_cast<int32_t>(pct);
-  if (pct >= 12) return;
-  const bool severe = pct < 6;
+  if (pct >= g_shed_pct) return;
+  const bool severe = pct < g_shed_severe_pct;
 
   struct Victim {
     int32_t pid;

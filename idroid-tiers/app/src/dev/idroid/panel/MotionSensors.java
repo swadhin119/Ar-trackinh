@@ -38,6 +38,8 @@ final class MotionSensors implements SensorEventListener {
 
     private final Context context;
     private final SensorManager manager;
+    /** The shortest interval iOS gets samples at: the tier's, never under FASTEST_US. */
+    private final int fastestUs;
     private final ContentResolver resolver;
     private final PanelLink link;
     private final Sensor[] sensors = new Sensor[4];
@@ -48,6 +50,7 @@ final class MotionSensors implements SensorEventListener {
     MotionSensors(Context context, PanelLink link) {
         this.context = context;
         this.link = link;
+        fastestUs = Math.max(FASTEST_US, PerformanceTier.current(context).sensorMinUs);
         resolver = context.getContentResolver();
         manager = (SensorManager) context.getSystemService(Context.SENSOR_SERVICE);
         sensors[ACCELEROMETER] = manager.getDefaultSensor(Sensor.TYPE_ACCELEROMETER);
@@ -74,7 +77,7 @@ final class MotionSensors implements SensorEventListener {
             if (micros[sensor] != 0) manager.unregisterListener(motion);
             micros[sensor] = us;
             if (us == 0) return;
-            int at = Math.max(us, FASTEST_US);
+            int at = Math.max(us, fastestUs);
             manager.registerListener(motion, rotation, at, handler);
             if (rate != null) manager.registerListener(motion, rate, at, handler);
             if (userAcceleration != null) manager.registerListener(motion, userAcceleration, at, handler);
@@ -88,7 +91,7 @@ final class MotionSensors implements SensorEventListener {
             if (sensors[sensor] == null) return;
             if (micros[sensor] != 0) manager.unregisterListener(this, sensors[sensor]);
             micros[sensor] = us;
-            if (us != 0) manager.registerListener(this, sensors[sensor], Math.max(us, FASTEST_US), handler);
+            if (us != 0) manager.registerListener(this, sensors[sensor], Math.max(us, fastestUs), handler);
         }
     }
 

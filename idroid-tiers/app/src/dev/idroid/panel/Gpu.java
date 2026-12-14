@@ -397,6 +397,7 @@ final class Gpu {
         float allowed = allowedRate(c, false);
         int limit = RefreshMode.current(c).hz;
         if (limit > 0 && allowed > limit) allowed = limit;
+        allowed = PerformanceTier.current(c).capRefresh(allowed);
         if (allowed >= 10) Collections.addAll(o, "--refresh", String.valueOf(Math.round(allowed)));
         return o;
     }
@@ -443,8 +444,10 @@ final class Gpu {
      * limit where it is under what the screen allows, otherwise 0, nothing to pass.
      */
     static int limitedRate(Context c) {
+        float allowed = allowedRate(c, false);
         int limit = RefreshMode.current(c).hz;
-        return limit > 0 && allowedRate(c, false) > limit ? limit : 0;
+        float capped = PerformanceTier.current(c).capRefresh(limit > 0 && allowed > limit ? limit : allowed);
+        return capped >= 10 && capped < allowed ? Math.round(capped) : 0;
     }
 
     /**

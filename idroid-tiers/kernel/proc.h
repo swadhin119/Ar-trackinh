@@ -124,6 +124,9 @@ bool assumed_identity();
 // --guest-env KEY=VALUE: added to the environment of every program spawned or exec'd
 // (debugging: OS_ACTIVITY_DT_MODE=1 sends os_log to stderr, which the trap log shows).
 extern const char* g_guest_env[16];
+// Free-memory percentages below which pid 1 sheds extensions, then non-core daemons
+// (shed_under_pressure; --shed PCT:SEVERE, the app's performance tier).
+extern int g_shed_pct, g_shed_severe_pct;
 extern int g_nguest_env;
 // --refresh HZ, as the variable Core Animation reads its display's beat from (null: none):
 // added to the environment of every program.

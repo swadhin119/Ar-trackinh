@@ -77,10 +77,15 @@ final class Kernel {
         GuestFiles.install(c, new File(home, "root"));  // the speaker's driver, the app installer, an 8-bit framebuffer
         // Hardware rendering, where the GPU's host starts.
         Device device = Device.current(c);
+        PerformanceTier tier = PerformanceTier.current(c);
+        Log.i(TAG, "performance tier: " + tier + " (" + PerformanceTier.soldMemoryGb(c) + " GB)");
+        cmd.add("--shed");
+        cmd.add(tier.shedSpec());
         PhoneDisplay display = null;
         if (device == Device.PHONE) {
             android.content.SharedPreferences prefs = c.getSharedPreferences(PhoneDisplay.PREFS, Context.MODE_PRIVATE);
-            int quality = prefs.getInt(PhoneDisplay.SCALE, 3);
+            // The tier may lower the sharpness Settings chose (Lite draws at 2x).
+            int quality = tier.capScale(prefs.getInt(PhoneDisplay.SCALE, 3));
             // 只在启动时读取一次，保证内核与 GPU 使用同一个分辨率。
             PowerManager power = quality == PhoneDisplay.AUTO ? c.getSystemService(PowerManager.class) : null;
             try {
