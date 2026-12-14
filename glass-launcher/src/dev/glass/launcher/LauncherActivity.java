@@ -29,6 +29,10 @@ import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.Window;
+import android.view.WindowInsets;
+import android.view.WindowInsetsController;
+import android.view.ViewOutlineProvider;
+import android.graphics.Outline;
 import android.view.WindowManager;
 import android.view.inputmethod.EditorInfo;
 import android.view.inputmethod.InputMethodManager;
@@ -62,6 +66,30 @@ public final class LauncherActivity extends Activity implements PagedView.Listen
     private PagedView pages;
     private View clock;
     private Dialog search;
+    private AuroraView aurora;
+    private StatusBarView statusBar;
+    private BatteryView topBar;
+    private ControlCenter controlCenter;
+    private FrameLayout chargeOverlay;
+    private boolean resumed;
+    private int topInset;
+    private Glass.Palette pal;
+
+    /** -1 until the first battery report; then whether a charger was connected. */
+    private int wasPlugged = -1;
+
+    /**
+     * Plugged in while the home screen shows: the charging card. Watched through the battery's
+     * own reports, which every device sends, rather than the power-connected broadcast alone.
+     */
+    private final BroadcastReceiver powerConnected = new BroadcastReceiver() {
+        @Override public void onReceive(Context c, Intent i) {
+            int plugged = i.getIntExtra(android.os.BatteryManager.EXTRA_PLUGGED, 0) != 0 ? 1 : 0;
+            boolean nowPlugged = wasPlugged == 0 && plugged == 1;
+            wasPlugged = plugged;
+            if (nowPlugged && resumed && prefs.chargeAnim()) main.postDelayed(LauncherActivity.this::showCharging, 300);
+        }
+    };
     private boolean dirty;
     private int builtWidth, builtHeight;
 
@@ -79,12 +107,18 @@ public final class LauncherActivity extends Activity implements PagedView.Listen
         edgeToEdge();
 
         root = new FrameLayout(this);
+        aurora = new AuroraView(this);
+        root.addView(aurora, new FrameLayout.LayoutParams(-1, -1));
         content = new LinearLayout(this);
         content.setOrientation(LinearLayout.VERTICAL);
         content.setClipChildren(false);
         root.addView(content, new FrameLayout.LayoutParams(-1, -1));
         root.setOnApplyWindowInsetsListener((v, ins) -> {
-            content.setPadding(ins.getSystemWindowInsetLeft(), ins.getSystemWindowInsetTop(),
+            // With the system's status bar hidden only a camera cutout keeps its room.
+            int top = ins.getSystemWindowInsetTop();
+            if (ins.getDisplayCutout() != null) top = Math.max(top, ins.getDisplayCutout().getSafeInsetTop());
+            topInset = top;
+            content.setPadding(ins.getSystemWindowInsetLeft(), top,
                     ins.getSystemWindowInsetRight(), ins.getSystemWindowInsetBottom());
             return ins.consumeSystemWindowInsets();
         });
@@ -110,6 +144,9 @@ public final class LauncherActivity extends Activity implements PagedView.Listen
         // Android 14+ wants the receiver's export state said; these broadcasts come from the system.
         if (Build.VERSION.SDK_INT >= 33) registerReceiver(packagesChanged, f, Context.RECEIVER_EXPORTED);
         else registerReceiver(packagesChanged, f);
+        IntentFilter power = new IntentFilter(Intent.ACTION_BATTERY_CHANGED);
+        if (Build.VERSION.SDK_INT >= 33) registerReceiver(powerConnected, power, Context.RECEIVER_EXPORTED);
+        else registerReceiver(powerConnected, power);
         assemble();
         reload();
     }
@@ -117,6 +154,7 @@ public final class LauncherActivity extends Activity implements PagedView.Listen
     @Override
     protected void onDestroy() {
         unregisterReceiver(packagesChanged);
+        unregisterReceiver(powerConnected);
         getSharedPreferences(Prefs.NAME, MODE_PRIVATE).unregisterOnSharedPreferenceChangeListener(prefsChanged);
         super.onDestroy();
     }
@@ -124,6 +162,9 @@ public final class LauncherActivity extends Activity implements PagedView.Listen
     @Override
     protected void onResume() {
         super.onResume();
+        resumed = true;
+        systemBars();
+        aurora.setRunning(true);
         if (dirty) {
             dirty = false;
             assemble();
@@ -132,10 +173,42 @@ public final class LauncherActivity extends Activity implements PagedView.Listen
     }
 
     @Override
+    protected void onPause() {
+        resumed = false;
+        aurora.setRunning(false);
+        super.onPause();
+    }
+
+    @Override
+    public void onWindowFocusChanged(boolean focus) {
+        super.onWindowFocusChanged(focus);
+        if (focus) systemBars();
+    }
+
+    /** The system's status bar hidden on home where ours stands in (a swipe from the edge shows it). */
+    private void systemBars() {
+        boolean hide = prefs.statusBar();
+        Window w = getWindow();
+        if (Build.VERSION.SDK_INT >= 30) {
+            WindowInsetsController c = w.getInsetsController();
+            if (c == null) return;
+            c.setSystemBarsBehavior(WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
+            if (hide) c.hide(WindowInsets.Type.statusBars()); else c.show(WindowInsets.Type.statusBars());
+        } else {
+            int flags = View.SYSTEM_UI_FLAG_LAYOUT_STABLE | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
+                    | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN;
+            if (hide) flags |= View.SYSTEM_UI_FLAG_FULLSCREEN | View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY;
+            w.getDecorView().setSystemUiVisibility(flags);
+        }
+    }
+
+    @Override
     protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent);
         // Home pressed on the home screen: back to the first page.
-        if (search != null && search.isShowing()) search.dismiss();
+        if (controlCenter != null && controlCenter.showing()) controlCenter.dismiss();
+        else if (chargeOverlay != null) hideCharging();
+        else if (search != null && search.isShowing()) search.dismiss();
         else if (pages.page() != 0) pages.snapTo(0);
     }
 
@@ -163,11 +236,47 @@ public final class LauncherActivity extends Activity implements PagedView.Listen
     /** The fixed parts, in order: clock, pages, dots, dock. */
     private void assemble() {
         content.removeAllViews();
+        pal = prefs.palette();
+        aurora.setVisibility(prefs.aurora() ? View.VISIBLE : View.GONE);
+        aurora.setPalette(pal, prefs.auroraMoves());
+        systemBars();
+
+        topBar = null;
+        statusBar = null;
+        if (prefs.statusBar()) {
+            if (prefs.batteryStyle() == BatteryView.Style.BAR) {
+                // The charging bar: a thin full-width strip at the very top.
+                topBar = new BatteryView(this);
+                topBar.configure(BatteryView.Style.BAR, prefs.batteryTint(), pal, false, false);
+                LinearLayout.LayoutParams tl = new LinearLayout.LayoutParams(-1, -2);
+                tl.setMargins(dp(10), dp(4), dp(10), 0);
+                content.addView(topBar, tl);
+            }
+            statusBar = new StatusBarView(this);
+            statusBar.configure(prefs.statusLook(), pal, prefs.batteryStyle(), prefs.batteryTint(), prefs.batteryPercent());
+            LinearLayout.LayoutParams sl = new LinearLayout.LayoutParams(-1, -2);
+            boolean pill = prefs.statusLook() == StatusBarView.Look.GLASS;
+            sl.setMargins(pill ? dp(14) : 0, pill ? dp(6) : 0, pill ? dp(14) : 0, 0);
+            content.addView(statusBar, sl);
+            pullDown(statusBar, this::openControlCenter);
+            statusBar.setOnClickListener(v -> openControlCenter());
+        }
+
+        LinearLayout widgets = new LinearLayout(this);
+        widgets.setOrientation(LinearLayout.HORIZONTAL);
+        widgets.setClipChildren(false);
         clock = prefs.clock() ? clockCard() : null;
-        if (clock != null) {
+        if (clock != null) widgets.addView(clock, new LinearLayout.LayoutParams(-2, dp(124)));
+        if (prefs.batteryWidget()) {
+            LinearLayout.LayoutParams bl = new LinearLayout.LayoutParams(-2, dp(124));
+            if (clock != null) bl.leftMargin = dp(16);
+            widgets.addView(batteryCard(), bl);
+        }
+        if (widgets.getChildCount() > 0) {
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, -2);
-            lp.setMargins(dp(28), dp(16), dp(28), 0);
-            content.addView(clock, lp);
+            lp.setMargins(dp(28), dp(14), dp(28), 0);
+            content.addView(widgets, lp);
+            pullDown(widgets, this::openControlCenter);
         }
         content.addView(pages, new LinearLayout.LayoutParams(-1, 0, 1f));
         content.addView(dots, new LinearLayout.LayoutParams(-1, dp(22)));
@@ -181,8 +290,10 @@ public final class LauncherActivity extends Activity implements PagedView.Listen
     private View clockCard() {
         LinearLayout card = new LinearLayout(this);
         card.setOrientation(LinearLayout.VERTICAL);
-        card.setBackground(Glass.panel(this, 26, prefs.darkGlass()));
-        card.setPadding(dp(22), dp(14), dp(26), dp(16));
+        card.setBackground(Glass.panel(this, 28, pal, prefs.darkGlass()));
+        card.setPadding(dp(22), dp(14), dp(28), dp(14));
+        card.setGravity(Gravity.CENTER_VERTICAL);
+        glow(card);
         TextClock date = new TextClock(this);
         date.setFormat12Hour("EEEE, d MMMM");
         date.setFormat24Hour("EEEE, d MMMM");
@@ -195,6 +306,119 @@ public final class LauncherActivity extends Activity implements PagedView.Listen
         card.addView(date);
         card.addView(time);
         return card;
+    }
+
+    /** The battery widget: a big ring with the level, a bolt while charging. */
+    private View batteryCard() {
+        LinearLayout card = new LinearLayout(this);
+        card.setOrientation(LinearLayout.HORIZONTAL);
+        card.setGravity(Gravity.CENTER_VERTICAL);
+        card.setBackground(Glass.panel(this, 28, pal, prefs.darkGlass()));
+        card.setPadding(dp(20), dp(14), dp(24), dp(14));
+        glow(card);
+        BatteryView ring = new BatteryView(this);
+        ring.configure(BatteryView.Style.RING, prefs.batteryTint(), pal, false, true);
+        card.addView(ring);
+        LinearLayout t = new LinearLayout(this);
+        t.setOrientation(LinearLayout.VERTICAL);
+        t.setPadding(dp(14), 0, 0, 0);
+        TextView title = new TextView(this);
+        title.setText("Battery");
+        styleText(title, 16, Typeface.create("sans-serif-medium", Typeface.NORMAL));
+        TextView sub = new TextView(this);
+        sub.setText("This tablet");
+        styleText(sub, 13, Typeface.DEFAULT);
+        sub.setAlpha(0.8f);
+        t.addView(title);
+        t.addView(sub);
+        card.addView(t);
+        card.setOnClickListener(v -> startActivity(new Intent(Intent.ACTION_POWER_USAGE_SUMMARY)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)));
+        return card;
+    }
+
+    /** A soft coloured shadow under a glass card (none in smooth mode). */
+    private void glow(View v) {
+        // Translucent glass shows any shadow under it as a dark smudge: the glow is the panel's
+        // lit rim instead (Glass.panel), and opaque icons keep a real coloured shadow.
+    }
+
+    /** A downward drag on `v` runs `r`. */
+    private void pullDown(View v, Runnable r) {
+        final float[] y0 = new float[1];
+        final boolean[] fired = new boolean[1];
+        v.setOnTouchListener((view, e) -> {
+            switch (e.getActionMasked()) {
+                case MotionEvent.ACTION_DOWN: y0[0] = e.getRawY(); fired[0] = false; break;
+                case MotionEvent.ACTION_MOVE:
+                    if (!fired[0] && e.getRawY() - y0[0] > dp(24)) { fired[0] = true; r.run(); return true; }
+                    break;
+            }
+            return fired[0];
+        });
+    }
+
+    void openControlCenter() {
+        if (controlCenter != null && controlCenter.showing()) return;
+        if (search != null && search.isShowing()) search.dismiss();
+        controlCenter = new ControlCenter(this, prefs);
+        controlCenter.show(topInset);
+    }
+
+    /** The charging card: a large glowing ring in the middle of the screen for a few seconds. */
+    private void showCharging() {
+        hideCharging();
+        chargeOverlay = new FrameLayout(this);
+        chargeOverlay.setBackgroundColor(Glass.alpha(pal.top, 0x99));
+        LinearLayout card = new LinearLayout(this);
+        card.setOrientation(LinearLayout.VERTICAL);
+        card.setGravity(Gravity.CENTER);
+        card.setBackground(Glass.panel(this, 36, pal, prefs.darkGlass()));
+        card.setPadding(dp(40), dp(30), dp(40), dp(28));
+        glow(card);
+        BatteryView ring = new BatteryView(this);
+        ring.configure(BatteryView.Style.RING, prefs.batteryTint() == BatteryView.Tint.AUTO
+                ? BatteryView.Tint.RAINBOW : prefs.batteryTint(), pal, false, true);
+        ring.setBigScale(5f);
+        LinearLayout.LayoutParams rl = new LinearLayout.LayoutParams(-2, -2);
+        rl.bottomMargin = dp(18);
+        card.addView(ring, rl);
+        TextView title = new TextView(this);
+        title.setGravity(Gravity.CENTER);
+        Intent b = BatteryView.sticky(this);
+        int lv = b == null ? 0 : Math.round(b.getIntExtra("level", 0) * 100f / Math.max(1, b.getIntExtra("scale", 100)));
+        title.setText(lv + "%");
+        title.setSingleLine(true);
+        styleText(title, 34, Typeface.create("sans-serif-light", Typeface.NORMAL));
+        card.addView(title, new LinearLayout.LayoutParams(-2, -2));
+        TextView sub = new TextView(this);
+        sub.setGravity(Gravity.CENTER);
+        sub.setSingleLine(true);
+        sub.setText(lv >= 100 ? "Fully charged" : "Charging");
+        styleText(sub, 17, Typeface.create("sans-serif-medium", Typeface.NORMAL));
+        sub.setAlpha(0.85f);
+        card.addView(sub, new LinearLayout.LayoutParams(-2, -2));
+        chargeOverlay.addView(card, new FrameLayout.LayoutParams(-2, -2, Gravity.CENTER));
+        chargeOverlay.setOnClickListener(v -> hideCharging());
+        root.addView(chargeOverlay, new FrameLayout.LayoutParams(-1, -1));
+        if (!prefs.smooth()) {
+            chargeOverlay.setAlpha(0f);
+            card.setScaleX(0.8f);
+            card.setScaleY(0.8f);
+            chargeOverlay.animate().alpha(1f).setDuration(220).start();
+            card.animate().scaleX(1f).scaleY(1f).setDuration(380)
+                    .setInterpolator(new android.view.animation.OvershootInterpolator(1.4f)).start();
+        }
+        final View shown = chargeOverlay;
+        main.postDelayed(() -> { if (chargeOverlay == shown) hideCharging(); }, 5000);
+    }
+
+    private void hideCharging() {
+        if (chargeOverlay == null) return;
+        View v = chargeOverlay;
+        chargeOverlay = null;
+        if (prefs.smooth()) root.removeView(v);
+        else v.animate().alpha(0f).setDuration(250).withEndAction(() -> root.removeView(v)).start();
     }
 
     private void styleText(TextView t, float sp, Typeface face) {
@@ -236,7 +460,8 @@ public final class LauncherActivity extends Activity implements PagedView.Listen
         int fit = Math.max(3, (root.getWidth() - dp(80)) / dockCell);
         while (dockKeys.size() > Math.min(fit, Prefs.MAX_DOCK)) dockKeys.remove(dockKeys.size() - 1);
         dock.removeAllViews();
-        dock.setBackground(Glass.panel(this, 30, prefs.darkGlass()));
+        dock.setBackground(Glass.panel(this, 32, pal, prefs.darkGlass()));
+        glow(dock);
         dock.setPadding(dp(10), dp(10), dp(10), dp(10));
         for (String k : dockKeys) dock.addView(appView(byKey.get(k), false, true),
                 new LinearLayout.LayoutParams(dockCell, iconPx() + dp(4)));
@@ -277,6 +502,19 @@ public final class LauncherActivity extends Activity implements PagedView.Listen
         icon.setScaleType(ImageView.ScaleType.FIT_CENTER);
         cell.addView(icon, new LinearLayout.LayoutParams(iconPx(), iconPx()));
         apps.bind(app, icon);
+        if (prefs.iconGlow()) {
+            final float radius = iconPx() * 0.225f;
+            icon.setOutlineProvider(new ViewOutlineProvider() {
+                @Override public void getOutline(View v, Outline o) {
+                    o.setRoundRect(0, 0, v.getWidth(), v.getHeight(), radius);
+                }
+            });
+            icon.setElevation(dp(6));
+            if (Build.VERSION.SDK_INT >= 28) {
+                icon.setOutlineSpotShadowColor(pal.glow1);
+                icon.setOutlineAmbientShadowColor(pal.accent);
+            }
+        }
         if (label) {
             TextView name = new TextView(this);
             name.setText(app.label);
@@ -362,8 +600,8 @@ public final class LauncherActivity extends Activity implements PagedView.Listen
         if (count < 2) return;
         for (int i = 0; i < count; i++) {
             View d = new View(this);
-            d.setBackground(Glass.dot(this, i == page));
-            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(7), dp(7));
+            d.setBackground(Glass.dot(this, pal, i == page));
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(i == page ? 20 : 7), dp(7));
             lp.leftMargin = lp.rightMargin = dp(5);
             dots.addView(d, lp);
         }
@@ -371,10 +609,18 @@ public final class LauncherActivity extends Activity implements PagedView.Listen
 
     @Override
     public void onLongPressEmpty() {
-        String[] items = {getString(R.string.home_settings), getString(R.string.wallpaper)};
-        new AlertDialog.Builder(this, android.R.style.Theme_Material_Light_Dialog_Alert)
+        String[] items = {"Control Center", "Next theme", getString(R.string.home_settings), getString(R.string.wallpaper)};
+        new AlertDialog.Builder(this, android.R.style.Theme_Material_Dialog_Alert)
                 .setItems(items, (d, which) -> {
-                    if (which == 0) startActivity(new Intent(this, SettingsActivity.class));
+                    if (which == 0) openControlCenter();
+                    else if (which == 1) {
+                        prefs.put(Prefs.PALETTE, (pal.ordinal() + 1) % Glass.Palette.values().length);
+                        dirty = false;
+                        assemble();
+                        render();
+                        Toast.makeText(this, prefs.palette().label, Toast.LENGTH_SHORT).show();
+                    }
+                    else if (which == 2) startActivity(new Intent(this, SettingsActivity.class));
                     else startActivity(Intent.createChooser(new Intent(Intent.ACTION_SET_WALLPAPER),
                             getString(R.string.wallpaper)));
                 })
@@ -410,7 +656,9 @@ public final class LauncherActivity extends Activity implements PagedView.Listen
         LinearLayout sheet = new LinearLayout(this);
         sheet.setOrientation(LinearLayout.VERTICAL);
         // Frosted where the system blurs behind windows; a deeper tint where it does not.
-        sheet.setBackgroundColor(blur ? 0x8C101018 : 0xD9141420);
+        sheet.setBackground(new android.graphics.drawable.GradientDrawable(
+                android.graphics.drawable.GradientDrawable.Orientation.TOP_BOTTOM,
+                new int[] {Glass.alpha(pal.top, blur ? 0x99 : 0xE6), Glass.alpha(pal.bottom, blur ? 0x8C : 0xE0)}));
         sheet.setPadding(0, content.getPaddingTop() + dp(24), 0, 0);
         int side = root.getWidth() >= dp(700) ? root.getWidth() / 5 : dp(20);
 
@@ -421,7 +669,7 @@ public final class LauncherActivity extends Activity implements PagedView.Listen
         field.setTextSize(TypedValue.COMPLEX_UNIT_SP, 18);
         field.setSingleLine(true);
         field.setImeOptions(EditorInfo.IME_ACTION_GO);
-        field.setBackground(Glass.panel(this, 18, prefs.darkGlass()));
+        field.setBackground(Glass.panel(this, 22, pal, prefs.darkGlass()));
         field.setPadding(dp(18), dp(12), dp(18), dp(12));
         LinearLayout.LayoutParams fl = new LinearLayout.LayoutParams(-1, -2);
         fl.leftMargin = fl.rightMargin = side;
@@ -482,6 +730,7 @@ public final class LauncherActivity extends Activity implements PagedView.Listen
             if (imm != null) imm.hideSoftInputFromWindow(field.getWindowToken(), 0);
         });
         search.show();
+        Glass.hideStatusBar(search.getWindow(), prefs.statusBar());
         field.requestFocus();
     }
 
