@@ -40,6 +40,11 @@ Dono same Firebase database se jude hain, to laptop wala user aur mobile admin a
 - **Requests:** task proofs, add-money aur withdraw requests ko Approve / Reject (approve karte waqt reward amount badal sakte ho)
 - **Chats:** 50 naam pehle se bane hain (More → Chat names me aur add/edit/delete karo, ek saath bahut saare bhi). Kisi bhi naam se kisi bhi user ko message karo. Har naam + user ka alag chat, sab ek inbox me, naam ke filter ke saath. Group chat me "As: <naam>" chun kar kisi bhi naam se likho
 - **Tasks:** add / edit / hide / delete, price set karo
+- **⚡ Auto tasks:** Tasks tab → *Auto tasks*. Chalu karte hi har 10 sec me naya calculation task aata hai, jaise
+  `Rishi kandi-10000*12,30000*15,5000*5`. Amounts sirf aapki list se (default 10000, 5000, 30000, 21000), naam / order /
+  quantity har baar alag, price ₹100–₹120 ke beech. Har user ko alag task (ya sabko ek jaisa), sab users ya chune hue users.
+  Seconds, price range, naam, title, "{to}" naam, quantity sab badal sakte ho, live preview ke saath.
+  Admin app band ho tab bhi tasks aate rehte hain. User proof bheje to Requests me **sahi jawab** (har naam ka total + TOTAL) dikhta hai
 - **Har user ko alag task:** task banate waqt *"Ye task kisko dikhe"* → *Sab users* ya *Sirf chune hue users* (search + checkbox se chuno).
   Ya Users → kisi user pe tap → **📝 Is user ko alag task do**. Task pe tap → *Kisko dikhe* se baad me bhi badal sakte ho.
   User ko apna personal task ⭐ ke saath dikhta hai, doosre users ko wo task nahi dikhta

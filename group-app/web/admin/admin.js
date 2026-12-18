@@ -173,6 +173,7 @@
     if (!x) return;
     const img = x.hasImg ? await DB.get('proofImgs/' + x.id) : null;
     let html = '<div class="row" style="margin-bottom:12px">' + avatar(x.uname) + '<div class="grow"><b>' + esc(x.uname) + '</b><div class="muted small">+' + esc(x.uid) + ' · ' + fmtDate(x.at) + ' ' + UI.fmtTime(x.at) + '</div></div><span class="pill ' + x.status + '">' + x.status + '</span></div>';
+    if (kind === 'subs' && x.auto) html += '<div class="card"><b>⚡ Auto task — sawaal</b><div style="white-space:pre-wrap;margin-top:6px;font-family:monospace;font-size:13px">' + esc(x.desc) + '</div><div class="divider"></div><b style="color:var(--ok)">✓ Sahi jawab</b><div style="white-space:pre-wrap;margin-top:6px;font-family:monospace;font-size:13px">' + esc(x.answer) + '</div></div>';
     if (kind === 'subs') html += '<div class="card"><b>' + esc(x.title) + '</b><div class="task-price" style="margin:6px 0">' + money(x.price) + '</div><div style="white-space:pre-wrap">' + esc(x.proof || '(no text)') + '</div>' + (img ? '<img class="thumb" src="' + esc(img) + '">' : '') + '</div>';
     if (kind === 'dep') html += '<div class="card"><div class="task-price">' + money(x.amount) + '</div><div>UTR / Txn: <b>' + esc(x.utr || '-') + '</b></div>' + (img ? '<img class="thumb" src="' + esc(img) + '">' : '') + '</div>';
     if (kind === 'wd') html += '<div class="card"><div class="task-price">' + money(x.amount) + '</div><div>UPI: <b>' + esc(x.upi) + '</b></div><div class="muted small" style="margin-top:6px">Amount user ke wallet se already hold ho gaya hai. Approve karne se pehle UPI pe pay karo. Reject karne par wapas wallet me aa jayega.</div>' +
@@ -397,6 +398,9 @@
   function renderTasks(el, scope) {
     el.innerHTML = '<button class="btn block" data-add style="margin-bottom:14px">＋ Naya task add karo</button><div class="list" data-l><div class="empty">…</div></div>';
     el.querySelector('[data-add]').onclick = () => editTask();
+    const ac = AutoTask.cfgOf(config);
+    el.querySelector('[data-add]').insertAdjacentHTML('afterend', '<div class="item" data-auto style="margin-bottom:14px;border-color:' + (ac.on ? 'var(--ok)' : 'var(--card-b)') + '"><div class="avatar" style="background:var(--grad);font-size:22px">⚡</div><div class="grow"><b>Auto tasks · ' + (ac.on ? '<span class="pos">ON</span>' : '<span class="muted">OFF</span>') + '</b><div class="muted small">Har ' + ac.every + ' sec naya task · ' + money(ac.min) + '–' + money(ac.max) + ' · ' + esc(ac.amounts) + '</div></div><span class="muted">›</span></div>');
+    el.querySelector('[data-auto]').onclick = autoTaskPage;
     const L = el.querySelector('[data-l]');
     let tasks = [], subs = [];
     const draw = () => {
@@ -433,6 +437,62 @@
         if (a === 'toggle') { await DB.update('tasks/' + x.id, { active: x.active === false }); toast('Updated'); tabsCtl.go('tasks'); }
         if (a === 'del' && await UI.confirm('"' + x.title + '" delete karein?', 'Delete')) { await DB.remove('tasks/' + x.id); toast('Deleted'); tabsCtl.go('tasks'); }
       });
+    });
+  }
+
+  // ---- auto task generator ----
+  function autoTaskPage() {
+    UI.page({
+      title: '⚡ Auto tasks', render: (pg) => {
+        const c = AutoTask.cfgOf(config);
+        let users = c.users || null;
+        const f = (k, label, val, type, ph) => '<div class="field"><label>' + label + '</label>' + (type === 'textarea' ? '<textarea class="input" data-k="' + k + '" rows="5">' + esc(val || '') + '</textarea>' : '<input class="input" data-k="' + k + '" type="' + (type || 'text') + '" value="' + esc(val == null ? '' : val) + '" placeholder="' + esc(ph || '') + '">') + '</div>';
+        const sw = (k, label, sub) => '<div class="item" style="cursor:default;margin-bottom:10px"><div class="grow"><b>' + label + '</b><div class="muted small">' + sub + '</div></div><label class="switch"><input type="checkbox" data-sw="' + k + '"' + (c[k] ? ' checked' : '') + '><span></span></label></div>';
+        pg.body.innerHTML =
+          sw('on', 'Auto tasks chalu', 'Har kuch second me apne aap naya task aayega') +
+          '<div class="card" data-prev><b>Live preview</b><div class="muted small">…</div></div>' +
+          '<div class="card"><h3>Timing aur price</h3><div class="grid2">' + f('every', 'Har kitne second me', c.every, 'number') + f('show', 'User ko ek saath kitne dikhe', c.show, 'number') +
+          f('min', 'Min price (₹)', c.min, 'number') + f('max', 'Max price (₹)', c.max, 'number') + '</div>' +
+          sw('decimals', 'Paise me bhi price (jaise ₹111.92)', 'Band = sirf poore rupaye (jaise ₹112)') + '</div>' +
+          '<div class="card"><h3>Calculation</h3>' + f('amounts', 'Amounts (ye kabhi nahi badlenge)', c.amounts, 'text', '10000,5000,30000,21000') +
+          '<div class="grid2">' + f('people', 'Ek task me kitne naam', c.people, 'text', '2-4') + f('items', 'Har naam me kitne amount', c.items, 'text', '1-3') +
+          f('qty', 'Quantity (× kitna)', c.qty, 'text', '1-24') + '<div class="field"><label>Nishan</label><select class="input" data-k="sym"><option value="*"' + (c.sym === '*' ? ' selected' : '') + '>10000*12</option><option value="x"' + (c.sym === 'x' ? ' selected' : '') + '>10000x12</option></select></div></div>' +
+          f('names', 'Apne naam bhi daalo (optional, ek line me ek) — warna apne aap alag alag naam banenge', c.names, 'textarea') + '</div>' +
+          '<div class="card"><h3>Task ka title</h3>' + f('titles', 'Ek line me ek title. {to} = kisko bhejna hai, {money} = random amount', c.titles, 'textarea') +
+          f('to', '{to} ke naam (ek line me ek)', c.to, 'textarea') + '<button class="btn ghost block sm" data-fillto>Chat names se bharo</button></div>' +
+          '<div class="card"><h3>Kisko milein</h3>' + sw('perUser', 'Har user ko alag task', 'Band = sab users ko ek jaisa task') +
+          '<div class="field"><label>Users</label><select class="input" data-k="assign"><option value="all"' + (c.assign !== 'some' ? ' selected' : '') + '>👥 Sab users</option><option value="some"' + (c.assign === 'some' ? ' selected' : '') + '>👤 Sirf chune hue users</option></select></div>' +
+          '<button class="btn ghost block sm" data-pick>Users chuno (' + Object.keys(users || {}).length + ')</button></div>' +
+          '<button class="btn block" data-save>Save</button><button class="btn ghost block" data-seed style="margin-top:10px">🔀 Sab naye tasks (naya sequence)</button>';
+        const read = () => {
+          const o = Object.assign({}, c);
+          pg.body.querySelectorAll('[data-k]').forEach(i => o[i.dataset.k] = i.value.trim());
+          pg.body.querySelectorAll('[data-sw]').forEach(i => o[i.dataset.sw] = i.checked);
+          ['every', 'show', 'min', 'max'].forEach(k => o[k] = Number(o[k]) || AutoTask.DEFAULTS[k]);
+          o.every = Math.max(5, o.every);
+          o.users = users;
+          return o;
+        };
+        const P = pg.body.querySelector('[data-prev]');
+        const preview = () => {
+          const o = read(); o.on = true; o.startAt = o.startAt || Date.now() - 3600e3;
+          const every = Math.max(5, o.every), left = every - Math.floor(Date.now() / 1000) % every;
+          const tk = AutoTask.latest({ autoTask: o }, (objList(users || {})[0] || {}).id || 'preview', 2);
+          P.innerHTML = '<div class="row between"><b>Live preview</b><span class="pill pending">Agla task ' + left + 's me</span></div>' + tk.map(x => '<div class="divider"></div><div class="row between"><b class="ellipsis">' + esc(x.title) + '</b><b class="pos">' + money(x.price) + '</b></div><div style="white-space:pre-wrap;font-family:monospace;font-size:12.5px;margin-top:6px">' + esc(x.desc) + '</div><div class="muted small" style="margin-top:4px">' + esc(x.answer.split('\n').pop()) + '</div>').join('');
+        };
+        preview(); pg.scope.every(preview, 1000);
+        pg.body.querySelector('[data-fillto]').onclick = () => { pg.body.querySelector('[data-k="to"]').value = objList(personas).map(p => p.name).sort().join('\n'); };
+        pg.body.querySelector('[data-pick]').onclick = async () => { const r = await pickUsers(users || {}, 'Auto tasks kisko milein?'); if (r) { users = r; pg.body.querySelector('[data-pick]').textContent = 'Users chuno (' + Object.keys(r).length + ')'; pg.body.querySelector('[data-k="assign"]').value = 'some'; } };
+        const save = async (o, msg) => {
+          if (o.min > o.max) return toast('Min price, max se zyada nahi ho sakta');
+          if (o.on && !c.on) o.startAt = Date.now();
+          if (!o.on) o.startAt = null;
+          if (o.on && !o.startAt) o.startAt = Date.now();
+          await DB.update('config', { autoTask: o }); config.autoTask = o; Object.assign(c, o); toast(msg || '✓ Saved — users ke app me ~20 sec me lagega');
+        };
+        pg.body.querySelector('[data-save]').onclick = () => save(read());
+        pg.body.querySelector('[data-seed]').onclick = async () => { const o = read(); o.seed = Math.floor(Math.random() * 1e9); o.startAt = Date.now(); await save(o, '✓ Naya sequence shuru'); preview(); };
+      }
     });
   }
 

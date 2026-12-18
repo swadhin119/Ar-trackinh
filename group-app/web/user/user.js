@@ -307,21 +307,36 @@
     el.innerHTML = '<div class="chips">' + ['all', 'available', 'submitted'].map(f => '<button class="chip' + (f === taskFilter ? ' on' : '') + '" data-f="' + f + '">' + t(f) + '</button>').join('') + '</div><div class="list" data-l><div class="empty">…</div></div>';
     el.querySelectorAll('[data-f]').forEach(c => c.onclick = () => { taskFilter = c.dataset.f; renderTasks(el, scope); });
     const listEl = el.querySelector('[data-l]');
-    let tasks = [], subs = {};
+    let tasks = [], subs = {}, shown = [];
     const draw = () => {
       // a task is visible if it is for everyone, or the admin assigned it to this user
-      let arr = tasks.filter(x => x.active !== false && (x.assign !== 'some' || (x.users && x.users[me.uid]))).sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+      let arr = tasks.filter(x => x.active !== false && (x.assign !== 'some' || (x.users && x.users[me.uid])));
+      // auto tasks (one every few seconds) + older auto tasks this user already submitted
+      const auto = AutoTask.latest(config, me.uid);
+      const have = {}; auto.forEach(x => have[x.id] = 1);
+      Object.keys(subs).filter(id => id.indexOf('auto_') === 0 && !have[id]).forEach(id => {
+        const sb = subs[id]; auto.push({ id, slot: +id.slice(5), title: sb.title || 'Task', desc: sb.desc || '', price: sb.price || 0, auto: true, createdAt: sb.at || 0 });
+      });
+      arr = arr.concat(auto).sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+      shown = arr;
       if (taskFilter === 'available') arr = arr.filter(x => !subs[x.id] || subs[x.id].status === 'rejected');
       if (taskFilter === 'submitted') arr = arr.filter(x => subs[x.id]);
       listEl.innerHTML = arr.length ? arr.map(x => {
         const s = subs[x.id];
         return '<div class="item" data-id="' + x.id + '"><div class="avatar" style="background:linear-gradient(135deg,' + UI.colorFor(x.title) + ',#7b6cff)">' + icon('tasks').replace('<svg', '<svg style="width:22px;height:22px"') + '</div>' +
-          '<div class="grow"><b class="ellipsis" style="display:block">' + (x.assign === 'some' ? '⭐ ' : '') + esc(x.title) + '</b><div class="muted small ellipsis">' + esc(x.desc || '') + '</div>' +
+          '<div class="grow"><b class="ellipsis" style="display:block">' + (x.assign === 'some' ? '⭐ ' : '') + (x.auto ? '⚡ ' : '') + esc(x.title) + '</b><div class="muted small ellipsis">' + esc(x.desc || '') + '</div>' +
           (s ? '<span class="pill ' + s.status + '" style="display:inline-block;margin-top:5px">' + statusText(s.status) + '</span>' : '') + '</div>' +
           '<div class="task-price">' + money(x.price) + '</div></div>';
       }).join('') : '<div class="empty"><div class="e">📝</div>' + t('noTasks') + '</div>';
-      listEl.querySelectorAll('[data-id]').forEach(i => i.onclick = () => openTask(tasks.find(x => x.id === i.dataset.id), subs[i.dataset.id]));
+      listEl.querySelectorAll('[data-id]').forEach(i => i.onclick = () => openTask(shown.find(x => x.id === i.dataset.id), subs[i.dataset.id]));
     };
+    // a new auto task arrives every few seconds: redraw when the time slot changes
+    let lastSlot = AutoTask.slotNow(AutoTask.cfgOf(config));
+    scope.every(() => {
+      const c = AutoTask.cfgOf(config); if (!c.on) return;
+      const sl = AutoTask.slotNow(c);
+      if (sl !== lastSlot && !document.querySelector('.sheet')) { lastSlot = sl; const st = el.scrollTop; draw(); el.scrollTop = st; }
+    }, 1000);
     scope.watch('tasks', v => { tasks = objList(v); draw(); }, 6000);
     scope.watch('userSubs/' + me.uid, v => { subs = {}; Object.values(v || {}).forEach(s => { if (!subs[s.tid] || subs[s.tid].at < s.at) subs[s.tid] = s; }); draw(); }, 6000);
   }
@@ -344,7 +359,8 @@
           if (!r || (!r.proof && !r.img)) return;
           const k = DB.key();
           const s = { tid: task.id, title: task.title, price: Number(task.price) || 0, uid: me.uid, uname: me.name, proof: r.proof || '', hasImg: !!r.img, status: 'pending', at: Date.now() };
-          const up = { ['subs/' + k]: s, ['userSubs/' + me.uid + '/' + k]: { tid: task.id, status: 'pending', at: s.at, proof: s.proof } };
+          if (task.auto) Object.assign(s, { auto: true, desc: task.desc || '', answer: task.answer || '', total: task.total || 0 });
+          const up = { ['subs/' + k]: s, ['userSubs/' + me.uid + '/' + k]: { tid: task.id, status: 'pending', at: s.at, proof: s.proof, title: task.title, price: s.price, desc: task.auto ? task.desc : '' } };
           if (r.img) up['proofImgs/' + k] = r.img;
           try {
             await DB.update('', up);
