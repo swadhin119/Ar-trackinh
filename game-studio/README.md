@@ -34,6 +34,12 @@ Browser mein chalane ke liye: `cd game-studio && python3 -m http.server 8000` �
 - **Ready behaviours (bina code):** 🏃 Player controller (joystick + jump, 3rd/1st person camera), 🔄 Rotate,
   ↔️ Move back & forth (moving platforms jo player ko saath le jaate hain), 👾 Chase player, ⭐ Collectible,
   ☠️ Hazard, 🏁 Goal, 🦘 Bounce pad
+- **🤖 AI assistant (Claude):** AI tab mein Hindi/English/Hinglish mein bolo, AI scene banata/badalta hai: objects, levels,
+  colors, behaviours, scripts, world (raat/fog/sky). Reference photo bhi bhej sakte ho. Ek hi Undo se poora AI change wapas.
+  Script editor mein "🤖 AI se likhwao". Apni Claude API key chahiye (⚙️ AI settings, platform.claude.com se). Key sirf
+  device pe save hoti hai aur seedha api.anthropic.com ko jaati hai. Bina key ke basic offline commands chalte hain
+- **🧠 Smart game AI:** enemies/NPCs ke liye modes enemy / guard / wander / npc: ghoomna, dekhna (line of sight), peecha karna,
+  wapas jaana, goli chalana, deewar se bachna, koodna, baat karna. Ready objects: Smart Enemy, Shooter, Guard, Talking NPC
 - **Scripting:** har object pe JavaScript: `start()`, `update(dt)`, `onCollide(other)`, `onTap(point)`
   (API ☰ → Help mein)
 - **Game rules:** lives, time limit, gravity, win/lose text, score HUD

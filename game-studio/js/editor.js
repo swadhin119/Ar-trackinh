@@ -96,9 +96,11 @@ export class Editor extends EventTarget {
 
   // Add a ready-made group (library item or saved prefab). children: entities whose
   // parent is null are attached to a new Empty group; deeper links are kept.
-  async addGroup(name, children, opts = {}) {
+  // Entities for a ready-made group (library item / saved prefab) without touching the scene.
+  // children whose parent is null hang under a new Empty; deeper links are kept.
+  groupEntities(name, children, pos) {
     const t = this.orbit.target;
-    const grp = defaultEntity('empty', { name: this.uniqueName(name), pos: [snapN(t.x, 0.5), 0, snapN(t.z, 0.5)] });
+    const grp = defaultEntity('empty', { name: this.uniqueName(name), pos: pos || [snapN(t.x, 0.5), 0, snapN(t.z, 0.5)] });
     const idMap = new Map(children.map((c) => [c.id, uid()]));
     const ents = [grp];
     for (const c0 of children) {
@@ -106,11 +108,16 @@ export class Editor extends EventTarget {
       c.parent = c0.parent && idMap.has(c0.parent) ? idMap.get(c0.parent) : grp.id;
       ents.push(c);
     }
+    return ents;
+  }
+
+  async addGroup(name, children, opts = {}) {
+    const ents = this.groupEntities(name, children, opts.pos);
     this.project.entities.push(...ents);
     await this.rebuild();
     this.commit('add');
-    this.select(grp.id);
-    return grp;
+    this.select(ents[0].id);
+    return ents[0];
   }
 
   uniqueName(base) {

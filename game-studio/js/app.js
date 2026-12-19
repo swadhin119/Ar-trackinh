@@ -1,10 +1,11 @@
 // Game Studio 3D — UI shell: panels, inspector, menus, play mode, save/export.
 import { Editor } from './editor.js';
 import { Game } from 'runtime';
-import { TYPE_INFO, SHAPES, LIGHTS, uid, bufToB64, clone, newProject, partInfo } from 'core';
+import { TYPE_INFO, SHAPES, LIGHTS, uid, bufToB64, clone, newProject, partInfo, defaultEntity } from 'core';
 import { TEMPLATES } from './templates.js';
 import { LIBRARY } from './library.js';
 import { importFiles, ACCEPT, MODEL_EXT } from './importer.js';
+import { askClaude, localAssistant, describeError, MODELS, DEFAULT_MODEL } from './assistant.js';
 import { store, prefabs, pickFiles, readText, saveFile } from './storage.js';
 
 const $ = (s, r = document) => r.querySelector(s);
@@ -32,6 +33,7 @@ function toast(msg, ms = 2200) {
 }
 
 const editor = new Editor($('#viewport'), $('#c'));
+window.gsEditor = editor;
 let projectId = null, game = null, tab = 'add';
 
 // ---------------- persistence ----------------
@@ -86,6 +88,7 @@ function renderTab() {
   if (tab === 'scene') renderTree();
   if (tab === 'props') renderInspector();
   if (tab === 'world') renderWorld();
+  if (tab === 'ai') renderAI();
 }
 function updateTop() {
   $('#btnUndo').disabled = !editor.undoStack.length;
@@ -144,7 +147,10 @@ let justAdded = false;
 const GAME_OBJECTS = [
   { icon: '🏃', label: 'Player', type: 'capsule', extra: { name: 'Player', pos: [0, 1, 0], mat: { color: '#ff7a59' }, beh: { player: { speed: 6, jump: 9, camDist: 8, cam: 'third' } } } },
   { icon: '🪙', label: 'Coin', type: 'torus', extra: { name: 'Coin', pos: [0, 1, 0], scale: [0.8, 0.8, 0.8], tags: 'coin', mat: { color: '#ffcc33', metal: 1, rough: 0.25, emissive: '#ff9900', emissiveI: 0.35 }, beh: { collect: { points: 1 }, rotate: { x: 0, y: 140, z: 0 } } } },
-  { icon: '👾', label: 'Enemy', type: 'sphere', extra: { name: 'Enemy', pos: [0, 0.5, 0], mat: { color: '#7c3aed' }, beh: { follow: { speed: 2.2, range: 9 }, hazard: {} } } },
+  { icon: '👾', label: 'Smart Enemy', type: 'sphere', extra: { name: 'Enemy', pos: [0, 0.5, 0], mat: { color: '#7c3aed' }, beh: { ai: { mode: 'enemy', speed: 2, chase: 4, sight: 10, radius: 6, shoot: false }, hazard: {} } } },
+  { icon: '🔫', label: 'Shooter Enemy', type: 'capsule', extra: { name: 'Shooter', pos: [0, 0.75, 0], mat: { color: '#dc2626' }, beh: { ai: { mode: 'guard', speed: 2, chase: 3, sight: 14, radius: 4, shoot: true, rate: 1.5, bullet: 10, keep: 7 }, hazard: {} } } },
+  { icon: '💂', label: 'Guard', type: 'box', extra: { name: 'Guard', pos: [0, 0.75, 0], scale: [0.8, 1.5, 0.8], mat: { color: '#0f766e' }, beh: { ai: { mode: 'guard', speed: 2, chase: 4.5, sight: 8, radius: 4 }, hazard: {} } } },
+  { icon: '🧑‍🌾', label: 'Talking NPC', type: 'capsule', extra: { name: 'Villager', pos: [0, 0.75, 0], mat: { color: '#eab308' }, beh: { ai: { mode: 'npc', speed: 1.2, radius: 5, say: 'Namaste! Coins jama karo aur 💎 tak pahucho.', talk: 3 } } } },
   { icon: '🏁', label: 'Goal', type: 'icosa', extra: { name: 'Goal', pos: [0, 1, 0], scale: [1.2, 1.2, 1.2], mat: { color: '#38bdf8', emissive: '#0ea5e9', emissiveI: 0.8, rough: 0.1 }, beh: { goal: { text: 'Level Complete! 🏆' }, rotate: { x: 0, y: 90, z: 0 } } } },
   { icon: '🟫', label: 'Platform', type: 'box', extra: { name: 'Platform', pos: [0, 1, 0], scale: [3, 0.4, 3], mat: { color: '#d8c49a' }, physics: { body: 'static' } } },
   { icon: '↔️', label: 'Moving Platform', type: 'box', extra: { name: 'Moving Platform', pos: [0, 1.5, 0], scale: [3, 0.4, 3], mat: { color: '#8ecae6' }, physics: { body: 'static' }, beh: { move: { axis: 'x', dist: 3, speed: 2 } } } },
@@ -383,6 +389,12 @@ const BEHAVIOURS = [
   { key: 'hazard', title: '☠️ Hazard', def: {}, desc: 'Chhoone par player ki life jaayegi', fields: [] },
   { key: 'goal', title: '🏁 Goal / Finish', def: { text: 'Level Complete! 🏆' }, desc: 'Chhoone par jeet', fields: [['text', 'Win text', 'text']] },
   { key: 'bounce', title: '🦘 Bounce pad', def: { power: 16 }, desc: 'Player ko upar uchhaalta hai', fields: [['power', 'Power', 1]] },
+  { key: 'ai', title: '🧠 Smart AI (Enemy / NPC)', def: { mode: 'enemy', speed: 2, chase: 4, sight: 10, radius: 6, shoot: false, rate: 1.5, bullet: 10, keep: 6, jump: false, say: '', talk: 3 },
+    desc: 'Enemy: ghoomta hai, player dikhe to peecha. Guard: apni jagah rakhwali. Wander: bas ghoomna. NPC: paas aane par baat karta hai. Deewar se bachke chalta hai. Chhoone se damage ke liye ☠️ Hazard bhi on karo.',
+    fields: [['mode', 'Type', [['enemy', '👾 Enemy (patrol + chase)'], ['guard', '💂 Guard'], ['wander', '🚶 Wander'], ['npc', '💬 Talking NPC']]],
+      ['speed', 'Walk speed', 0.5], ['chase', 'Chase speed', 0.5], ['sight', 'Sight range', 1], ['radius', 'Roam radius', 1],
+      ['shoot', 'Shoot bullets', 'bool'], ['rate', 'Fire every s', 0.1], ['bullet', 'Bullet speed', 1], ['keep', 'Keep distance', 0.5],
+      ['jump', 'Jump obstacles', 'bool'], ['say', 'NPC says', 'text'], ['talk', 'Talk range', 0.5]] },
 ];
 
 const SCRIPT_TEMPLATE = `// Runs once when the game starts
@@ -541,6 +553,7 @@ function renderInspector() {
         for (const [k, label, kind] of B.fields) {
           if (Array.isArray(kind)) wrap.append(row(label, selectIn(b[B.key], k, d, kind)));
           else if (kind === 'text') wrap.append(row(label, textIn(b[B.key], k, d)));
+          else if (kind === 'bool') wrap.append(row(label, checkIn(b[B.key], k, d)));
           else wrap.append(row(label, numIn(b[B.key], k, d, { step: kind })));
         }
       }
@@ -558,6 +571,7 @@ function renderInspector() {
   p.append(sec('📜 Script', !!(d.script && d.script.trim()), ta,
     h('div', { class: 'btns' },
       h('button', { class: 'btn small', onclick: () => { if (!ta.value.trim()) { ta.value = SCRIPT_TEMPLATE; d.script = ta.value; commit(d); } } }, '✎ Template'),
+      h('button', { class: 'btn small pri', onclick: () => { aiDraft = `"${d.name}" ke liye script likho: `; setTab('ai'); } }, '🤖 AI se likhwao'),
       h('button', { class: 'btn small', onclick: showHelp }, '❓ API help'))));
 
   p.append(sec('💾 Save / Share', false,
@@ -932,10 +946,220 @@ function showHelp() {
     h('div', { class: 'muted' }, 'Viewport: 1 ungli = camera ghumao, 2 ungli = zoom + pan, tap = select. Gizmo ke teer/ring ko kheencho = move/rotate/scale. 🧲 snap, 🎯 focus.'),
     h('h4', {}, '3D model customize karna'),
     h('div', { class: 'muted' }, '➕ Add → "Any 3D model" se GLB/GLTF/FBX/OBJ/DAE/STL/PLY/3DS/3MF ya ZIP (jaise Sketchfab download) chuno. GLTF/OBJ ke saath unki .bin/.mtl/texture files bhi ek saath select karo. Phir 🔧 Props → 🧩 Parts mein har part ka color, texture, glow, visibility, position/rotation/size badlo, ya "👆 Tap model to pick part" se seedha model pe tap karo. 📚 Model Library ke models pe pehla tap = poora group, dusra tap = us part ko select. Customize karke "⭐ Save to My Library" ya "⤓ Export as GLB".'),
+    h('h4', {}, '🤖 AI assistant'),
+    h('div', { class: 'muted' }, '🤖 AI tab mein Hinglish mein bolo, jaise "10 ped aur ek ghar lagao", "raat karo", "enemy ko goli chalane wala banao", "player ko dash do". Photo bhejke "aisa level banao" bhi bol sakte ho. Pura AI ke liye ⚙️ AI settings mein apni Claude API key daalo (platform.claude.com). Bina key ke basic offline commands chalte hain. Har AI change ek hi Undo se wapas hota hai.'),
+    h('h4', {}, '🧠 Smart enemy / NPC AI'),
+    h('div', { class: 'muted' }, 'Props → Behaviours → 🧠 Smart AI. Modes: enemy (ghoomta hai, player dikhe to peecha karta hai), guard (jagah pe khada, dekhe to goli), wander, npc (paas aao to baat karta hai). Sight, speed, shooting, jump sab set karo. ➕ Add → Game objects mein Smart Enemy, Shooter, Guard, Talking NPC ready milte hain.'),
     h('h4', {}, 'Game banane ka tarika'),
     h('div', { class: 'muted' }, '1) Ground (Static physics) aur ☀️ Sun daalo  2) 🏃 Player add karo  3) Coins, enemies, goal daalo  4) ▶ Play  5) ☰ → 🚀 Export game se HTML game file banao jo kisi bhi phone/PC browser mein chalegi.'),
     h('h4', {}, 'Scripting'),
     h('pre', { class: 'help' }, HELP));
+}
+
+// ---------------- 🤖 AI assistant ----------------
+let aiChat = [], aiHistory = [], aiBusy = false, aiDraft = '', aiImage = null;
+const aiKey = () => localStorage.getItem('gs.aiKey') || '';
+const aiModel = () => localStorage.getItem('gs.aiModel') || DEFAULT_MODEL;
+const AI_CHIPS = ['Ek jungle wala level banao jisme coins aur 3 smart enemy hon', 'Raat ka mahaul karo', 'Player ko double jump do', 'Coins ko ek circle mein lagao', 'Enemies ko goli chalane wala banao', 'Ek chhota shehar banao', 'Selected object ko sone jaisa chamakdar banao', 'Ek obstacle course banao moving platforms ke saath'];
+
+function renderAI() {
+  const p = $('#tab-ai'); p.innerHTML = '';
+  const log = h('div', { id: 'aiLog' });
+  if (!aiChat.length) {
+    log.append(h('div', { class: 'ai-msg bot' }, `Namaste Boss! 🤖 Main aapka AI game assistant hoon. Bolo kya banana hai: "10 ped aur ek ghar lagao", "enemy ko smart banao", "player ko dash ability do", ya pura level. Photo bhejke bhi bol sakte ho "aisa level banao".`,
+      h('div', { class: 'muted', style: 'margin-top:6px' }, aiKey() ? `Model: ${MODELS.find((m) => m[0] === aiModel())?.[1] || aiModel()}` : '⚠️ Abhi offline mode hai (basic commands). Pura AI ke liye neeche ⚙️ mein Claude API key daalo.')));
+  }
+  for (const m of aiChat) {
+    const el = h('div', { class: 'ai-msg ' + m.who }, m.img ? h('img', { src: m.img, class: 'ai-img' }) : null, m.text);
+    if (m.changes && m.changes.length) el.append(h('div', { class: 'ai-changes' }, m.changes.map((c) => h('div', {}, '• ' + c))));
+    if (m.undo) el.append(h('div', { class: 'btns' }, h('button', { class: 'btn small', onclick: () => { editor.undo(); m.undo = false; m.text += '  (↶ undo kiya)'; renderAI(); } }, '↶ Undo ye change')));
+    log.append(el);
+  }
+  if (aiBusy) log.append(h('div', { class: 'ai-msg bot' }, h('span', { class: 'ai-dots' }, '🤖 soch raha hoon')));
+  const ta = h('textarea', { id: 'aiInput', rows: 2, placeholder: 'Kya banana hai? (Hindi/English/Hinglish)…', enterkeyhint: 'send' });
+  ta.value = aiDraft;
+  ta.addEventListener('input', () => { aiDraft = ta.value; });
+  ta.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); sendAI(); } });
+  const imgBtn = h('button', { class: 'btn small', title: 'Reference photo', onclick: async () => {
+    const [f] = await pickFiles('image/*'); if (!f) return;
+    aiImage = await downscaleImage(f, 1024); renderAI();
+  } }, aiImage ? '🖼✓' : '📷');
+  p.append(log,
+    h('div', { class: 'ai-chips' }, AI_CHIPS.map((c) => h('button', { class: 'chip', onclick: () => { aiDraft = c; sendAI(); } }, c))),
+    aiImage ? h('div', { class: 'muted', style: 'display:flex;gap:8px;align-items:center;margin:4px 0' }, h('img', { src: `data:${aiImage.mime};base64,${aiImage.data}`, style: 'height:40px;border-radius:6px' }), 'photo saath jayegi', h('button', { class: 'btn small', onclick: () => { aiImage = null; renderAI(); } }, '✕')) : '',
+    h('div', { class: 'ai-input' }, ta, h('div', { style: 'display:flex;flex-direction:column;gap:6px' }, imgBtn, h('button', { class: 'btn pri', disabled: aiBusy, onclick: sendAI }, '➤'))),
+    aiSettings());
+  setTimeout(() => { log.scrollTop = log.scrollHeight; }, 0);
+}
+
+function aiSettings() {
+  const key = h('input', { type: 'password', placeholder: 'sk-ant-…', value: aiKey(), autocomplete: 'off' });
+  const model = h('select', {}, MODELS.map(([v, l]) => h('option', { value: v, selected: v === aiModel() }, l)));
+  return sec('⚙️ AI settings', !aiKey(),
+    row('API key', key),
+    row('Model', model),
+    h('div', { class: 'btns' },
+      h('button', { class: 'btn small pri', onclick: () => { const k = key.value.trim(); if (k) localStorage.setItem('gs.aiKey', k); else localStorage.removeItem('gs.aiKey'); localStorage.setItem('gs.aiModel', model.value); toast(k ? '✓ AI key save ho gayi' : 'Key hata di, offline mode'); renderAI(); } }, '💾 Save'),
+      aiKey() ? h('button', { class: 'btn small danger', onclick: () => { localStorage.removeItem('gs.aiKey'); renderAI(); } }, 'Key hatao') : null),
+    h('div', { class: 'muted' }, 'Key Claude Console (platform.claude.com) se banti hai. Ye sirf is phone mein save rehti hai aur seedha api.anthropic.com ko jaati hai. Har request ka chhota charge aapke Anthropic account pe lagega. Bina key ke basic offline commands chalte hain.'));
+}
+
+async function downscaleImage(f, max) {
+  const url = URL.createObjectURL(f);
+  const img = await new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = rej; i.src = url; });
+  const k = Math.min(1, max / Math.max(img.width, img.height));
+  const c = document.createElement('canvas'); c.width = Math.round(img.width * k); c.height = Math.round(img.height * k);
+  c.getContext('2d').drawImage(img, 0, 0, c.width, c.height); URL.revokeObjectURL(url);
+  return { mime: 'image/jpeg', data: c.toDataURL('image/jpeg', 0.85).split(',')[1] };
+}
+
+async function sendAI() {
+  const prompt = (aiDraft || '').trim();
+  if (!prompt || aiBusy) return;
+  const img = aiImage;
+  aiChat.push({ who: 'me', text: prompt, img: img ? `data:${img.mime};base64,${img.data}` : null });
+  aiDraft = ''; aiImage = null; aiBusy = true; renderAI();
+  try {
+    const key = aiKey();
+    const res = key
+      ? await askClaude({ apiKey: key, model: aiModel(), prompt, project: editor.project, selectedId: editor.selected, image: img, history: aiHistory })
+      : localAssistant(prompt, editor.project, editor.selected);
+    const changes = res.actions.length ? await applyActions(res.actions) : [];
+    aiChat.push({ who: 'bot', text: res.reply, changes, undo: changes.length > 0 });
+    if (key) {
+      aiHistory.push({ role: 'user', content: prompt + (img ? ' [photo attached]' : '') }, { role: 'assistant', content: res.reply + (changes.length ? '\nChanges applied: ' + changes.join('; ') : '') });
+      aiHistory = aiHistory.slice(-8);
+    }
+  } catch (e) {
+    console.error(e);
+    aiChat.push({ who: 'bot err', text: describeError(e) });
+  } finally {
+    aiBusy = false;
+    if (tab === 'ai') renderAI();
+  }
+}
+
+// Apply assistant actions to the project as ONE undoable change.
+const AI_KEYS = ['pos', 'rot', 'scale', 'visible', 'tags', 'mat', 'shadow', 'physics', 'light', 'text', 'cam', 'beh', 'script', 'anim', 'fit', 'mall', 'parts'];
+function vec3(v) { return Array.isArray(v) && v.length === 3 && v.every((n) => typeof n === 'number' && isFinite(n)) ? v : null; }
+function cleanData(data) {
+  const out = {};
+  for (const k of AI_KEYS) {
+    if (!(k in data)) continue;
+    if (['pos', 'rot', 'scale'].includes(k)) { const v = vec3(data[k]); if (v) out[k] = v; }
+    else out[k] = data[k];
+  }
+  return out;
+}
+function mergeNull(a, b) { // like deepMerge, but null deletes a key; arrays are replaced
+  for (const k in b) {
+    const v = b[k];
+    if (v === null) delete a[k];
+    else if (v && typeof v === 'object' && !Array.isArray(v) && a[k] && typeof a[k] === 'object' && !Array.isArray(a[k])) mergeNull(a[k], v);
+    else a[k] = v && typeof v === 'object' ? clone(v) : v;
+  }
+  return a;
+}
+
+async function applyActions(actions) {
+  const P = editor.project, log = []; let selectId = null;
+  const byName = (n) => P.entities.find((e) => e.name.toLowerCase() === String(n).toLowerCase());
+  const resolve = (target) => {
+    if (!target) return [];
+    if (target === 'selected') return editor.sel ? [editor.sel] : [];
+    if (target === 'all') return P.entities.slice();
+    const i = target.indexOf(':'), k = i > 0 ? target.slice(0, i) : '', v = (i > 0 ? target.slice(i + 1) : target).trim().toLowerCase();
+    if (k === 'type') return P.entities.filter((e) => e.type === v);
+    if (k === 'tag') return P.entities.filter((e) => (e.tags || '').toLowerCase().split(',').map((x) => x.trim()).includes(v) || e.name.toLowerCase().includes(v));
+    if (k === 'name') return P.entities.filter((e) => e.name.toLowerCase().includes(v));
+    const exact = byName(target); if (exact) return [exact];
+    return P.entities.filter((e) => e.name.toLowerCase().includes(v));
+  };
+  const places = (n, data) => {
+    const base = vec3(data.pos) || [Math.round(editor.orbit.target.x), null, Math.round(editor.orbit.target.z)];
+    const out = [];
+    for (let i = 0; i < n; i++) {
+      if (Array.isArray(data.positions) && vec3(data.positions[i])) { out.push(data.positions[i]); continue; }
+      let x = base[0], z = base[2];
+      if (n > 1 && data.circle) { const a = (i / n) * Math.PI * 2; x += Math.cos(a) * data.circle; z += Math.sin(a) * data.circle; }
+      else if (n > 1 && data.line) { x += i * data.line; }
+      else if (n > 1) { const r = data.scatter || Math.min(14, 2 + n); const a = Math.random() * Math.PI * 2, d = Math.sqrt(Math.random()) * r; x += Math.cos(a) * d; z += Math.sin(a) * d; }
+      out.push([+x.toFixed(2), base[1], +z.toFixed(2)]);
+    }
+    return out;
+  };
+  const removeIds = (ids) => { const set = new Set(); for (const id of ids) editor.subtree(id).forEach((x) => set.add(x)); P.entities = P.entities.filter((e) => !set.has(e.id)); return set.size; };
+  const validTypes = new Set([...SHAPES, ...LIGHTS, 'camera', 'text', 'empty']);
+  for (const a of actions.slice(0, 60)) {
+    let data = {};
+    try { data = a.data ? JSON.parse(a.data) : {}; } catch { data = {}; }
+    if (!data || typeof data !== 'object' || Array.isArray(data)) data = {};
+    const n = Math.max(1, Math.min(120, a.count | 0 || 1));
+    try {
+      if (a.op === 'add') {
+        const type = String(a.kind || '').toLowerCase();
+        if (!validTypes.has(type)) { log.push(`⚠ "${a.kind}" type nahi mila`); continue; }
+        const cd = cleanData(data);
+        const parent = data.parent && byName(data.parent);
+        const pl = places(n, data);
+        for (let i = 0; i < n; i++) {
+          const d = defaultEntity(type, clone(cd));
+          if (a.name) d.name = a.name;
+          d.name = editor.uniqueName(d.name);
+          if (!cd.pos || n > 1) d.pos = [pl[i][0], pl[i][1] ?? d.pos[1], pl[i][2]];
+          if (parent) d.parent = parent.id;
+          P.entities.push(d); selectId = d.id;
+        }
+        log.push(`➕ ${n} × ${a.name || TYPE_INFO[type]?.label || type}`);
+      } else if (a.op === 'add_library') {
+        const item = LIBRARY.find((l) => l.label.toLowerCase() === String(a.kind).toLowerCase()) || LIBRARY.find((l) => l.label.toLowerCase().includes(String(a.kind).toLowerCase()));
+        if (!item) { log.push(`⚠ library mein "${a.kind}" nahi hai`); continue; }
+        const pl = places(n, data);
+        for (let i = 0; i < n; i++) {
+          const ents = editor.groupEntities(a.name || item.label, item.make(), [pl[i][0], pl[i][1] ?? 0, pl[i][2]]);
+          const g = ents[0];
+          if (vec3(data.rot)) g.rot = data.rot; else if (n > 1 && data.scatter !== undefined) g.rot = [0, Math.round(Math.random() * 360), 0];
+          if (vec3(data.scale)) g.scale = data.scale;
+          else if (n > 1 && ['Tree', 'Pine Tree', 'Rock', 'Flower', 'Mushroom', 'Cloud'].includes(item.label)) { const s = +(0.75 + Math.random() * 0.6).toFixed(2); g.scale = [s, s, s]; }
+          P.entities.push(...ents); selectId = g.id;
+        }
+        log.push(`📚 ${n} × ${item.label}`);
+      } else if (a.op === 'update') {
+        const ts = resolve(a.target);
+        if (!ts.length) { log.push(`⚠ "${a.target}" nahi mila`); continue; }
+        const cd = cleanData(data);
+        for (const e of ts) {
+          if (typeof data.scaleBy === 'number' && isFinite(data.scaleBy)) e.scale = e.scale.map((v) => +(v * data.scaleBy).toFixed(3));
+          if (data.parent !== undefined) { const p = data.parent ? byName(data.parent) : null; if (!p || !editor.subtree(e.id).includes(p.id)) e.parent = p ? p.id : null; }
+          if (e.type === 'model' || !e.mat) delete cd.mat;
+          if (cd.beh?.player) for (const o of P.entities) if (o !== e && o.beh?.player) delete o.beh.player;
+          mergeNull(e, clone(cd));
+          e.beh = e.beh || {};
+        }
+        log.push(`✎ ${ts.length > 1 ? ts.length + ' objects' : ts[0].name} badla`);
+        if (ts.length === 1) selectId = ts[0].id;
+      } else if (a.op === 'delete') {
+        const ts = resolve(a.target);
+        if (!ts.length) { log.push(`⚠ "${a.target}" nahi mila`); continue; }
+        const c = removeIds(ts.map((e) => e.id));
+        log.push(`🗑 ${c} object hataye`);
+      } else if (a.op === 'world') {
+        const allowed = ['background', 'bgColor', 'skyTop', 'skyBottom', 'fog', 'fogColor', 'fogDensity', 'ambient', 'exposure', 'envLight', 'shadows', 'gravity', 'lives', 'timeLimit', 'killY', 'startText', 'winText', 'loseText'];
+        const w = {}; for (const k of allowed) if (k in data) w[k] = data[k];
+        Object.assign(P.world, w);
+        log.push('🌍 World: ' + Object.keys(w).join(', '));
+      } else if (a.op === 'clear') {
+        const c = P.entities.length; P.entities = []; log.push(`🧹 ${c} objects saaf`);
+      } else if (a.op === 'select') {
+        const ts = resolve(a.target); if (ts[0]) selectId = ts[0].id;
+      }
+    } catch (err) { console.error(err); log.push('⚠ ' + a.op + ': ' + err.message); }
+  }
+  await editor.rebuild();
+  editor.applyWorld();
+  editor.commit('add');
+  if (selectId && editor.map.has(selectId)) editor.select(selectId);
+  return log;
 }
 
 // ---------------- boot ----------------

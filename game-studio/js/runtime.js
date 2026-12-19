@@ -299,8 +299,8 @@ export class Game {
     if (o.root.parent !== this.scene) this.scene.attach(o.root);
     o.root.updateMatrixWorld(true);
     const ws = o.root.getWorldScale(new THREE.Vector3());
-    const movingStatic = kind === 'static' && (beh.move || beh.rotate || beh.follow);
-    const type = kind === 'dynamic' ? CANNON.Body.DYNAMIC : (kind === 'kinematic' || movingStatic || (kind === 'none' && (beh.move || beh.rotate || beh.follow))) ? CANNON.Body.KINEMATIC : CANNON.Body.STATIC;
+    const movingStatic = kind === 'static' && (beh.move || beh.rotate || beh.follow || beh.ai);
+    const type = kind === 'dynamic' ? CANNON.Body.DYNAMIC : (kind === 'kinematic' || movingStatic || (kind === 'none' && (beh.move || beh.rotate || beh.follow || beh.ai))) ? CANNON.Body.KINEMATIC : CANNON.Body.STATIC;
     const mat = new CANNON.Material({ friction: ph.friction ?? 0.4, restitution: ph.bounce ?? 0.1 });
     const body = new CANNON.Body({ mass: type === CANNON.Body.DYNAMIC ? Math.max(ph.mass || 1, 0.01) : 0, type, material: mat });
     body.isTrigger = kind === 'none' && isTrig;
@@ -526,6 +526,7 @@ export class Game {
       if (tl && this.time >= tl) this.lose('⏱ Time up!');
       this.invuln = Math.max(0, (this.invuln || 0) - dt);
       this.behaviours(dt);
+      this.aiUpdate(dt);
       this.controlPlayer(dt);
       for (const o of this.objs) if (o.alive) this.call(o, 'update', dt);
       this.world.step(1 / 60, dt, 4);
@@ -566,6 +567,164 @@ export class Game {
     this.renderer.render(this.scene, this.camera);
   }
 
+  // ---------- game AI: wander / patrol, sight + chase, guard, shooting, NPC talk ----------
+  aiUpdate(dt) {
+    const P = this.player;
+    for (const o of this.objs) {
+      const a = o.data.beh?.ai; if (!a || !o.alive) continue;
+      const st = o.ai || (o.ai = { state: 'wander', home: o.root.position.clone(), target: null, wait: Math.random(), cool: 1, avoid: 0, avoidDir: 1, said: false, yaw: o.root.rotation.y });
+      const pos = o.root.position, mode = a.mode || 'enemy';
+      let toP = null, dist = Infinity, sees = false;
+      if (P && P.alive) {
+        toP = P.root.position.clone().sub(pos); toP.y = 0; dist = toP.length();
+        sees = dist < (a.sight ?? 10) && this.lineOfSight(o, P);
+      }
+      let dir = null, speed = 0;
+      if ((mode === 'enemy' || mode === 'guard') && sees) {
+        st.state = 'chase'; st.lost = 2;
+      } else if (st.state === 'chase') {
+        st.lost -= dt; if (st.lost <= 0) st.state = mode === 'guard' ? 'return' : 'wander';
+      }
+      if (mode === 'npc' && P && dist < (a.talk ?? 3)) {
+        st.state = 'talk';
+        if (!st.said && a.say) { this.message(`💬 ${o.data.name}: ${a.say}`, 3); st.said = true; }
+      } else if (st.state === 'talk') { st.state = 'wander'; st.said = false; }
+
+      if (st.state === 'chase' && toP) {
+        const keep = a.shoot ? Math.min(a.keep ?? 6, (a.sight ?? 10) * 0.6) : 0.3;
+        if (dist > keep && mode !== 'guard') { dir = toP.clone().normalize(); speed = a.chase ?? 4; }
+        st.face = Math.atan2(toP.x, toP.z);
+        if (a.shoot) {
+          st.cool -= dt;
+          if (st.cool <= 0 && sees) { st.cool = a.rate ?? 1.5; this.shoot(o, a); }
+        }
+      } else if (st.state === 'talk' && toP) {
+        st.face = Math.atan2(toP.x, toP.z);
+      } else if (st.state === 'return') {
+        const h = st.home.clone().sub(pos); h.y = 0;
+        if (h.length() < 0.4) { st.state = mode === 'guard' ? 'idle' : 'wander'; }
+        else { dir = h.normalize(); speed = a.speed ?? 2; }
+      } else if (mode !== 'guard') { // wander around home
+        if (st.wait > 0) st.wait -= dt;
+        else {
+          if (!st.target) {
+            const r = a.radius ?? 6, ang = Math.random() * Math.PI * 2, d = Math.sqrt(Math.random()) * r;
+            st.target = st.home.clone().add(new THREE.Vector3(Math.cos(ang) * d, 0, Math.sin(ang) * d));
+          }
+          const t = st.target.clone().sub(pos); t.y = 0;
+          if (t.length() < 0.4) { st.target = null; st.wait = 0.8 + Math.random() * 1.8; }
+          else { dir = t.normalize(); speed = a.speed ?? 2; }
+        }
+      }
+      // obstacle avoidance: feel ahead, steer sideways for a moment
+      if (dir) {
+        if (st.avoid > 0) { st.avoid -= dt; dir.applyAxisAngle(UP, st.avoidDir * Math.PI / 2); }
+        else if (this.blocked(o, dir)) {
+          st.avoidDir = this.blocked(o, dir.clone().applyAxisAngle(UP, Math.PI / 2)) ? -1 : 1;
+          st.avoid = 0.6; dir.applyAxisAngle(UP, st.avoidDir * Math.PI / 2);
+          if (st.state === 'wander') st.target = null;
+        }
+        st.face = Math.atan2(dir.x, dir.z);
+        // don't walk off ledges (towers, platform edges)
+        if (!a.jump && this.ledge(o, dir)) { dir = null; speed = 0; if (st.state === 'wander') { st.target = null; st.wait = 0.5; } }
+      }
+      const vx = dir ? dir.x * speed : 0, vz = dir ? dir.z * speed : 0;
+      // turn smoothly toward facing
+      if (st.face != null) {
+        let d = st.face - st.yaw; d = Math.atan2(Math.sin(d), Math.cos(d));
+        st.yaw += d * Math.min(1, dt * 8);
+      }
+      const b = o.body;
+      if (b && b.type === CANNON.Body.DYNAMIC) {
+        b.velocity.x = vx; b.velocity.z = vz;
+        if (a.jump && dir && this.blocked(o, dir) && Math.abs(b.velocity.y) < 0.1) b.velocity.y = a.jumpPower ?? 7;
+        b.quaternion.setFromEuler(0, st.yaw, 0); b.angularVelocity.set(0, 0, 0); b.fixedRotation = true;
+      } else if (b && b.type === CANNON.Body.KINEMATIC) {
+        b.velocity.set(vx, 0, vz); b.quaternion.setFromEuler(0, st.yaw, 0);
+      } else {
+        pos.x += vx * dt; pos.z += vz * dt; o.root.rotation.y = st.yaw;
+        if (b) { b.position.copy(pos); b.quaternion.copy(o.root.quaternion); }
+      }
+      // simple animation for models
+      if (o.actions) {
+        const clips = o.root.userData.clips;
+        const run = findClip(clips, speed > 3 ? ['run', 'walk'] : ['walk', 'run']), idle = findClip(clips, ['idle']);
+        if (speed > 0.1 && run) this.playAnim(o, run, 0.2); else if (idle) this.playAnim(o, idle, 0.25);
+      }
+    }
+    this.updateBullets(dt);
+  }
+
+  lineOfSight(o, target) {
+    const from = new CANNON.Vec3(o.root.position.x, o.root.position.y + 0.5, o.root.position.z);
+    const tp = target.root.position;
+    const to = new CANNON.Vec3(tp.x, tp.y + 0.5, tp.z);
+    // ignore the body the AI stands on (a guard on a tower must still see the ground below)
+    const st = o.ai || {};
+    if (!st.supT || st.supT < this.time) {
+      st.supT = this.time + 0.5;
+      const down = new CANNON.RaycastResult();
+      this.world.raycastClosest(from, new CANNON.Vec3(from.x, from.y - 3, from.z), { collisionFilterMask: G_WORLD, skipBackfaces: true }, down);
+      st.support = down.hasHit && down.body !== o.body ? down.body : null;
+    }
+    let clear = true;
+    this.world.raycastAll(from, to, { collisionFilterMask: G_WORLD, skipBackfaces: true }, (r) => {
+      if (r.body !== o.body && r.body !== st.support && r.body !== target.body) { clear = false; r.abortOnHit(); }
+    });
+    return clear;
+  }
+
+  ledge(o, dir) {
+    const p = o.root.position, half = (o.root.userData.size?.y || o.root.scale.y || 1) / 2;
+    const opt = { collisionFilterMask: G_WORLD, skipBackfaces: true }, bottom = p.y - half - 1.2;
+    const under = new CANNON.RaycastResult();
+    this.world.raycastClosest(new CANNON.Vec3(p.x, p.y, p.z), new CANNON.Vec3(p.x, bottom, p.z), opt, under);
+    if (!under.hasHit) return false; // flying / floating AI: no ledge rule
+    const res = new CANNON.RaycastResult();
+    this.world.raycastClosest(new CANNON.Vec3(p.x + dir.x * 0.7, p.y, p.z + dir.z * 0.7), new CANNON.Vec3(p.x + dir.x * 0.7, bottom, p.z + dir.z * 0.7), opt, res);
+    return !res.hasHit;
+  }
+
+  blocked(o, dir) {
+    const p = o.root.position;
+    const from = new CANNON.Vec3(p.x, p.y + 0.4, p.z);
+    const to = new CANNON.Vec3(p.x + dir.x * 1.3, p.y + 0.4, p.z + dir.z * 1.3);
+    const res = new CANNON.RaycastResult();
+    this.world.raycastClosest(from, to, { collisionFilterMask: G_WORLD, skipBackfaces: true }, res);
+    return res.hasHit && res.body !== o.body;
+  }
+
+  shoot(o, a) {
+    if (!this.player) return;
+    this.bullets = this.bullets || [];
+    const m = new THREE.Mesh(new THREE.SphereGeometry(0.15, 10, 8), new THREE.MeshBasicMaterial({ color: a.bulletColor || '#ff3b3b' }));
+    const start = o.root.position.clone().add(new THREE.Vector3(0, 0.8, 0));
+    const target = this.player.root.position.clone().add(new THREE.Vector3(0, 0.5, 0));
+    const v = target.sub(start).normalize().multiplyScalar(a.bullet ?? 10);
+    start.addScaledVector(v.clone().normalize(), 0.6);
+    m.position.copy(start);
+    this.scene.add(m);
+    this.bullets.push({ m, v, life: 3, ignore: [o.body, o.ai?.support].filter(Boolean) });
+    this.sound.beep(700, 0.06, 'square', 0.04);
+  }
+
+  updateBullets(dt) {
+    if (!this.bullets || !this.bullets.length) return;
+    const P = this.player;
+    for (const b of this.bullets) {
+      const from = b.m.position.clone();
+      b.m.position.addScaledVector(b.v, dt); b.life -= dt;
+      if (P && P.alive && b.m.position.distanceTo(P.root.position.clone().add(new THREE.Vector3(0, (P.footY || 0) + 0.3, 0))) < (P.radius || 0.4) + 0.35) {
+        b.life = 0; this.hurt();
+        continue;
+      }
+      this.world.raycastAll(new CANNON.Vec3(from.x, from.y, from.z), new CANNON.Vec3(b.m.position.x, b.m.position.y, b.m.position.z), { collisionFilterMask: G_WORLD, skipBackfaces: true }, (r) => {
+        if (!b.ignore.includes(r.body) && r.body !== P?.body) { b.life = 0; r.abortOnHit(); }
+      });
+    }
+    this.bullets = this.bullets.filter((b) => { if (b.life > 0) return true; b.m.removeFromParent(); b.m.geometry.dispose(); return false; });
+  }
+
   removeObj(o) {
     o.alive = false;
     if (o.body) { this.world.removeBody(o.body); this.byBody.delete(o.body); o.body = null; }
@@ -576,7 +735,7 @@ export class Game {
   behaviours(dt) {
     const t = this.time;
     for (const o of this.objs) {
-      const b = o.data.beh; if (!b || !o.alive || o === this.player) continue;
+      const b = o.data.beh; if (!b || !o.alive || o === this.player || b.ai) continue;
       const kin = o.body && o.body.type === CANNON.Body.KINEMATIC;
       const dyn = o.body && o.body.type === CANNON.Body.DYNAMIC;
       const vel = new THREE.Vector3(), ang = new THREE.Vector3();
@@ -675,6 +834,7 @@ export class Game {
 
   dispose(keepRenderer) {
     this.running = false;
+    this.bullets = [];
     cancelAnimationFrame(this.raf);
     this.ro && this.ro.disconnect();
     this.input && this.input.dispose();
