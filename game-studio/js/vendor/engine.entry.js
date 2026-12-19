@@ -1,0 +1,12 @@
+export * from 'three';
+export { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+export { TransformControls } from 'three/addons/controls/TransformControls.js';
+export { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+export { OBJLoader } from 'three/addons/loaders/OBJLoader.js';
+export { STLLoader } from 'three/addons/loaders/STLLoader.js';
+export { FBXLoader } from 'three/addons/loaders/FBXLoader.js';
+export { GLTFExporter } from 'three/addons/exporters/GLTFExporter.js';
+export { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+export { Sky } from 'three/addons/objects/Sky.js';
+export * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
+export * as CANNON from 'cannon-es';

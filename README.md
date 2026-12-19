@@ -1,5 +1,7 @@
 # Hero AR Camera 🦾🕸️⚡
 
+> Is repo mein ek naya project bhi hai: **[Game Studio 3D](game-studio/README.md)**: phone/tablet pe chalne wala 3D game editor (APK: `GameStudio3D.apk`).
+
 Browser mein chalne wala AR camera. Isme **hand tracking, face tracking aur eye (iris) tracking** ke saath
 12 superhero-style effects real-time mein chalte hain. **HD / Full HD / 2K / 4K recording** aur photo ka option bhi hai.
 Install karne ki zarurat nahi: phone (Android/iPhone) aur laptop dono pe browser mein chalta hai.

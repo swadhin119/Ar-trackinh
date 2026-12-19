@@ -1,0 +1,744 @@
+// Game Studio 3D — UI shell: panels, inspector, menus, play mode, save/export.
+import { Editor } from './editor.js';
+import { Game } from 'runtime';
+import { TYPE_INFO, SHAPES, LIGHTS, uid, bufToB64, clone, newProject } from 'core';
+import { TEMPLATES } from './templates.js';
+import { store, pickFiles, readBuffer, readText, saveFile } from './storage.js';
+
+const $ = (s, r = document) => r.querySelector(s);
+const $$ = (s, r = document) => [...r.querySelectorAll(s)];
+const app = $('#app');
+
+function h(tag, attrs = {}, ...kids) {
+  const e = document.createElement(tag);
+  for (const k in attrs) {
+    const v = attrs[k];
+    if (k.startsWith('on') && typeof v === 'function') e.addEventListener(k.slice(2), v);
+    else if (k === 'class') e.className = v;
+    else if (k === 'style') e.style.cssText = v;
+    else if (v === true) e.setAttribute(k, '');
+    else if (v !== false && v != null) e.setAttribute(k, v);
+  }
+  for (const c of kids.flat()) if (c != null && c !== false) e.append(c.nodeType ? c : document.createTextNode(c));
+  return e;
+}
+
+let toastT;
+function toast(msg, ms = 2200) {
+  const t = $('#toast'); t.textContent = msg; t.classList.add('on');
+  clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove('on'), ms);
+}
+
+const editor = new Editor($('#viewport'), $('#c'));
+let projectId = null, game = null, tab = 'add';
+
+// ---------------- persistence ----------------
+let saveTimer = null;
+function scheduleSave() {
+  $('#saveState').textContent = '● unsaved';
+  clearTimeout(saveTimer); saveTimer = setTimeout(saveNow, 1200);
+}
+async function saveNow() {
+  clearTimeout(saveTimer);
+  if (!projectId || game) return;
+  editor.saveCam();
+  try {
+    await store.put(projectId, editor.project, editor.thumbnail());
+    localStorage.setItem('gs.current', projectId);
+    $('#saveState').textContent = '✓ saved';
+  } catch (e) {
+    $('#saveState').textContent = '⚠ save failed';
+    console.error(e);
+  }
+}
+
+async function openProject(p, id = uid()) {
+  if (projectId) await saveNow();
+  projectId = id;
+  p.assets = p.assets || {};
+  await editor.load(p);
+  $('#projName').value = p.name;
+  localStorage.setItem('gs.current', id);
+  renderAll();
+  await saveNow();
+}
+
+// ---------------- tabs / dock ----------------
+function setTab(t) {
+  tab = t;
+  $$('#tabs [data-tab]').forEach((b) => b.classList.toggle('on', b.dataset.tab === t));
+  $$('.panel').forEach((p) => p.classList.toggle('on', p.id === 'tab-' + t));
+  app.classList.remove('collapsed');
+  $('#dockToggle').textContent = '▾';
+  renderTab();
+}
+$$('#tabs [data-tab]').forEach((b) => b.addEventListener('click', () => setTab(b.dataset.tab)));
+$('#dockToggle').addEventListener('click', () => {
+  app.classList.toggle('collapsed');
+  $('#dockToggle').textContent = app.classList.contains('collapsed') ? '▴' : '▾';
+});
+
+function renderAll() { renderTab(); updateTop(); }
+function renderTab() {
+  if (tab === 'add') renderAdd();
+  if (tab === 'scene') renderTree();
+  if (tab === 'props') renderInspector();
+  if (tab === 'world') renderWorld();
+}
+function updateTop() {
+  $('#btnUndo').disabled = !editor.undoStack.length;
+  $('#btnRedo').disabled = !editor.redoStack.length;
+  const d = editor.sel;
+  $('#selLabel').textContent = d ? `${TYPE_INFO[d.type]?.icon || ''} ${d.name}` : '';
+}
+
+// ---------------- toolbar ----------------
+$$('#tools [data-mode]').forEach((b) => b.addEventListener('click', () => {
+  editor.setMode(b.dataset.mode);
+  $$('#tools [data-mode]').forEach((x) => x.classList.toggle('on', x === b));
+}));
+$('#tSnap').addEventListener('click', (e) => { editor.setSnap(!editor.snap); e.currentTarget.classList.toggle('on', editor.snap); toast(editor.snap ? 'Snap ON (0.5 / 15°)' : 'Snap OFF'); });
+let local = false;
+$('#tSpace').addEventListener('click', (e) => { local = !local; editor.setSpace(local ? 'local' : 'world'); e.currentTarget.classList.toggle('on', local); toast(local ? 'Local axes' : 'World axes'); });
+$('#tFocus').addEventListener('click', () => editor.focus());
+$('#tDup').addEventListener('click', () => editor.sel ? editor.duplicate() : toast('Pehle koi object select karo'));
+$('#tDel').addEventListener('click', () => editor.sel ? editor.remove() : toast('Pehle koi object select karo'));
+$('#btnUndo').addEventListener('click', () => editor.undo());
+$('#btnRedo').addEventListener('click', () => editor.redo());
+$('#projName').addEventListener('change', (e) => { editor.project.name = e.target.value.trim() || 'My Game'; scheduleSave(); });
+$('#btnPlay').addEventListener('click', () => play());
+$('#btnMenu').addEventListener('click', () => openMenu());
+
+window.addEventListener('keydown', (e) => {
+  if (game || /INPUT|TEXTAREA|SELECT/.test(document.activeElement?.tagName)) return;
+  const k = e.key.toLowerCase();
+  if ((e.ctrlKey || e.metaKey) && k === 'z') { e.preventDefault(); e.shiftKey ? editor.redo() : editor.undo(); }
+  else if ((e.ctrlKey || e.metaKey) && k === 'y') { e.preventDefault(); editor.redo(); }
+  else if ((e.ctrlKey || e.metaKey) && k === 'd') { e.preventDefault(); editor.duplicate(); }
+  else if ((e.ctrlKey || e.metaKey) && k === 's') { e.preventDefault(); saveNow(); }
+  else if (k === 'delete' || k === 'backspace') editor.remove();
+  else if (k === 'w') $('#tools [data-mode=translate]').click();
+  else if (k === 'e') $('#tools [data-mode=rotate]').click();
+  else if (k === 'r') $('#tools [data-mode=scale]').click();
+  else if (k === 'f') editor.focus();
+});
+
+editor.addEventListener('select', () => {
+  updateTop();
+  if (tab === 'props' || tab === 'scene') renderTab();
+  else if (editor.sel && tab === 'add' && justAdded) { justAdded = false; }
+});
+editor.addEventListener('live', () => syncTransformInputs());
+editor.addEventListener('change', (e) => {
+  updateTop(); scheduleSave();
+  const structural = ['history', 'add', 'delete', 'duplicate', 'parent', 'order'].includes(e.detail);
+  if (tab === 'scene' || (tab === 'props' && structural) || (tab === 'world' && e.detail === 'history')) renderTab();
+  else if (tab === 'props') syncTransformInputs();
+});
+editor.addEventListener('camera', () => scheduleSave());
+
+// ---------------- ADD panel ----------------
+let justAdded = false;
+const GAME_OBJECTS = [
+  { icon: '🏃', label: 'Player', type: 'capsule', extra: { name: 'Player', pos: [0, 1, 0], mat: { color: '#ff7a59' }, beh: { player: { speed: 6, jump: 9, camDist: 8, cam: 'third' } } } },
+  { icon: '🪙', label: 'Coin', type: 'torus', extra: { name: 'Coin', pos: [0, 1, 0], scale: [0.8, 0.8, 0.8], tags: 'coin', mat: { color: '#ffcc33', metal: 1, rough: 0.25, emissive: '#ff9900', emissiveI: 0.35 }, beh: { collect: { points: 1 }, rotate: { x: 0, y: 140, z: 0 } } } },
+  { icon: '👾', label: 'Enemy', type: 'sphere', extra: { name: 'Enemy', pos: [0, 0.5, 0], mat: { color: '#7c3aed' }, beh: { follow: { speed: 2.2, range: 9 }, hazard: {} } } },
+  { icon: '🏁', label: 'Goal', type: 'icosa', extra: { name: 'Goal', pos: [0, 1, 0], scale: [1.2, 1.2, 1.2], mat: { color: '#38bdf8', emissive: '#0ea5e9', emissiveI: 0.8, rough: 0.1 }, beh: { goal: { text: 'Level Complete! 🏆' }, rotate: { x: 0, y: 90, z: 0 } } } },
+  { icon: '🟫', label: 'Platform', type: 'box', extra: { name: 'Platform', pos: [0, 1, 0], scale: [3, 0.4, 3], mat: { color: '#d8c49a' }, physics: { body: 'static' } } },
+  { icon: '↔️', label: 'Moving Platform', type: 'box', extra: { name: 'Moving Platform', pos: [0, 1.5, 0], scale: [3, 0.4, 3], mat: { color: '#8ecae6' }, physics: { body: 'static' }, beh: { move: { axis: 'x', dist: 3, speed: 2 } } } },
+  { icon: '🔥', label: 'Lava / Spikes', type: 'box', extra: { name: 'Lava', pos: [0, 0.05, 0], scale: [3, 0.1, 3], mat: { color: '#f97316', emissive: '#ea580c', emissiveI: 1.2 }, physics: { body: 'static' }, beh: { hazard: {} } } },
+  { icon: '🦘', label: 'Bounce Pad', type: 'cylinder', extra: { name: 'Bounce Pad', pos: [0, 0.1, 0], scale: [2, 0.2, 2], mat: { color: '#22d3ee', emissive: '#0891b2', emissiveI: 0.6 }, physics: { body: 'static' }, beh: { bounce: { power: 16 } } } },
+  { icon: '📦', label: 'Physics Crate', type: 'box', extra: { name: 'Crate', pos: [0, 2, 0], mat: { color: '#b08968' }, physics: { body: 'dynamic', mass: 1 } } },
+  { icon: '🏀', label: 'Physics Ball', type: 'sphere', extra: { name: 'Ball', pos: [0, 3, 0], mat: { color: '#f97316' }, physics: { body: 'dynamic', mass: 1, bounce: 0.7 } } },
+  { icon: '🎥', label: 'Camera', type: 'camera', extra: {} },
+  { icon: '🔤', label: '3D Text', type: 'text', extra: {} },
+  { icon: '✚', label: 'Empty', type: 'empty', extra: {} },
+];
+
+async function addThing(type, extra) {
+  const d = await editor.add(type, clone(extra || {}));
+  justAdded = true;
+  toast(`${TYPE_INFO[type]?.icon || ''} ${d.name} add ho gaya`);
+}
+
+function renderAdd() {
+  const p = $('#tab-add'); p.innerHTML = '';
+  const tile = (icon, label, fn) => h('button', { class: 'tile', onclick: fn }, h('b', {}, icon), label);
+  p.append(
+    h('h4', {}, '3D Shapes'),
+    h('div', { class: 'grid' }, SHAPES.map((t) => tile(TYPE_INFO[t].icon, TYPE_INFO[t].label, () => addThing(t)))),
+    h('h4', {}, 'Game Objects (ready behaviours)'),
+    h('div', { class: 'grid' }, GAME_OBJECTS.map((g) => tile(g.icon, g.label, () => addThing(g.type, g.extra)))),
+    h('h4', {}, 'Lights'),
+    h('div', { class: 'grid' }, LIGHTS.map((t) => tile(TYPE_INFO[t].icon, TYPE_INFO[t].label, () => addThing(t)))),
+    h('h4', {}, 'Import'),
+    h('div', { class: 'grid' },
+      tile('📥', '3D Model (GLB, OBJ, FBX, STL)', importModel),
+      tile('🗂', 'Open project file', importProject)),
+  );
+  const models = Object.entries(editor.project.assets).filter(([, a]) => a.kind === 'model');
+  if (models.length) {
+    p.append(h('h4', {}, 'My Models'), h('div', { class: 'grid' }, models.map(([id, a]) =>
+      tile('📦', a.name, () => addThing('model', { name: a.name.replace(/\.[^.]+$/, ''), asset: id, pos: [0, 0, 0] })))));
+  }
+}
+
+async function importModel() {
+  const files = await pickFiles('.glb,.gltf,.obj,.stl,.fbx', true);
+  for (const f of files) {
+    const ext = f.name.split('.').pop().toLowerCase();
+    if (!['glb', 'gltf', 'obj', 'stl', 'fbx'].includes(ext)) { toast('Ye format support nahi hai: ' + ext); continue; }
+    toast('Loading ' + f.name + '…', 8000);
+    const id = uid();
+    editor.project.assets[id] = { kind: 'model', name: f.name, ext, data: bufToB64(await readBuffer(f)) };
+    const m = await editor.lib.model(id);
+    if (!m) {
+      delete editor.project.assets[id]; editor.lib.forget(id);
+      toast('❌ Model load nahi hua (GLB use karo, textures embedded hon)'); continue;
+    }
+    await addThing('model', { name: f.name.replace(/\.[^.]+$/, ''), asset: id, pos: [0, 0, 0] });
+    if (m.clips.length) toast(`✓ ${f.name}: ${m.clips.length} animation mili`);
+  }
+  if (tab === 'add') renderAdd();
+}
+
+async function importTexture(d) {
+  const [f] = await pickFiles('image/*'); if (!f) return;
+  const url = URL.createObjectURL(f);
+  const img = await new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = rej; i.src = url; });
+  const k = Math.min(1, 1024 / Math.max(img.width, img.height));
+  const c = document.createElement('canvas'); c.width = Math.round(img.width * k); c.height = Math.round(img.height * k);
+  c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+  URL.revokeObjectURL(url);
+  const png = f.type === 'image/png';
+  const mime = png ? 'image/png' : 'image/jpeg';
+  const data = c.toDataURL(mime, 0.85).split(',')[1];
+  const id = uid();
+  editor.project.assets[id] = { kind: 'image', name: f.name, mime, data };
+  d.mat.map = id;
+  if (d.mat.color === '#7aa2ff') d.mat.color = '#ffffff';
+  editor.refresh(d.id, true);
+  renderInspector();
+}
+
+// ---------------- SCENE tree ----------------
+function renderTree() {
+  const p = $('#tab-scene'); p.innerHTML = '';
+  const ents = editor.project.entities;
+  if (!ents.length) { p.append(h('div', { class: 'empty' }, 'Scene khali hai. ➕ Add tab se objects daalo.')); return; }
+  const kids = new Map();
+  for (const e of ents) { const k = e.parent && ents.some((x) => x.id === e.parent) ? e.parent : null; if (!kids.has(k)) kids.set(k, []); kids.get(k).push(e); }
+  const ul = h('ul', { class: 'tree' });
+  const walk = (parent, depth) => {
+    for (const e of kids.get(parent) || []) {
+      const li = h('li', { class: 'node' + (e.id === editor.selected ? ' sel' : '') + (e.visible === false ? ' hidden' : ''), style: `padding-left:${8 + depth * 18}px` },
+        h('span', {}, TYPE_INFO[e.type]?.icon || '•'),
+        h('span', { class: 'nm' }, e.name, behBadges(e)),
+        h('button', { class: 'eye', title: 'Show/Hide', onclick: (ev) => { ev.stopPropagation(); e.visible = e.visible === false; editor.refresh(e.id, true); } }, e.visible === false ? '🙈' : '👁'));
+      li.addEventListener('click', () => { editor.select(e.id); });
+      li.addEventListener('dblclick', () => { editor.select(e.id); editor.focus(); });
+      ul.append(li);
+      walk(e.id, depth + 1);
+    }
+  };
+  walk(null, 0);
+  p.append(ul);
+  if (editor.sel) {
+    p.append(h('div', { class: 'btns' },
+      h('button', { class: 'btn small', onclick: () => editor.moveInList(editor.selected, -1) }, '▲ Up'),
+      h('button', { class: 'btn small', onclick: () => editor.moveInList(editor.selected, 1) }, '▼ Down'),
+      h('button', { class: 'btn small', onclick: () => editor.focus() }, '🎯 Focus'),
+      h('button', { class: 'btn small', onclick: () => setTab('props') }, '🔧 Edit'),
+      h('button', { class: 'btn small', onclick: () => editor.duplicate() }, '⧉ Duplicate'),
+      h('button', { class: 'btn small danger', onclick: () => editor.remove() }, '🗑 Delete')));
+  }
+  p.append(h('div', { class: 'muted', style: 'margin-top:8px' }, `${ents.length} objects · double-tap = focus`));
+}
+function behBadges(e) {
+  const b = e.beh || {}; const s = [];
+  if (b.player) s.push('🏃'); if (b.collect) s.push('⭐'); if (b.hazard) s.push('☠️'); if (b.goal) s.push('🏁');
+  if (b.move) s.push('↔'); if (b.rotate) s.push('🔄'); if (b.follow) s.push('👾'); if (b.bounce) s.push('🦘');
+  if (e.physics && e.physics.body !== 'none') s.push(e.physics.body === 'dynamic' ? '⚙️' : '🧱');
+  if (e.script && e.script.trim()) s.push('📜');
+  return s.length ? '  ' + s.join('') : '';
+}
+
+// ---------------- inspector widgets ----------------
+let tfInputs = null;
+const commit = (d) => editor.refresh(d.id, true);
+const live = (d) => editor.refresh(d.id, false);
+
+function row(label, ...ctl) { return h('div', { class: 'row' }, h('label', {}, label), h('div', { class: 'ctl' }, ...ctl)); }
+function sec(title, open, ...kids) { return h('details', { class: 'sec', open }, h('summary', {}, title), ...kids); }
+
+function numIn(obj, key, d, { step = 0.1, min, max, idx, onset } = {}) {
+  const get = () => (idx != null ? obj[key][idx] : obj[key]);
+  const i = h('input', { type: 'number', step, inputmode: 'decimal', min, max, value: +(+get()).toFixed(3) });
+  i.addEventListener('input', () => {
+    const v = parseFloat(i.value); if (!isFinite(v)) return;
+    if (idx != null) obj[key][idx] = v; else obj[key] = v;
+    onset ? onset(v) : live(d);
+  });
+  i.addEventListener('change', () => commit(d));
+  i._sync = () => { if (document.activeElement !== i) i.value = +(+get()).toFixed(3); };
+  return i;
+}
+function vecIn(obj, key, d, step) {
+  const a = [0, 1, 2].map((idx) => numIn(obj, key, d, { step, idx }));
+  return h('div', { class: 'vec' }, a);
+}
+function rangeIn(obj, key, d, min, max, step = 0.01) {
+  const val = h('span', { class: 'val' }, (+obj[key]).toFixed(2));
+  const r = h('input', { type: 'range', min, max, step, value: obj[key] });
+  r.addEventListener('input', () => { obj[key] = parseFloat(r.value); val.textContent = (+r.value).toFixed(2); live(d); });
+  r.addEventListener('change', () => commit(d));
+  return [r, val];
+}
+function colorIn(obj, key, d) {
+  const c = h('input', { type: 'color', value: obj[key] });
+  c.addEventListener('input', () => { obj[key] = c.value; live(d); });
+  c.addEventListener('change', () => commit(d));
+  return c;
+}
+function checkIn(obj, key, d, after) {
+  const c = h('input', { type: 'checkbox' }); c.checked = !!obj[key];
+  c.addEventListener('change', () => { obj[key] = c.checked; commit(d); after && after(); });
+  return c;
+}
+function selectIn(obj, key, d, opts, after) {
+  const s = h('select', {}, opts.map(([v, l]) => h('option', { value: v, selected: obj[key] === v }, l)));
+  s.addEventListener('change', () => { obj[key] = s.value; commit(d); after && after(); });
+  return s;
+}
+function textIn(obj, key, d, after) {
+  const t = h('input', { type: 'text', value: obj[key] ?? '' });
+  t.addEventListener('input', () => { obj[key] = t.value; live(d); after && after(); });
+  t.addEventListener('change', () => commit(d));
+  return t;
+}
+
+function syncTransformInputs() {
+  if (!tfInputs) return;
+  tfInputs.forEach((i) => i._sync());
+  updateTop();
+}
+
+const BEHAVIOURS = [
+  { key: 'player', title: '🏃 Player Controller', def: { speed: 6, jump: 9, camDist: 8, cam: 'third' }, desc: 'Joystick se chalega, ⤒ se jump. Camera iske peeche rahega.',
+    fields: [['speed', 'Speed', 0.5], ['jump', 'Jump', 0.5], ['camDist', 'Cam distance', 0.5], ['cam', 'Camera', [['third', '3rd person'], ['first', '1st person']]]] },
+  { key: 'rotate', title: '🔄 Rotate', def: { x: 0, y: 90, z: 0 }, desc: 'Degree per second', fields: [['x', 'X °/s', 5], ['y', 'Y °/s', 5], ['z', 'Z °/s', 5]] },
+  { key: 'move', title: '↔️ Move back & forth', def: { axis: 'x', dist: 3, speed: 2 }, desc: 'Moving platform / door',
+    fields: [['axis', 'Axis', [['x', 'X'], ['y', 'Y (up)'], ['z', 'Z']]], ['dist', 'Distance', 0.5], ['speed', 'Speed', 0.5]] },
+  { key: 'follow', title: '👾 Chase player', def: { speed: 2.2, range: 9 }, desc: 'Player paas aaye to uske peeche bhaagega', fields: [['speed', 'Speed', 0.2], ['range', 'Range', 1]] },
+  { key: 'collect', title: '⭐ Collectible', def: { points: 1 }, desc: 'Player chhue to gayab + score. Goal na ho to sab collect = win', fields: [['points', 'Points', 1]] },
+  { key: 'hazard', title: '☠️ Hazard', def: {}, desc: 'Chhoone par player ki life jaayegi', fields: [] },
+  { key: 'goal', title: '🏁 Goal / Finish', def: { text: 'Level Complete! 🏆' }, desc: 'Chhoone par jeet', fields: [['text', 'Win text', 'text']] },
+  { key: 'bounce', title: '🦘 Bounce pad', def: { power: 16 }, desc: 'Player ko upar uchhaalta hai', fields: [['power', 'Power', 1]] },
+];
+
+const SCRIPT_TEMPLATE = `// Runs once when the game starts
+function start() {
+  // obj.vars.speed = 2;
+}
+
+// Runs every frame. dt = seconds since last frame
+function update(dt) {
+  // obj.object.rotation.y += dt;
+  // if (game.input.actionPressed) game.message('B dabaya!');
+}
+
+// Called when this object touches another one
+function onCollide(other) {
+  // if (other.name === 'Player') game.addScore(5);
+}
+
+// Called when the player taps this object on screen
+function onTap(point) {
+  // obj.setColor('#ff0000');
+}
+`;
+
+const HELP = `SCRIPT API  (JavaScript)
+
+obj  = ye object
+  obj.name, obj.position, obj.rotation, obj.object (THREE.Object3D)
+  obj.setPosition(x,y,z)   obj.setVelocity(x,y,z)   obj.impulse(x,y,z)
+  obj.getVelocity()        obj.setColor('#ff0000')  obj.show(true/false)
+  obj.playAnim('Run')      obj.destroy()            obj.distanceTo(other)
+  obj.vars  -> apna data rakhne ke liye
+
+game
+  game.time, game.dt, game.score, game.lives, game.vars
+  game.addScore(n)  game.setScore(n)  game.message('Hi', 2)
+  game.win('Jeet gaye')  game.lose('Haar gaye')  game.hurt()  game.respawn()
+  game.find('Name')  game.findAll('tag')  game.player
+  game.spawn('Name', {x,y,z})  -> us object ki copy banata hai
+  game.destroy(handle)   game.sound(freq, duration, 'sine'|'square'|'triangle')
+  game.input.axis.x / .y (joystick)   game.input.jump / jumpPressed
+  game.input.action / actionPressed (B button, E key)
+  game.camera, game.scene, THREE (pura three.js)
+
+Functions jo aap likh sakte ho:
+  start()  update(dt)  onCollide(other)  onTap(point)
+
+Keyboard (PC): WASD/Arrows = move, Space = jump, E = B button`;
+
+// ---------------- PROPS panel ----------------
+function renderInspector() {
+  const p = $('#tab-props'); p.innerHTML = ''; tfInputs = null;
+  const d = editor.sel;
+  if (!d) { p.append(h('div', { class: 'empty' }, 'Koi object select nahi hai.', h('br'), 'Viewport mein tap karo ya 🌲 Scene se chuno.')); return; }
+  const root = editor.map.get(d.id);
+  const rerender = () => renderInspector();
+
+  // header
+  const name = textIn(d, 'name', d, () => updateTop());
+  name.addEventListener('change', () => { if (tab === 'scene') renderTree(); });
+  p.append(sec(`${TYPE_INFO[d.type]?.icon || ''} ${TYPE_INFO[d.type]?.label || d.type}`, true,
+    row('Name', name),
+    row('Tags', textIn(d, 'tags', d)),
+    row('Visible', checkIn(d, 'visible', d)),
+    row('Parent', parentSelect(d)),
+  ));
+
+  // transform
+  const pos = vecIn(d, 'pos', d, 0.1), rot = vecIn(d, 'rot', d, 5), scl = vecIn(d, 'scale', d, 0.1);
+  tfInputs = [...pos.children, ...rot.children, ...scl.children];
+  p.append(sec('📐 Transform', true,
+    row('Position', pos), row('Rotation °', rot), row('Scale', scl),
+    h('div', { class: 'btns' },
+      h('button', { class: 'btn small', onclick: () => { d.pos = [0, d.pos[1], 0]; commit(d); syncTransformInputs(); } }, 'Center'),
+      h('button', { class: 'btn small', onclick: () => { d.rot = [0, 0, 0]; commit(d); syncTransformInputs(); } }, 'Reset rot'),
+      h('button', { class: 'btn small', onclick: () => { d.scale = [1, 1, 1]; commit(d); syncTransformInputs(); } }, 'Reset scale'),
+      h('button', { class: 'btn small', onclick: () => dropToGround(d) }, '⬇ Ground'))));
+
+  // look
+  if (d.type === 'text') {
+    p.append(sec('🔤 Text', true, row('Text', textIn(d.text, 'value', d)), row('Size', numIn(d.text, 'size', d, { step: 0.1 })), row('Color', colorIn(d.mat, 'color', d))));
+  } else if (d.mat) {
+    const m = d.mat;
+    const texRow = row('Texture',
+      m.map ? h('span', { class: 'muted', style: 'flex:1;overflow:hidden;text-overflow:ellipsis' }, editor.project.assets[m.map]?.name || 'image') : h('span', { class: 'muted', style: 'flex:1' }, 'none'),
+      h('button', { class: 'btn small', onclick: () => importTexture(d) }, '🖼 Pick'),
+      m.map ? h('button', { class: 'btn small', onclick: () => { m.map = null; commit(d); rerender(); } }, '✕') : null);
+    p.append(sec('🎨 Material', true,
+      row('Color', colorIn(m, 'color', d), h('div', { class: 'sp' }), ...swatches(m, d)),
+      row('Metal', ...rangeIn(m, 'metal', d, 0, 1)),
+      row('Rough', ...rangeIn(m, 'rough', d, 0, 1)),
+      row('Glow', colorIn(m, 'emissive', d), ...rangeIn(m, 'emissiveI', d, 0, 4)),
+      row('Opacity', ...rangeIn(m, 'opacity', d, 0, 1)),
+      texRow,
+      m.map ? row('Tiling', numIn(m, 'repeat', d, { step: 1, min: 1 })) : null,
+      row('Wireframe', checkIn(m, 'wire', d), h('label', { class: 'muted', style: 'margin-left:12px' }, 'Flat'), checkIn(m, 'flat', d)),
+      row('Shadows', h('span', { class: 'muted' }, 'cast'), checkIn(d.shadow, 'cast', d), h('span', { class: 'muted', style: 'margin-left:10px' }, 'receive'), checkIn(d.shadow, 'receive', d)),
+    ));
+  } else if (d.type === 'model') {
+    const clips = root?.userData.clips || [];
+    p.append(sec('📦 Model', true,
+      row('File', h('span', { class: 'muted' }, editor.project.assets[d.asset]?.name || 'missing')),
+      clips.length ? row('Animation', selectIn(d, 'anim', d, [['', 'Auto'], ...clips.map((c) => [c.name, c.name])])) : row('Animation', h('span', { class: 'muted' }, 'none')),
+      row('Shadows', h('span', { class: 'muted' }, 'cast'), checkIn(d.shadow, 'cast', d), h('span', { class: 'muted', style: 'margin-left:10px' }, 'receive'), checkIn(d.shadow, 'receive', d))));
+  }
+
+  if (d.light) {
+    const L = d.light;
+    p.append(sec('💡 Light', true,
+      row('Color', colorIn(L, 'color', d)),
+      row('Intensity', numIn(L, 'intensity', d, { step: 0.1, min: 0 })),
+      d.type === 'hemi' ? row('Ground', colorIn(L, 'ground', d)) : null,
+      d.type === 'point' || d.type === 'spot' ? row('Range', numIn(L, 'distance', d, { step: 1, min: 0 })) : null,
+      d.type === 'spot' ? row('Angle °', numIn(L, 'angle', d, { step: 1, min: 1, max: 89 })) : null,
+      d.type === 'spot' ? row('Softness', ...rangeIn(L, 'penumbra', d, 0, 1)) : null,
+      d.type !== 'hemi' ? row('Shadow', checkIn(L, 'shadow', d)) : null,
+      h('div', { class: 'muted' }, d.type === 'sun' || d.type === 'spot' ? 'Rotate karke direction badlo (arrow dekho).' : '')));
+  }
+  if (d.type === 'camera') {
+    p.append(sec('🎥 Camera', true, row('FOV', numIn(d.cam, 'fov', d, { step: 1, min: 10, max: 120 })),
+      h('div', { class: 'muted' }, 'Agar Player nahi hai to game isi camera se dikhega.'),
+      h('div', { class: 'btns' }, h('button', { class: 'btn small', onclick: () => { cameraToView(d); } }, '📷 Current view se set karo'))));
+  }
+
+  const physical = !LIGHTS.includes(d.type) && d.type !== 'camera' && d.type !== 'empty';
+  if (physical) {
+    const ph = d.physics;
+    p.append(sec('⚙️ Physics', ph.body !== 'none',
+      row('Body', selectIn(ph, 'body', d, [['none', 'None (no collision)'], ['static', 'Static (solid, fixed)'], ['dynamic', 'Dynamic (gravity)'], ['kinematic', 'Kinematic (moved by script)']], rerender)),
+      ph.body !== 'none' ? [
+        ph.body === 'dynamic' ? row('Mass', numIn(ph, 'mass', d, { step: 0.5, min: 0.01 })) : null,
+        row('Friction', ...rangeIn(ph, 'friction', d, 0, 1)),
+        row('Bounce', ...rangeIn(ph, 'bounce', d, 0, 1)),
+        row('Shape', selectIn(ph, 'shape', d, [['auto', 'Auto'], ['box', 'Box'], ['sphere', 'Sphere'], ['mesh', 'Exact mesh']])),
+      ] : h('div', { class: 'muted' }, 'Static = zameen/deewar, Dynamic = girega aur takrayega.')));
+  }
+
+  if (physical || d.type === 'empty') {
+    const b = d.beh = d.beh || {};
+    const box = sec('🧩 Behaviours', Object.keys(b).length > 0);
+    for (const B of BEHAVIOURS) {
+      const on = !!b[B.key];
+      const cb = h('input', { type: 'checkbox' }); cb.checked = on;
+      cb.addEventListener('change', () => {
+        if (cb.checked) b[B.key] = clone(B.def); else delete b[B.key];
+        if (B.key === 'player' && cb.checked) for (const e of editor.project.entities) if (e !== d && e.beh?.player) delete e.beh.player;
+        commit(d); rerender();
+      });
+      const wrap = h('div', { class: 'beh' }, h('div', { class: 'row' }, cb, h('b', { style: 'flex:1' }, B.title)));
+      if (on) {
+        wrap.append(h('div', { class: 'muted' }, B.desc));
+        for (const [k, label, kind] of B.fields) {
+          if (Array.isArray(kind)) wrap.append(row(label, selectIn(b[B.key], k, d, kind)));
+          else if (kind === 'text') wrap.append(row(label, textIn(b[B.key], k, d)));
+          else wrap.append(row(label, numIn(b[B.key], k, d, { step: kind })));
+        }
+      }
+      box.append(wrap);
+    }
+    p.append(box);
+  }
+
+  // script
+  const ta = h('textarea', { class: 'code', spellcheck: 'false', autocapitalize: 'off', autocomplete: 'off', placeholder: '// JavaScript: function update(dt) { ... }' });
+  ta.value = d.script || '';
+  ta.addEventListener('input', () => { d.script = ta.value; });
+  ta.addEventListener('change', () => commit(d));
+  ta.addEventListener('keydown', (e) => { if (e.key === 'Tab') { e.preventDefault(); document.execCommand('insertText', false, '  '); } });
+  p.append(sec('📜 Script', !!(d.script && d.script.trim()), ta,
+    h('div', { class: 'btns' },
+      h('button', { class: 'btn small', onclick: () => { if (!ta.value.trim()) { ta.value = SCRIPT_TEMPLATE; d.script = ta.value; commit(d); } } }, '✎ Template'),
+      h('button', { class: 'btn small', onclick: showHelp }, '❓ API help'))));
+
+  p.append(h('div', { class: 'btns' },
+    h('button', { class: 'btn', onclick: () => editor.duplicate() }, '⧉ Duplicate'),
+    h('button', { class: 'btn danger', onclick: () => editor.remove() }, '🗑 Delete')));
+}
+
+function swatches(m, d) {
+  return ['#ffffff', '#ef4444', '#f59e0b', '#22c55e', '#3b82f6', '#a855f7', '#111827'].map((c) =>
+    h('button', { style: `width:22px;height:22px;border-radius:50%;border:1px solid #fff4;background:${c};padding:0;flex:0 0 22px`, onclick: () => { m.color = c; commit(d); renderInspector(); } }));
+}
+
+function parentSelect(d) {
+  const banned = new Set(editor.subtree(d.id));
+  const opts = [['', '— none (scene) —'], ...editor.project.entities.filter((e) => !banned.has(e.id)).map((e) => [e.id, e.name])];
+  const s = h('select', {}, opts.map(([v, l]) => h('option', { value: v, selected: (d.parent || '') === v }, l)));
+  s.addEventListener('change', () => { editor.setParent(d.id, s.value || null); renderInspector(); });
+  return s;
+}
+
+async function dropToGround(d) {
+  const { Box3 } = await import('engine');
+  const r = editor.map.get(d.id);
+  const b = new Box3().setFromObject(r);
+  if (b.isEmpty()) return;
+  d.pos[1] = +(d.pos[1] - b.min.y).toFixed(3);
+  commit(d); syncTransformInputs();
+}
+
+async function cameraToView(d) {
+  const { Euler } = await import('engine');
+  const c = editor.camera;
+  d.pos = c.position.toArray().map((n) => +n.toFixed(2));
+  const e = new Euler().setFromQuaternion(c.quaternion, 'XYZ');
+  d.rot = [e.x, e.y, e.z].map((a) => +(a * 180 / Math.PI).toFixed(1));
+  commit(d); syncTransformInputs();
+  toast('Camera set ✓');
+}
+
+// ---------------- WORLD panel ----------------
+function renderWorld() {
+  const p = $('#tab-world'); p.innerHTML = '';
+  const w = editor.project.world;
+  const wl = () => editor.applyWorld();
+  const wc = () => { editor.applyWorld(); editor.commit('world'); };
+  // world-level widgets (no entity): wrap helpers
+  const fake = { id: null };
+  const bindW = (el) => { el.addEventListener('input', wl); el.addEventListener('change', wc); return el; };
+  const num = (k, step, min) => { const i = h('input', { type: 'number', step, min, value: w[k], inputmode: 'decimal' }); i.addEventListener('input', () => { const v = parseFloat(i.value); if (isFinite(v)) w[k] = v; }); return bindW(i); };
+  const col = (k) => { const i = h('input', { type: 'color', value: w[k] }); i.addEventListener('input', () => (w[k] = i.value)); return bindW(i); };
+  const chk = (k) => { const i = h('input', { type: 'checkbox' }); i.checked = !!w[k]; i.addEventListener('change', () => { w[k] = i.checked; wc(); renderWorld(); }); return i; };
+  const rng = (k, min, max, step) => { const v = h('span', { class: 'val' }, (+w[k]).toFixed(2)); const i = h('input', { type: 'range', min, max, step, value: w[k] }); i.addEventListener('input', () => { w[k] = parseFloat(i.value); v.textContent = (+i.value).toFixed(2); }); return [bindW(i), v]; };
+  const txt = (k) => { const i = h('input', { type: 'text', value: w[k] || '' }); i.addEventListener('input', () => (w[k] = i.value)); i.addEventListener('change', wc); return i; };
+  const bg = h('select', {}, [['sky', 'Sky gradient'], ['color', 'Solid color']].map(([v, l]) => h('option', { value: v, selected: w.background === v }, l)));
+  bg.addEventListener('change', () => { w.background = bg.value; wc(); renderWorld(); });
+  void fake;
+  p.append(
+    sec('🌤 Environment', true,
+      row('Background', bg),
+      w.background === 'sky' ? [row('Sky top', col('skyTop')), row('Horizon', col('skyBottom'))] : row('Color', col('bgColor')),
+      row('Ambient', ...rng('ambient', 0, 2, 0.01)),
+      row('Exposure', ...rng('exposure', 0.2, 2.5, 0.01)),
+      row('Reflections', chk('envLight')),
+      row('Shadows', chk('shadows')),
+      row('Fog', chk('fog')),
+      w.fog ? [row('Fog color', col('fogColor')), row('Fog density', ...rng('fogDensity', 0.001, 0.15, 0.001))] : null),
+    sec('🎮 Game rules', true,
+      row('Gravity', num('gravity', 1)),
+      row('Lives', num('lives', 1, 1)),
+      row('Time limit s', num('timeLimit', 5, 0)),
+      row('Fall limit Y', num('killY', 1)),
+      row('Start text', txt('startText')),
+      row('Win text', txt('winText')),
+      row('Lose text', txt('loseText')),
+      h('div', { class: 'muted' }, 'Time limit 0 = unlimited. Player Fall limit se neeche gira to life jaayegi.')),
+  );
+  if (w.lives == null) w.lives = 3;
+}
+
+// ---------------- PLAY ----------------
+async function play() {
+  if (game) return;
+  const hasLight = editor.project.entities.some((e) => LIGHTS.includes(e.type));
+  editor.saveCam();
+  editor.select(editor.selected); // keep
+  editor.pause(true);
+  app.classList.add('playing');
+  window.AndroidBridge?.fullscreen?.(true);
+  game = new Game({ container: $('#viewport'), canvas: $('#c'), renderer: editor.renderer, project: editor.project, onExit: stopPlay });
+  window.gsGame = game;
+  try { await game.start(); } catch (e) { console.error(e); toast('Play error: ' + e.message); stopPlay(); return; }
+  if (!hasLight) game.message('Tip: scene mein light (☀️ Sun) add karo', 3);
+}
+function stopPlay() {
+  if (!game) return;
+  game.dispose(true); game.sound.close(); game = null;
+  app.classList.remove('playing');
+  window.AndroidBridge?.fullscreen?.(false);
+  editor.pause(false);
+  scheduleSave();
+}
+
+// Android back button
+window.appBack = () => {
+  if (game) { stopPlay(); return true; }
+  if ($('#sheet').classList.contains('on')) { closeSheet(); return true; }
+  return false;
+};
+
+// ---------------- sheet / menu ----------------
+function openSheet(...content) {
+  const b = $('#sheetBox'); b.innerHTML = ''; b.append(...content.flat());
+  $('#sheet').classList.add('on');
+}
+function closeSheet() { $('#sheet').classList.remove('on'); }
+$('#sheet').addEventListener('click', (e) => { if (e.target.id === 'sheet') closeSheet(); });
+
+const mi = (icon, label, fn) => h('button', { class: 'menu-item', onclick: () => { closeSheet(); fn(); } }, h('i', {}, icon), label);
+
+function openMenu() {
+  openSheet(h('h3', {}, '🎮 Game Studio 3D'),
+    mi('🆕', 'New project (templates)', newDialog),
+    mi('📂', 'My projects', projectsDialog),
+    mi('💾', 'Save now', async () => { await saveNow(); toast('Saved ✓'); }),
+    mi('📥', 'Import 3D model (GLB/OBJ/FBX/STL)', importModel),
+    mi('🚀', 'Export game (playable HTML)', exportGame),
+    mi('📤', 'Export project file (.json)', exportProject),
+    mi('🗂', 'Open project file', importProject),
+    mi('❓', 'Help & script API', showHelp),
+    h('div', { class: 'muted', style: 'text-align:center;margin-top:8px' }, 'Three.js renderer · cannon-es physics · offline'));
+}
+
+function newDialog() {
+  openSheet(h('h3', {}, 'New project'),
+    Object.entries(TEMPLATES).map(([k, t]) => h('button', { class: 'menu-item', onclick: async () => { closeSheet(); await openProject(t.make()); toast(t.label + ' ready'); } },
+      h('i', {}, t.label.split(' ')[0]), h('div', {}, h('b', {}, t.label.split(' ').slice(1).join(' ')), h('div', { class: 'muted' }, t.desc)))));
+}
+
+async function projectsDialog() {
+  await saveNow();
+  const list = await store.list();
+  const box = h('div');
+  const render = (items) => {
+    box.innerHTML = '';
+    if (!items.length) box.append(h('div', { class: 'empty' }, 'Koi project nahi'));
+    for (const it of items) {
+      box.append(h('div', { class: 'proj' },
+        h('img', { src: it.thumb || '', alt: '' }),
+        h('div', { class: 'info' }, h('b', {}, it.name + (it.id === projectId ? '  (open)' : '')), h('span', { class: 'muted' }, new Date(it.updated).toLocaleString())),
+        h('button', { class: 'btn small pri', onclick: async () => { closeSheet(); const p = await store.get(it.id); if (p) await openProject(p, it.id); } }, 'Open'),
+        h('button', { class: 'btn small danger', onclick: async () => {
+          if (!confirm(`"${it.name}" delete karein?`)) return;
+          await store.del(it.id);
+          if (it.id === projectId) { projectId = null; await openProject(TEMPLATES.empty.make()); }
+          render(await store.list());
+        } }, '🗑')));
+    }
+  };
+  render(list);
+  openSheet(h('h3', {}, '📂 My projects'), box);
+}
+
+const fileSafe = (s) => (s || 'game').replace(/[^\w\- ]+/g, '').trim().replace(/\s+/g, '_') || 'game';
+
+async function exportProject() {
+  editor.saveCam();
+  const ok = await saveFile(fileSafe(editor.project.name) + '.g3d.json', 'application/json', JSON.stringify(editor.project));
+  if (ok && !window.AndroidBridge) toast('Project file download ho gaya');
+}
+
+async function importProject() {
+  const [f] = await pickFiles('.json,application/json'); if (!f) return;
+  try {
+    const p = JSON.parse(await readText(f));
+    if (!Array.isArray(p.entities)) throw new Error('not a Game Studio project');
+    const base = newProject(p.name);
+    await openProject({ ...base, ...p, world: { ...base.world, ...(p.world || {}) } });
+    toast('Project open ho gaya ✓');
+  } catch (e) { toast('❌ Galat file: ' + e.message); }
+}
+
+async function exportGame() {
+  toast('Game build ho raha hai…', 6000);
+  try {
+    editor.saveCam();
+    const enc = async (u) => bufToB64(new TextEncoder().encode(await (await fetch(u)).text()).buffer);
+    const [engine, core, runtime] = await Promise.all([enc('js/vendor/engine.js'), enc('js/core.js'), enc('js/runtime.js')]);
+    const map = { imports: { engine: 'data:text/javascript;base64,' + engine, core: 'data:text/javascript;base64,' + core, runtime: 'data:text/javascript;base64,' + runtime } };
+    const proj = JSON.stringify(editor.project).replace(/</g, '\\u003c');
+    const title = (editor.project.name || 'Game').replace(/[<>&"]/g, '');
+    const html = `<!DOCTYPE html>
+<html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<title>${title}</title>
+<style>html,body{margin:0;height:100%;background:#000;overflow:hidden;overscroll-behavior:none}#wrap{position:fixed;inset:0}#c{width:100%;height:100%;display:block;touch-action:none}
+#load{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;color:#fff;font:700 22px system-ui;background:#0f1420;z-index:99}</style>
+<script type="importmap">${JSON.stringify(map)}<\/script>
+</head><body><div id="wrap"><canvas id="c"></canvas></div><div id="load">${title}</div>
+<script id="project" type="application/json">${proj}<\/script>
+<script type="module">
+import { Game } from 'runtime';
+const p = JSON.parse(document.getElementById('project').textContent);
+const g = new Game({ container: document.getElementById('wrap'), canvas: document.getElementById('c'), project: p, showExit: false });
+g.start().then(() => document.getElementById('load').remove());
+<\/script></body></html>`;
+    const ok = await saveFile(fileSafe(editor.project.name) + '.html', 'text/html', html);
+    if (ok && !window.AndroidBridge) toast('✓ Game export ho gaya: kisi bhi browser mein kholke khelo');
+  } catch (e) { console.error(e); toast('Export fail: ' + e.message); }
+}
+
+function showHelp() {
+  openSheet(h('h3', {}, '❓ Help'),
+    h('div', { class: 'muted' }, 'Viewport: 1 ungli = camera ghumao, 2 ungli = zoom + pan, tap = select. Gizmo ke teer/ring ko kheencho = move/rotate/scale. 🧲 snap, 🎯 focus.'),
+    h('h4', {}, 'Game banane ka tarika'),
+    h('div', { class: 'muted' }, '1) Ground (Static physics) aur ☀️ Sun daalo  2) 🏃 Player add karo  3) Coins, enemies, goal daalo  4) ▶ Play  5) ☰ → 🚀 Export game se HTML game file banao jo kisi bhi phone/PC browser mein chalegi.'),
+    h('h4', {}, 'Scripting'),
+    h('pre', { class: 'help' }, HELP));
+}
+
+// ---------------- boot ----------------
+(async () => {
+  try {
+    const cur = localStorage.getItem('gs.current');
+    let p = cur ? await store.get(cur).catch(() => null) : null;
+    if (p) await openProject(p, cur);
+    else await openProject(TEMPLATES.platformer.make());
+    setTab('add');
+    $('#boot').remove();
+    if (!cur) toast('▶ Play dabake demo game khelo!', 3500);
+  } catch (e) {
+    console.error(e);
+    const b = $('#boot'); b.classList.add('err');
+    b.querySelector('small').textContent = 'Error: ' + (e && e.message);
+  }
+})();
+
+window.addEventListener('beforeunload', () => { saveNow(); });
+document.addEventListener('visibilitychange', () => { if (document.hidden) saveNow(); });
