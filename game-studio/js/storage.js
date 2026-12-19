@@ -1,18 +1,22 @@
 // Project storage (IndexedDB), file import and file export (browser download or Android bridge).
-const DB = 'game-studio', STORE = 'projects';
+const DB = 'game-studio', STORE = 'projects', PREFABS = 'prefabs';
 
 function db() {
   return new Promise((res, rej) => {
-    const r = indexedDB.open(DB, 1);
-    r.onupgradeneeded = () => r.result.createObjectStore(STORE, { keyPath: 'id' });
+    const r = indexedDB.open(DB, 2);
+    r.onupgradeneeded = () => {
+      const d = r.result;
+      if (!d.objectStoreNames.contains(STORE)) d.createObjectStore(STORE, { keyPath: 'id' });
+      if (!d.objectStoreNames.contains(PREFABS)) d.createObjectStore(PREFABS, { keyPath: 'id' });
+    };
     r.onsuccess = () => res(r.result);
     r.onerror = () => rej(r.error);
   });
 }
-async function tx(mode, fn) {
+async function tx(mode, fn, name = STORE) {
   const d = await db();
   return new Promise((res, rej) => {
-    const t = d.transaction(STORE, mode); const st = t.objectStore(STORE);
+    const t = d.transaction(name, mode); const st = t.objectStore(name);
     const out = fn(st);
     t.oncomplete = () => res(out && 'result' in out ? out.result : out);
     t.onerror = () => rej(t.error);
@@ -24,6 +28,14 @@ export const store = {
   get: (id) => tx('readonly', (s) => s.get(id)).then((r) => (r ? JSON.parse(r.data) : null)),
   put: (id, project, thumb) => tx('readwrite', (s) => s.put({ id, name: project.name, updated: Date.now(), thumb, data: JSON.stringify(project) })),
   del: (id) => tx('readwrite', (s) => s.delete(id)),
+};
+
+// User's own reusable models ("My Library"), shared by all projects.
+export const prefabs = {
+  list: () => tx('readonly', (s) => s.getAll(), PREFABS).then((a) => (a || []).map(({ id, name, thumb, created }) => ({ id, name, thumb, created })).sort((a, b) => b.created - a.created)),
+  get: (id) => tx('readonly', (s) => s.get(id), PREFABS),
+  put: (pf) => tx('readwrite', (s) => s.put({ created: Date.now(), ...pf }), PREFABS),
+  del: (id) => tx('readwrite', (s) => s.delete(id), PREFABS),
 };
 
 export function pickFiles(accept, multiple = false) {

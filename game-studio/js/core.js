@@ -45,7 +45,7 @@ export function defaultEntity(type, extra = {}) {
   }
   if (type === 'camera') { e.pos = [0, 4, 10]; e.rot = [-15, 0, 0]; e.cam = { fov: 60 }; }
   if (type === 'text') { e.text = { value: 'Hello', size: 1 }; e.pos = [0, 1, 0]; e.mat.color = '#ffd166'; }
-  if (type === 'model') { e.mat = null; e.anim = ''; }
+  if (type === 'model') { e.mat = null; e.anim = ''; e.fit = true; e.parts = {}; e.mall = { on: false, color: '#ffffff', metal: 0, rough: 0.6, emissive: '#000000', emissiveI: 0, opacity: 1, map: null }; }
   return deepMerge(e, extra);
 }
 
@@ -152,17 +152,82 @@ async function parseModel(a) {
   } else if (ext === 'fbx') {
     obj = new FBXLoader().parse(buf, ''); clips = obj.animations || [];
   } else throw new Error('Unsupported model: ' + ext);
-  // normalise: centre on X/Z, sit on y=0, fit into ~2 units
+  // normalise: centre on X/Z, sit on y=0; "__fit" scales it into ~2 units (can be turned off)
+  obj.updateMatrixWorld(true);
   const box = new THREE.Box3().setFromObject(obj);
   const size = box.getSize(new THREE.Vector3());
   const k = 2 / Math.max(size.x, size.y, size.z, 1e-6);
   const holder = new THREE.Group();
   const c = box.getCenter(new THREE.Vector3());
   obj.position.sub(new THREE.Vector3(c.x, box.min.y, c.z));
-  const scaler = new THREE.Group(); scaler.scale.setScalar(k); scaler.add(obj);
+  const scaler = new THREE.Group(); scaler.name = '__fit'; scaler.userData.k = k; scaler.scale.setScalar(k); scaler.add(obj);
   holder.add(scaler);
   holder.traverse((o) => { if (o.isMesh) { o.castShadow = o.receiveShadow = true; } });
+  holder.userData.size = size.toArray();
   return { obj: holder, clips };
+}
+
+// Every mesh of a model is a "part" that can be recoloured, re-textured, hidden or nudged.
+function collectParts(inst) {
+  const parts = [];
+  inst.traverse((o) => {
+    if (!o.isMesh) return;
+    o.material = Array.isArray(o.material) ? o.material.map((m) => m.clone()) : o.material.clone();
+    const mats = [].concat(o.material);
+    const m0 = mats[0];
+    parts.push({
+      mesh: o, name: o.name || m0.name || `Part ${parts.length + 1}`, mats,
+      orig: mats.map((m) => ({
+        color: m.color ? '#' + m.color.getHexString() : '#ffffff', metal: m.metalness ?? 0, rough: m.roughness ?? 0.7,
+        emissive: m.emissive ? '#' + m.emissive.getHexString() : '#000000', emissiveI: m.emissiveIntensity ?? 1,
+        opacity: m.opacity ?? 1, transparent: !!m.transparent, map: m.map || null, wire: !!m.wireframe,
+      })),
+      basePos: o.position.clone(), baseQ: o.quaternion.clone(), baseScale: o.scale.clone(),
+    });
+  });
+  return parts;
+}
+
+export function partInfo(p, d) {
+  const o = p.orig[0], ov = (d.parts && d.parts[p.index]) || {};
+  return { ...o, ...(d.mall && d.mall.on ? stripOn(d.mall) : {}), ...ov };
+}
+const stripOn = (o) => { const { on, ...r } = o; return r; };
+
+function applyModel(root, d, lib) {
+  const fit = root.getObjectByName('__fit');
+  if (fit) fit.scale.setScalar(d.fit === false ? 1 : fit.userData.k);
+  const parts = root.userData.parts; if (!parts) return;
+  root.updateMatrixWorld(true);
+  const inv = new THREE.Matrix4().copy(root.matrixWorld).invert();
+  const all = d.mall && d.mall.on ? stripOn(d.mall) : null;
+  const v = new THREE.Vector3(), q = new THREE.Quaternion(), sc = new THREE.Vector3(), M = new THREE.Matrix4();
+  parts.forEach((p, i) => {
+    p.index = i;
+    const ov = (d.parts && d.parts[i]) || {};
+    p.mesh.visible = ov.visible !== false;
+    p.mats.forEach((m, j) => {
+      const o = { ...p.orig[j], ...(all || {}), ...ov };
+      if (m.color) m.color.set(o.color);
+      if ('metalness' in m) m.metalness = o.metal;
+      if ('roughness' in m) m.roughness = o.rough;
+      if (m.emissive) { m.emissive.set(o.emissive); m.emissiveIntensity = o.emissiveI; }
+      m.opacity = o.opacity; m.transparent = p.orig[j].transparent || o.opacity < 1;
+      m.wireframe = !!o.wire;
+      const tex = typeof o.map === 'string' ? lib && lib.texture(o.map) : o.map;
+      if (tex && typeof o.map === 'string') tex.repeat.set(o.repeat || 1, o.repeat || 1);
+      if (m.map !== tex) { m.map = tex || null; m.needsUpdate = true; }
+    });
+    // offsets are given in root (editor) units; convert into the mesh parent's space
+    const par = p.mesh.parent;
+    M.multiplyMatrices(inv, par.matrixWorld).decompose(v, q, sc);
+    const u = 1 / Math.max(sc.x, 1e-9);
+    const off = ov.pos || [0, 0, 0], rot = ov.rot || [0, 0, 0], s = ov.scale ?? 1;
+    p.mesh.position.copy(p.basePos).add(new THREE.Vector3(off[0], off[1], off[2]).applyQuaternion(q.clone().invert()).multiplyScalar(u));
+    p.mesh.quaternion.copy(p.baseQ).multiply(new THREE.Quaternion().setFromEuler(new THREE.Euler(rot[0] * DEG, rot[1] * DEG, rot[2] * DEG)));
+    p.mesh.scale.copy(p.baseScale).multiplyScalar(s);
+    p.mesh.castShadow = d.shadow.cast; p.mesh.receiveShadow = d.shadow.receive;
+  });
 }
 
 // ---------- build / apply ----------
@@ -188,6 +253,8 @@ export async function buildEntity(data, lib, editor) {
       inst.name = '__body';
       root.add(inst);
       root.userData.clips = m.clips;
+      root.userData.parts = collectParts(inst);
+      root.userData.size = m.obj.userData.size;
     } else {
       const ph = new THREE.Mesh(makeGeometry('box'), new THREE.MeshStandardMaterial({ color: 0xff4466, wireframe: true }));
       ph.name = '__body'; root.add(ph);
@@ -282,6 +349,8 @@ export function applyEntity(root, d, lib) {
     if (m.map !== tex) { m.map = tex; }
     m.needsUpdate = true;
     body.castShadow = d.shadow.cast; body.receiveShadow = d.shadow.receive;
+  } else if (body && d.type === 'model') {
+    applyModel(root, d, lib);
   } else if (body) {
     body.traverse((o) => { if (o.isMesh) { o.castShadow = d.shadow.cast; o.receiveShadow = d.shadow.receive; } });
   }

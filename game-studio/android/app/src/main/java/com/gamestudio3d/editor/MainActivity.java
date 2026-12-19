@@ -74,6 +74,7 @@ public class MainActivity extends Activity {
                 if (r != null) {
                     String p = request.getUrl().getPath();
                     if (p != null && (p.endsWith(".mjs") || p.endsWith(".js"))) r.setMimeType("text/javascript");
+                    else if (p != null && p.endsWith(".wasm")) r.setMimeType("application/wasm");
                 }
                 return r;
             }

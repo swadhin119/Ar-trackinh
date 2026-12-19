@@ -1,9 +1,11 @@
 // Game Studio 3D — UI shell: panels, inspector, menus, play mode, save/export.
 import { Editor } from './editor.js';
 import { Game } from 'runtime';
-import { TYPE_INFO, SHAPES, LIGHTS, uid, bufToB64, clone, newProject } from 'core';
+import { TYPE_INFO, SHAPES, LIGHTS, uid, bufToB64, clone, newProject, partInfo } from 'core';
 import { TEMPLATES } from './templates.js';
-import { store, pickFiles, readBuffer, readText, saveFile } from './storage.js';
+import { LIBRARY } from './library.js';
+import { importFiles, ACCEPT, MODEL_EXT } from './importer.js';
+import { store, prefabs, pickFiles, readText, saveFile } from './storage.js';
 
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
@@ -169,13 +171,31 @@ function renderAdd() {
     h('div', { class: 'grid' }, SHAPES.map((t) => tile(TYPE_INFO[t].icon, TYPE_INFO[t].label, () => addThing(t)))),
     h('h4', {}, 'Game Objects (ready behaviours)'),
     h('div', { class: 'grid' }, GAME_OBJECTS.map((g) => tile(g.icon, g.label, () => addThing(g.type, g.extra)))),
+    h('h4', {}, '📚 Model Library (har part customize ho sakta hai)'),
+    h('div', { class: 'grid' }, LIBRARY.map((it) => tile(it.icon, it.label, async () => {
+      const g = await editor.addGroup(it.label, it.make()); justAdded = true;
+      toast(`${it.icon} ${g.name} add ho gaya · dubara tap = part select`);
+    }))),
     h('h4', {}, 'Lights'),
     h('div', { class: 'grid' }, LIGHTS.map((t) => tile(TYPE_INFO[t].icon, TYPE_INFO[t].label, () => addThing(t)))),
     h('h4', {}, 'Import'),
     h('div', { class: 'grid' },
-      tile('📥', '3D Model (GLB, OBJ, FBX, STL)', importModel),
+      tile('📥', 'Any 3D model (GLB, GLTF, FBX, OBJ, DAE, STL, PLY, 3DS, 3MF, ZIP)', importModel),
       tile('🗂', 'Open project file', importProject)),
   );
+  const myLib = h('div', { class: 'grid' });
+  p.append(h('h4', {}, '⭐ My Library (saved models)'), myLib);
+  prefabs.list().then((items) => {
+    if (!items.length) { myLib.replaceWith(h('div', { class: 'muted' }, 'Koi object customize karke Props → "⭐ Save to My Library" dabao, wo yahan aayega aur har project mein use ho sakega.')); return; }
+    for (const it of items) {
+      const t = tile(it.thumb ? h('img', { src: it.thumb, style: 'width:56px;height:36px;object-fit:cover;border-radius:6px' }) : '⭐', it.name, () => placePrefab(it.id));
+      t.style.position = 'relative';
+      t.append(h('span', { style: 'position:absolute;top:2px;right:6px;font-size:14px;opacity:.7', onclick: async (e) => {
+        e.stopPropagation(); if (!confirm(`"${it.name}" library se hatayein?`)) return; await prefabs.del(it.id); renderAdd();
+      } }, '✕'));
+      myLib.append(t);
+    }
+  });
   const models = Object.entries(editor.project.assets).filter(([, a]) => a.kind === 'model');
   if (models.length) {
     p.append(h('h4', {}, 'My Models'), h('div', { class: 'grid' }, models.map(([id, a]) =>
@@ -184,37 +204,66 @@ function renderAdd() {
 }
 
 async function importModel() {
-  const files = await pickFiles('.glb,.gltf,.obj,.stl,.fbx', true);
-  for (const f of files) {
-    const ext = f.name.split('.').pop().toLowerCase();
-    if (!['glb', 'gltf', 'obj', 'stl', 'fbx'].includes(ext)) { toast('Ye format support nahi hai: ' + ext); continue; }
-    toast('Loading ' + f.name + '…', 8000);
-    const id = uid();
-    editor.project.assets[id] = { kind: 'model', name: f.name, ext, data: bufToB64(await readBuffer(f)) };
-    const m = await editor.lib.model(id);
-    if (!m) {
-      delete editor.project.assets[id]; editor.lib.forget(id);
-      toast('❌ Model load nahi hua (GLB use karo, textures embedded hon)'); continue;
+  const files = await pickFiles(ACCEPT, true);
+  if (!files.length) return;
+  const isMain = (f) => [...MODEL_EXT, 'zip'].includes(f.name.split('.').pop().toLowerCase());
+  const mains = files.filter(isMain), extras = files.filter((f) => !isMain(f));
+  if (!mains.length) { toast('❌ Koi 3D model file nahi chuni (.glb .fbx .obj .zip …)'); return; }
+  // one model + its resources, or several independent models
+  const sets = mains.length === 1 ? [files] : mains.map((m) => [m, ...extras]);
+  for (const set of sets) {
+    const label = set.find(isMain).name;
+    toast('⏳ ' + label + ' load ho raha hai…', 20000);
+    try {
+      const res = await importFiles(set);
+      const id = uid();
+      editor.project.assets[id] = { kind: 'model', name: res.name + '.glb', ext: 'glb', data: bufToB64(res.glb) };
+      const m = await editor.lib.model(id);
+      if (!m) { delete editor.project.assets[id]; editor.lib.forget(id); throw new Error('convert fail'); }
+      await addThing('model', { name: res.name, asset: id, pos: [0, 0, 0] });
+      toast(`✓ ${res.name}: ${res.parts} parts${res.clips ? `, ${res.clips} animations` : ''} · Props mein customize karo`, 3500);
+      setTab('props');
+    } catch (e) {
+      console.error(e);
+      toast('❌ ' + label + ': ' + (e.message || e), 4500);
     }
-    await addThing('model', { name: f.name.replace(/\.[^.]+$/, ''), asset: id, pos: [0, 0, 0] });
-    if (m.clips.length) toast(`✓ ${f.name}: ${m.clips.length} animation mili`);
   }
-  if (tab === 'add') renderAdd();
 }
 
-async function importTexture(d) {
-  const [f] = await pickFiles('image/*'); if (!f) return;
+async function placePrefab(id) {
+  const pf = await prefabs.get(id); if (!pf) return;
+  Object.assign(editor.project.assets, pf.assets || {});
+  const top = pf.entities.find((e) => !e.parent || !pf.entities.some((x) => x.id === e.parent));
+  if (pf.entities.length === 1) {
+    const { id: _i, parent: _p, ...rest } = clone(top);
+    const t = editor.orbit.target;
+    rest.pos = [Math.round(t.x * 2) / 2, top.pos[1], Math.round(t.z * 2) / 2];
+    await addThing(top.type, rest);
+  } else {
+    const kids = pf.entities.filter((e) => e !== top).map((e) => (e.parent === top.id ? { ...e, parent: null } : e));
+    await editor.addGroup(pf.name, kids);
+    const g = editor.sel; if (g) { g.rot = top.rot; g.scale = top.scale; editor.refresh(g.id, true); }
+  }
+  toast('⭐ ' + pf.name + ' add ho gaya');
+}
+
+// Pick an image, downscale it and store it as a project asset; returns the asset id.
+async function pickImageAsset() {
+  const [f] = await pickFiles('image/*'); if (!f) return null;
   const url = URL.createObjectURL(f);
   const img = await new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = rej; i.src = url; });
   const k = Math.min(1, 1024 / Math.max(img.width, img.height));
   const c = document.createElement('canvas'); c.width = Math.round(img.width * k); c.height = Math.round(img.height * k);
   c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
   URL.revokeObjectURL(url);
-  const png = f.type === 'image/png';
-  const mime = png ? 'image/png' : 'image/jpeg';
-  const data = c.toDataURL(mime, 0.85).split(',')[1];
+  const mime = f.type === 'image/png' ? 'image/png' : 'image/jpeg';
   const id = uid();
-  editor.project.assets[id] = { kind: 'image', name: f.name, mime, data };
+  editor.project.assets[id] = { kind: 'image', name: f.name, mime, data: c.toDataURL(mime, 0.85).split(',')[1] };
+  return id;
+}
+
+async function importTexture(d) {
+  const id = await pickImageAsset(); if (!id) return;
   d.mat.map = id;
   if (d.mat.color === '#7aa2ff') d.mat.color = '#ffffff';
   editor.refresh(d.id, true);
@@ -387,6 +436,7 @@ Keyboard (PC): WASD/Arrows = move, Space = jump, E = B button`;
 function renderInspector() {
   const p = $('#tab-props'); p.innerHTML = ''; tfInputs = null;
   const d = editor.sel;
+  if (editor.selected !== openPartOf) { openPart = null; openPartOf = editor.selected; editor.partPick = false; }
   if (!d) { p.append(h('div', { class: 'empty' }, 'Koi object select nahi hai.', h('br'), 'Viewport mein tap karo ya 🌲 Scene se chuno.')); return; }
   const root = editor.map.get(d.id);
   const rerender = () => renderInspector();
@@ -434,10 +484,13 @@ function renderInspector() {
     ));
   } else if (d.type === 'model') {
     const clips = root?.userData.clips || [];
+    const sz = root?.userData.size;
     p.append(sec('📦 Model', true,
       row('File', h('span', { class: 'muted' }, editor.project.assets[d.asset]?.name || 'missing')),
+      row('Auto size', checkIn(d, 'fit', d), h('span', { class: 'muted' }, d.fit === false && sz ? `original: ${sz.map((n) => +n.toFixed(2)).join(' × ')}` : 'fit in 2 m')),
       clips.length ? row('Animation', selectIn(d, 'anim', d, [['', 'Auto'], ...clips.map((c) => [c.name, c.name])])) : row('Animation', h('span', { class: 'muted' }, 'none')),
       row('Shadows', h('span', { class: 'muted' }, 'cast'), checkIn(d.shadow, 'cast', d), h('span', { class: 'muted', style: 'margin-left:10px' }, 'receive'), checkIn(d.shadow, 'receive', d))));
+    modelCustomizer(p, d, root);
   }
 
   if (d.light) {
@@ -507,9 +560,169 @@ function renderInspector() {
       h('button', { class: 'btn small', onclick: () => { if (!ta.value.trim()) { ta.value = SCRIPT_TEMPLATE; d.script = ta.value; commit(d); } } }, '✎ Template'),
       h('button', { class: 'btn small', onclick: showHelp }, '❓ API help'))));
 
+  p.append(sec('💾 Save / Share', false,
+    h('div', { class: 'muted' }, 'Is object (aur iske saare child parts) ko save karo, phir kisi bhi project mein ➕ Add → My Library se daalo.'),
+    h('div', { class: 'btns' },
+      h('button', { class: 'btn pri', onclick: () => saveToLibrary(d) }, '⭐ Save to My Library'),
+      h('button', { class: 'btn', onclick: () => exportGLB(d) }, '⤓ Export as GLB'))));
   p.append(h('div', { class: 'btns' },
     h('button', { class: 'btn', onclick: () => editor.duplicate() }, '⧉ Duplicate'),
     h('button', { class: 'btn danger', onclick: () => editor.remove() }, '🗑 Delete')));
+  if (openPart != null) setTimeout(() => $('#partEditor')?.scrollIntoView({ block: 'nearest', behavior: 'smooth' }), 50);
+}
+
+// ---------------- model customizer ----------------
+let openPart = null, openPartOf = null, partFilter = '';
+editor.addEventListener('part', (e) => { openPart = e.detail; openPartOf = editor.selected; setTab('props'); });
+
+function matControls(o, d, key, set) {
+  // o: current values; set(key, value, commitNow)
+  const c = (k) => { const i = h('input', { type: 'color', value: o[k] }); i.addEventListener('input', () => set(k, i.value)); i.addEventListener('change', () => set(k, i.value, true)); return i; };
+  const r = (k, min, max) => {
+    const v = h('span', { class: 'val' }, (+o[k]).toFixed(2));
+    const i = h('input', { type: 'range', min, max, step: 0.01, value: o[k] });
+    i.addEventListener('input', () => { v.textContent = (+i.value).toFixed(2); set(k, +i.value); });
+    i.addEventListener('change', () => set(k, +i.value, true));
+    return [i, v];
+  };
+  const texName = typeof o.map === 'string' ? (editor.project.assets[o.map]?.name || 'image') : o.map ? 'original' : 'none';
+  const wire = h('input', { type: 'checkbox' }); wire.checked = !!o.wire;
+  wire.addEventListener('change', () => set('wire', wire.checked, true));
+  return [
+    row('Color', c('color'), h('div', { class: 'sp' }), ...['#ffffff', '#ef4444', '#f59e0b', '#22c55e', '#3b82f6', '#111827'].map((col) =>
+      h('button', { style: `width:20px;height:20px;border-radius:50%;border:1px solid #fff4;background:${col};padding:0;flex:0 0 20px`, onclick: () => { set('color', col, true); renderInspector(); } }))),
+    row('Metal', ...r('metal', 0, 1)),
+    row('Rough', ...r('rough', 0, 1)),
+    row('Glow', c('emissive'), ...r('emissiveI', 0, 4)),
+    row('Opacity', ...r('opacity', 0, 1)),
+    row('Texture', h('span', { class: 'muted', style: 'flex:1;overflow:hidden;text-overflow:ellipsis' }, texName),
+      h('button', { class: 'btn small', onclick: async () => { const id = await pickImageAsset(); if (id) { set('map', id, true); renderInspector(); } } }, '🖼 Pick'),
+      h('button', { class: 'btn small', title: 'Texture hatao', onclick: () => { set('map', null, true); renderInspector(); } }, '✕')),
+    typeof o.map === 'string' ? row('Tiling', (() => { const i = h('input', { type: 'number', min: 1, step: 1, value: o.repeat || 1 }); i.addEventListener('change', () => set('repeat', +i.value || 1, true)); return i; })()) : null,
+    row('Wireframe', wire),
+  ];
+}
+
+function modelCustomizer(p, d, root) {
+  d.parts = d.parts || {};
+  d.mall = d.mall || { on: false, color: '#ffffff', metal: 0, rough: 0.6, emissive: '#000000', emissiveI: 0, opacity: 1, map: null };
+  const parts = root?.userData.parts || [];
+
+  // whole-model override
+  const onBox = h('input', { type: 'checkbox' }); onBox.checked = !!d.mall.on;
+  onBox.addEventListener('change', () => { d.mall.on = onBox.checked; commit(d); renderInspector(); });
+  const setAll = (k, v, now) => { d.mall[k] = v; now ? commit(d) : live(d); };
+  p.append(sec('🎨 Whole model look', !!d.mall.on,
+    row('Override all', onBox, h('span', { class: 'muted' }, 'poore model pe ek hi look')),
+    d.mall.on ? matControls(d.mall, d, 'mall', setAll) : null));
+
+  // parts
+  const box = sec(`🧩 Parts (${parts.length})`, openPart != null || parts.length <= 12);
+  const pick = h('button', { class: 'btn small' + (editor.partPick ? ' pri' : '') , onclick: () => {
+    editor.partPick = !editor.partPick; openPartOf = editor.selected;
+    toast(editor.partPick ? '👆 Ab model pe tap karo: jo part tap karoge wo khulega' : 'Part pick OFF'); renderInspector();
+  } }, editor.partPick ? '👆 Tap-to-pick: ON' : '👆 Tap model to pick part');
+  box.append(h('div', { class: 'btns' }, pick,
+    h('button', { class: 'btn small', onclick: () => { if (!confirm('Saare parts ka customization reset karein?')) return; d.parts = {}; d.mall.on = false; openPart = null; commit(d); renderInspector(); } }, '↺ Reset all')));
+  if (parts.length > 12) {
+    const f = h('input', { type: 'text', placeholder: '🔍 part ka naam…', value: partFilter, style: 'width:100%;margin-bottom:6px;background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:7px' });
+    f.addEventListener('input', () => { partFilter = f.value; renderList(); });
+    box.append(f);
+  }
+  const list = h('div');
+  box.append(list);
+  const renderList = () => {
+    list.innerHTML = '';
+    const q = partFilter.trim().toLowerCase();
+    let shown = 0;
+    parts.forEach((pt, i) => {
+      if (q && !pt.name.toLowerCase().includes(q)) return;
+      if (++shown > 150) return;
+      const info = partInfo(pt, d);
+      const ov = d.parts[i] || {};
+      const changed = Object.keys(ov).length > 0;
+      const eye = h('button', { class: 'eye', onclick: (e) => {
+        e.stopPropagation(); const o = d.parts[i] = d.parts[i] || {};
+        if (o.visible === false) delete o.visible; else o.visible = false;
+        if (!Object.keys(o).length) delete d.parts[i];
+        commit(d); renderInspector();
+      } }, ov.visible === false ? '🙈' : '👁');
+      const rowEl = h('div', { class: 'node' + (openPart === i ? ' sel' : '') + (ov.visible === false ? ' hidden' : ''), onclick: () => {
+        openPart = openPart === i ? null : i; openPartOf = editor.selected;
+        if (openPart != null) editor.highlightPart(d.id, i);
+        renderInspector();
+      } },
+        h('span', { style: `width:16px;height:16px;border-radius:4px;flex:0 0 16px;border:1px solid #fff3;background:${info.color}` }),
+        h('span', { class: 'nm' }, pt.name, changed ? '  ✎' : ''), eye);
+      list.append(rowEl);
+      if (openPart === i) list.append(partEditor(d, pt, i));
+    });
+    if (shown > 150) list.append(h('div', { class: 'muted' }, `+${shown - 150} aur… search se dhoondo`));
+    if (!parts.length) list.append(h('div', { class: 'muted' }, 'Model load nahi hua.'));
+  };
+  renderList();
+  p.append(box);
+}
+
+function partEditor(d, pt, i) {
+  const ov = () => (d.parts[i] = d.parts[i] || {});
+  const info = partInfo(pt, d);
+  const set = (k, v, now) => { ov()[k] = v; now ? commit(d) : live(d); };
+  const vec = (k, step, def) => {
+    const cur = (d.parts[i] && d.parts[i][k]) || def;
+    return h('div', { class: 'vec' }, [0, 1, 2].map((a) => {
+      const inp = h('input', { type: 'number', step, inputmode: 'decimal', value: cur[a] });
+      inp.addEventListener('input', () => { const v = parseFloat(inp.value); if (!isFinite(v)) return; const arr = ov()[k] = [...((d.parts[i] && d.parts[i][k]) || def)]; arr[a] = v; live(d); });
+      inp.addEventListener('change', () => commit(d));
+      return inp;
+    }));
+  };
+  const sc = h('input', { type: 'number', step: 0.1, min: 0.01, inputmode: 'decimal', value: (d.parts[i] && d.parts[i].scale) ?? 1 });
+  sc.addEventListener('input', () => { const v = parseFloat(sc.value); if (isFinite(v) && v > 0) set('scale', v); });
+  sc.addEventListener('change', () => commit(d));
+  return h('div', { id: 'partEditor', class: 'sec', style: 'margin:4px 0 10px;border-color:var(--accent)' },
+    h('div', { style: 'font-weight:700;margin-bottom:4px' }, '✎ ' + pt.name),
+    matControls(info, d, 'part', set),
+    row('Move', vec('pos', 0.05, [0, 0, 0])),
+    row('Rotate °', vec('rot', 5, [0, 0, 0])),
+    row('Size', sc),
+    h('div', { class: 'btns' },
+      h('button', { class: 'btn small', onclick: () => { delete d.parts[i]; commit(d); renderInspector(); } }, '↺ Reset part'),
+      h('button', { class: 'btn small', onclick: () => {
+        const src = d.parts[i] || {}; const { pos, rot, scale, visible, ...look } = src; void pos; void rot; void scale; void visible;
+        (editor.map.get(d.id)?.userData.parts || []).forEach((_, j) => { if (j !== i) d.parts[j] = { ...(d.parts[j] || {}), ...look }; });
+        commit(d); renderInspector(); toast('Look saare parts pe lag gaya');
+      } }, '⇉ Apply look to all parts')));
+}
+
+async function saveToLibrary(d) {
+  const name = prompt('Library mein kis naam se save karein?', d.name);
+  if (!name) return;
+  const ids = editor.subtree(d.id);
+  const entities = ids.map((id) => clone(editor.entity(id)));
+  entities[0].parent = null;
+  const used = new Set();
+  const scan = (o) => { if (!o || typeof o !== 'object') return; for (const k in o) { const v = o[k]; if ((k === 'asset' || k === 'map') && typeof v === 'string') used.add(v); else scan(v); } };
+  entities.forEach(scan);
+  const assets = {}; for (const a of used) if (editor.project.assets[a]) assets[a] = editor.project.assets[a];
+  const thumb = editor.objectThumbnail(d.id);
+  await prefabs.put({ id: uid(), name, entities, assets, thumb });
+  toast('⭐ "' + name + '" My Library mein save ho gaya');
+}
+
+async function exportGLB(d) {
+  try {
+    const { GLTFExporter } = await import('engine');
+    const root = editor.map.get(d.id);
+    const copy = root.clone(true);
+    const drop = []; copy.traverse((o) => { if (o.userData.helper) drop.push(o); });
+    drop.forEach((o) => o.removeFromParent());
+    copy.position.set(0, 0, 0); copy.quaternion.identity();
+    const clips = root.userData.clips || [];
+    const glb = await new GLTFExporter().parseAsync(copy, { binary: true, animations: clips });
+    await saveFile(fileSafe(d.name) + '.glb', 'model/gltf-binary', new Blob([glb], { type: 'model/gltf-binary' }));
+    if (!window.AndroidBridge) toast('⤓ ' + d.name + '.glb download ho gaya');
+  } catch (e) { console.error(e); toast('GLB export fail: ' + e.message); }
 }
 
 function swatches(m, d) {
@@ -717,6 +930,8 @@ g.start().then(() => document.getElementById('load').remove());
 function showHelp() {
   openSheet(h('h3', {}, '❓ Help'),
     h('div', { class: 'muted' }, 'Viewport: 1 ungli = camera ghumao, 2 ungli = zoom + pan, tap = select. Gizmo ke teer/ring ko kheencho = move/rotate/scale. 🧲 snap, 🎯 focus.'),
+    h('h4', {}, '3D model customize karna'),
+    h('div', { class: 'muted' }, '➕ Add → "Any 3D model" se GLB/GLTF/FBX/OBJ/DAE/STL/PLY/3DS/3MF ya ZIP (jaise Sketchfab download) chuno. GLTF/OBJ ke saath unki .bin/.mtl/texture files bhi ek saath select karo. Phir 🔧 Props → 🧩 Parts mein har part ka color, texture, glow, visibility, position/rotation/size badlo, ya "👆 Tap model to pick part" se seedha model pe tap karo. 📚 Model Library ke models pe pehla tap = poora group, dusra tap = us part ko select. Customize karke "⭐ Save to My Library" ya "⤓ Export as GLB".'),
     h('h4', {}, 'Game banane ka tarika'),
     h('div', { class: 'muted' }, '1) Ground (Static physics) aur ☀️ Sun daalo  2) 🏃 Player add karo  3) Coins, enemies, goal daalo  4) ▶ Play  5) ☰ → 🚀 Export game se HTML game file banao jo kisi bhi phone/PC browser mein chalegi.'),
     h('h4', {}, 'Scripting'),

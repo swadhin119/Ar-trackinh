@@ -18,7 +18,15 @@ Browser mein chalane ke liye: `cd game-studio && python3 -m http.server 8000` �
 
 ## Features
 - **3D shapes:** cube, sphere, cylinder, cone, capsule, torus, plane, pyramid, ramp, gem, 3D text
-- **Model import:** GLB / GLTF (embedded), OBJ, FBX, STL. GLB/FBX ki animations bhi chalti hain (idle/run/jump apne aap)
+- **Koi bhi 3D model import:** GLB, GLTF (+ .bin + textures), FBX, OBJ (+ MTL + textures), DAE (Collada), STL, PLY, 3DS, 3MF,
+  ya pura **.zip** (jaise Sketchfab download). Draco/Meshopt compressed GLB bhi. Import ke waqt sab ek self-contained GLB mein
+  convert hota hai, isliye exported game mein bhi chalta hai. Animations bhi aati hain (idle/run/jump apne aap)
+- **Model customization:** har part (mesh) ka color, metal, roughness, glow, opacity, texture, wireframe, hide/show,
+  aur part ko move/rotate/resize karna. "Tap model to pick part" se model pe tap karke part chuno. "Whole model look"
+  se poore model pe ek look. Auto-size ya original size
+- **📚 Model Library:** Tree, Pine, House, Car, Character, Robot, Rock, Barrel, Fence, Street Lamp, Mushroom, Cloud, Tower,
+  Bench, Rocket, Flower: sab editable parts se bane (pehla tap = group, dusra tap = part)
+- **⭐ My Library:** customize kiya hua object save karo aur kisi bhi project mein dubara use karo · **⤓ Export as GLB**
 - **Lights:** Sun (shadows ke saath), Point, Spot, Sky light · sky gradient, fog, reflections, exposure
 - **Editor:** tap se select, gizmo se move/rotate/scale, snap, local/world axes, focus, duplicate, delete,
   undo/redo, parent-child hierarchy, materials (color, metal, rough, glow, opacity, texture image, wireframe)
@@ -42,6 +50,8 @@ Browser mein chalane ke liye: `cd game-studio && python3 -m http.server 8000` �
 ```
 index.html, css/studio.css
 js/vendor/engine.js   # three.js r187 + addons + cannon-es (esbuild bundle, see engine.entry.js)
+js/importer.js        # any-format model import -> GLB (zip, multi-file, draco)
+js/library.js         # built-in model library
 js/core.js            # entity model, geometry, materials, lights, model loading (editor + runtime)
 js/runtime.js         # game runtime: physics, behaviours, scripts, input, HUD
 js/editor.js          # viewport, selection, gizmo, undo/redo

@@ -94,6 +94,25 @@ export class Editor extends EventTarget {
     return d;
   }
 
+  // Add a ready-made group (library item or saved prefab). children: entities whose
+  // parent is null are attached to a new Empty group; deeper links are kept.
+  async addGroup(name, children, opts = {}) {
+    const t = this.orbit.target;
+    const grp = defaultEntity('empty', { name: this.uniqueName(name), pos: [snapN(t.x, 0.5), 0, snapN(t.z, 0.5)] });
+    const idMap = new Map(children.map((c) => [c.id, uid()]));
+    const ents = [grp];
+    for (const c0 of children) {
+      const c = clone(c0); c.id = idMap.get(c0.id);
+      c.parent = c0.parent && idMap.has(c0.parent) ? idMap.get(c0.parent) : grp.id;
+      ents.push(c);
+    }
+    this.project.entities.push(...ents);
+    await this.rebuild();
+    this.commit('add');
+    this.select(grp.id);
+    return grp;
+  }
+
   uniqueName(base) {
     const names = new Set(this.project.entities.map((e) => e.name));
     if (!names.has(base)) return base;
@@ -178,6 +197,15 @@ export class Editor extends EventTarget {
     this.emit('select');
   }
 
+  highlightPart(id, idx) {
+    const r = this.map.get(id), p = r?.userData.parts?.[idx];
+    if (!p) return;
+    if (!this.partBox) { this.partBox = new THREE.BoxHelper(undefined, 0xffd166); this.partBox.material.depthTest = false; this.partBox.renderOrder = 999; }
+    this.scene.add(this.partBox);
+    this.partBox.setFromObject(p.mesh); this.partBox.visible = true;
+    clearTimeout(this._pbT); this._pbT = setTimeout(() => { this.partBox.visible = false; }, 1800);
+  }
+
   setMode(m) { this.gizmo.setMode(m); this.mode = m; }
   setSpace(s) { this.gizmo.setSpace(s); }
   setSnap(on) {
@@ -231,12 +259,21 @@ export class Editor extends EventTarget {
       v.set(((e.clientX - rect.left) / rect.width) * 2 - 1, -((e.clientY - rect.top) / rect.height) * 2 + 1);
       ray.setFromCamera(v, this.camera);
       const hits = ray.intersectObjects([...this.map.values()], true).filter((h) => h.object.visible && !h.object.isLine && !h.object.isPoints);
-      let id = null;
-      for (const h of hits) {
-        let n = h.object; while (n && !n.userData.id) n = n.parent;
-        if (n) { id = n.userData.id; break; }
+      const hit = hits.find((h) => { let n = h.object; while (n && !n.userData.id) n = n.parent; return !!n; });
+      if (!hit) { this.select(null); return; }
+      // chain of entity ids from the tapped part up to its top-level group
+      const chain = [];
+      for (let n = hit.object; n; n = n.parent) if (n.userData.id) chain.push(n.userData.id);
+      const leaf = chain[0], top = chain[chain.length - 1];
+      if (this.partPick && this.selected === leaf && this.sel?.type === 'model') {
+        const parts = this.map.get(leaf).userData.parts || [];
+        const idx = parts.findIndex((p) => p.mesh === hit.object);
+        if (idx >= 0) { this.highlightPart(leaf, idx); this.emit('part', idx); }
+        return;
       }
-      this.select(id);
+      // first tap selects the whole group, tapping again goes one level deeper
+      const k = chain.indexOf(this.selected);
+      this.select(k > 0 ? chain[k - 1] : top);
     });
   }
 
@@ -297,6 +334,29 @@ export class Editor extends EventTarget {
     return c.toDataURL('image/jpeg', 0.7);
   }
 
+  // Render just one object (and its children), framed, for library thumbnails.
+  objectThumbnail(id) {
+    const r = this.map.get(id); if (!r) return this.thumbnail();
+    const hidden = [];
+    for (const [, o] of this.map) if (o !== r && !isAncestor(r, o) && !isAncestor(o, r) && o.visible) { o.visible = false; hidden.push(o); }
+    const extra = [this.grid, this.gizmoHelper, this.selBox, this.partBox].filter((x) => x && x.visible);
+    extra.forEach((x) => (x.visible = false));
+    const box = new THREE.Box3().setFromObject(r);
+    const c = box.getCenter(new THREE.Vector3()), rad = Math.max(box.getSize(new THREE.Vector3()).length() / 2, 0.3);
+    const cam = new THREE.PerspectiveCamera(40, 240 / 150, 0.01, 1000);
+    cam.position.copy(c).add(new THREE.Vector3(1, 0.7, 1.2).normalize().multiplyScalar(rad / Math.sin(20 * DEG) * 1.05));
+    cam.lookAt(c);
+    const W = this.renderer.domElement.width, H = this.renderer.domElement.height;
+    this.renderer.setViewport(0, 0, 240 / this.renderer.getPixelRatio(), 150 / this.renderer.getPixelRatio());
+    this.renderer.setScissorTest(false);
+    this.renderer.render(this.scene, cam);
+    const out = document.createElement('canvas'); out.width = 240; out.height = 150;
+    out.getContext('2d').drawImage(this.renderer.domElement, 0, H - 150, 240, 150, 0, 0, 240, 150);
+    this.renderer.setViewport(0, 0, W / this.renderer.getPixelRatio(), H / this.renderer.getPixelRatio());
+    hidden.forEach((o) => (o.visible = true)); extra.forEach((x) => (x.visible = true));
+    return out.toDataURL('image/jpeg', 0.75);
+  }
+
   pause(on) {
     this.paused = on;
     this.orbit.enabled = !on; this.gizmo.enabled = !on;
@@ -304,4 +364,5 @@ export class Editor extends EventTarget {
   }
 }
 
+function isAncestor(a, b) { for (let n = b.parent; n; n = n.parent) if (n === a) return true; return false; }
 function snapN(n, s) { return Math.round(n / s) * s; }
