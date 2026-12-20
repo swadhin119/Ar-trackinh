@@ -1,8 +1,10 @@
 // Game Studio 3D — UI shell: panels, inspector, menus, play mode, save/export.
 import { Editor } from './editor.js';
-import { Game } from 'runtime';
-import { TYPE_INFO, SHAPES, LIGHTS, uid, bufToB64, clone, newProject, partInfo, defaultEntity } from 'core';
+import { Game, Sound, MUSIC_LIST, AMBIENT_LIST, SFX_EVENTS } from 'runtime';
+import { TYPE_INFO, SHAPES, LIGHTS, uid, bufToB64, clone, newProject, partInfo, defaultEntity, normalizeProject, serializeProject, loadProjectJSON, syncLevels, FX_PRESETS, generateTerrain, autoPaint, terrainGrid, defaultWorld } from 'core';
 import { TEMPLATES } from './templates.js';
+import { testGame, applyFix } from './tester.js';
+import { buildAPK, packageName } from './apk.js';
 import { LIBRARY } from './library.js';
 import { importFiles, ACCEPT, MODEL_EXT } from './importer.js';
 import { askClaude, localAssistant, describeError, MODELS, DEFAULT_MODEL } from './assistant.js';
@@ -60,6 +62,7 @@ async function openProject(p, id = uid()) {
   if (projectId) await saveNow();
   projectId = id;
   p.assets = p.assets || {};
+  normalizeProject(p);
   await editor.load(p);
   $('#projName').value = p.name;
   localStorage.setItem('gs.current', id);
@@ -111,7 +114,7 @@ $('#tDel').addEventListener('click', () => editor.sel ? editor.remove() : toast(
 $('#btnUndo').addEventListener('click', () => editor.undo());
 $('#btnRedo').addEventListener('click', () => editor.redo());
 $('#projName').addEventListener('change', (e) => { editor.project.name = e.target.value.trim() || 'My Game'; scheduleSave(); });
-$('#btnPlay').addEventListener('click', () => play());
+$('#btnPlay').addEventListener('click', () => play(false));
 $('#btnMenu').addEventListener('click', () => openMenu());
 
 window.addEventListener('keydown', (e) => {
@@ -158,6 +161,13 @@ const GAME_OBJECTS = [
   { icon: '🦘', label: 'Bounce Pad', type: 'cylinder', extra: { name: 'Bounce Pad', pos: [0, 0.1, 0], scale: [2, 0.2, 2], mat: { color: '#22d3ee', emissive: '#0891b2', emissiveI: 0.6 }, physics: { body: 'static' }, beh: { bounce: { power: 16 } } } },
   { icon: '📦', label: 'Physics Crate', type: 'box', extra: { name: 'Crate', pos: [0, 2, 0], mat: { color: '#b08968' }, physics: { body: 'dynamic', mass: 1 } } },
   { icon: '🏀', label: 'Physics Ball', type: 'sphere', extra: { name: 'Ball', pos: [0, 3, 0], mat: { color: '#f97316' }, physics: { body: 'dynamic', mass: 1, bounce: 0.7 } } },
+  { icon: '🔫', label: 'Gun Player', type: 'capsule', extra: { name: 'Player', pos: [0, 1, 0], mat: { color: '#0ea5e9' }, beh: { player: { speed: 6, jump: 9, camDist: 8, cam: 'third', gun: true, fireRate: 0.25, damage: 1, ammo: 0 } } } },
+  { icon: '🏎', label: 'Race Car', lib: 'Car', group: { beh: { vehicle: { speed: 20, accel: 11, turn: 2.2, grip: 0.85, camDist: 9 } } } },
+  { icon: '🎯', label: 'Target / Destructible', type: 'box', extra: { name: 'Target', pos: [0, 0.6, 0], scale: [1.2, 1.2, 1.2], mat: { color: '#f43f5e' }, physics: { body: 'static' }, beh: { health: { hp: 3, score: 10, bar: true } } } },
+  { icon: '❤️', label: 'Health Pack', type: 'box', extra: { name: 'Health Pack', pos: [0, 0.5, 0], scale: [0.6, 0.6, 0.6], mat: { color: '#ef4444', emissive: '#b91c1c', emissiveI: 0.5 }, beh: { pickup: { kind: 'health', amount: 30 }, rotate: { x: 0, y: 90, z: 0 } } } },
+  { icon: '🧰', label: 'Ammo Box', type: 'box', extra: { name: 'Ammo', pos: [0, 0.4, 0], scale: [0.7, 0.45, 0.45], mat: { color: '#65a30d' }, beh: { pickup: { kind: 'ammo', amount: 15 }, rotate: { x: 0, y: 90, z: 0 } } } },
+  { icon: '⚡', label: 'Speed Boost', type: 'icosa', extra: { name: 'Speed Boost', pos: [0, 0.8, 0], scale: [0.6, 0.6, 0.6], mat: { color: '#facc15', emissive: '#eab308', emissiveI: 1 }, beh: { pickup: { kind: 'speed', amount: 6 }, rotate: { x: 0, y: 120, z: 0 } } } },
+  { icon: '🛡', label: 'Shield', type: 'sphere', extra: { name: 'Shield', pos: [0, 0.8, 0], scale: [0.6, 0.6, 0.6], mat: { color: '#38bdf8', emissive: '#0284c7', emissiveI: 0.8, opacity: 0.8 }, beh: { pickup: { kind: 'shield', amount: 6 } } } },
   { icon: '🎥', label: 'Camera', type: 'camera', extra: {} },
   { icon: '🔤', label: '3D Text', type: 'text', extra: {} },
   { icon: '✚', label: 'Empty', type: 'empty', extra: {} },
@@ -167,26 +177,48 @@ async function addThing(type, extra) {
   const d = await editor.add(type, clone(extra || {}));
   justAdded = true;
   toast(`${TYPE_INFO[type]?.icon || ''} ${d.name} add ho gaya`);
+  return d;
 }
+
+async function addLibrary(it, groupExtra) {
+  let kids = it.make();
+  if (groupExtra?.beh?.vehicle) kids = kids.map((k) => ({ ...k, physics: { ...k.physics, body: 'none' } })); // the car body moves as one
+  const g = await editor.addGroup(groupExtra?.name || it.label, kids);
+  if (groupExtra) { Object.assign(g, clone(groupExtra), { name: g.name }); editor.refresh(g.id, true); }
+  justAdded = true;
+  toast(`${it.icon} ${g.name} add ho gaya · dubara tap = part select`);
+}
+
+const FX_TILES = [['fire', '🔥', 'Fire'], ['smoke', '💨', 'Smoke'], ['sparkle', '✨', 'Sparkle'], ['magic', '🔮', 'Magic'], ['fountain', '⛲', 'Fountain'], ['explosion', '💥', 'Explosion'], ['rain', '🌧', 'Rain area'], ['snow', '❄️', 'Snow area'], ['dust', '🌫', 'Dust']];
+let libCat = localStorage.getItem('gs.libCat') || 'Nature';
 
 function renderAdd() {
   const p = $('#tab-add'); p.innerHTML = '';
   const tile = (icon, label, fn) => h('button', { class: 'tile', onclick: fn }, h('b', {}, icon), label);
+  const cats = [...new Set(LIBRARY.map((l) => l.cat || 'Other'))];
+  const libGrid = h('div', { class: 'grid' });
+  const drawLib = () => { libGrid.innerHTML = ''; LIBRARY.filter((l) => (l.cat || 'Other') === libCat).forEach((it) => libGrid.append(tile(it.icon, it.label, () => addLibrary(it)))); };
+  const catBar = h('div', { class: 'chips-row' }, cats.map((c) => h('button', { class: 'chip' + (c === libCat ? ' on' : ''), onclick: (e) => { libCat = c; localStorage.setItem('gs.libCat', c); $$('.chips-row .chip', p).forEach((x) => x.classList.toggle('on', x === e.currentTarget)); drawLib(); } }, c)));
+  drawLib();
   p.append(
     h('h4', {}, '3D Shapes'),
     h('div', { class: 'grid' }, SHAPES.map((t) => tile(TYPE_INFO[t].icon, TYPE_INFO[t].label, () => addThing(t)))),
     h('h4', {}, 'Game Objects (ready behaviours)'),
-    h('div', { class: 'grid' }, GAME_OBJECTS.map((g) => tile(g.icon, g.label, () => addThing(g.type, g.extra)))),
-    h('h4', {}, '📚 Model Library (har part customize ho sakta hai)'),
-    h('div', { class: 'grid' }, LIBRARY.map((it) => tile(it.icon, it.label, async () => {
-      const g = await editor.addGroup(it.label, it.make()); justAdded = true;
-      toast(`${it.icon} ${g.name} add ho gaya · dubara tap = part select`);
-    }))),
+    h('div', { class: 'grid' }, GAME_OBJECTS.map((g) => tile(g.icon, g.label, () => (g.lib ? addLibrary(LIBRARY.find((l) => l.label === g.lib), { name: g.label, ...g.group }) : addThing(g.type, g.extra))))),
+    h('h4', {}, `📚 Model Library (${LIBRARY.length} models, har part customize ho sakta hai)`),
+    catBar, libGrid,
+    h('h4', {}, '⛰ Terrain · ✨ Effects · 🔊 Sound'),
+    h('div', { class: 'grid' },
+      tile('⛰', 'Terrain (hills)', async () => { const d = await addThing('terrain', { pos: [0, 0, 0] }); generateTerrain(d.terrain, 'hills', 5); editor.refresh(d.id, true); setTab('props'); }),
+      tile('🏝', 'Island terrain', async () => { const d = await addThing('terrain', { pos: [0, 0, 0], name: 'Island' }); generateTerrain(d.terrain, 'island', 6); editor.refresh(d.id, true); }),
+      ...FX_TILES.map(([k, icon, label]) => tile(icon, label, () => addThing('particles', { name: label, fx: { ...FX_PRESETS[k], preset: k, on: true }, pos: [0, k === 'rain' || k === 'snow' ? 0 : 0.5, 0] }))),
+      tile('🔊', 'Sound Source', () => addThing('audio'))),
     h('h4', {}, 'Lights'),
     h('div', { class: 'grid' }, LIGHTS.map((t) => tile(TYPE_INFO[t].icon, TYPE_INFO[t].label, () => addThing(t)))),
     h('h4', {}, 'Import'),
     h('div', { class: 'grid' },
       tile('📥', 'Any 3D model (GLB, GLTF, FBX, OBJ, DAE, STL, PLY, 3DS, 3MF, ZIP)', importModel),
+      tile('🎵', 'Sound / music file (MP3, WAV, OGG)', async () => { const id = await pickAudioAsset(); if (id) toast('🎵 Sound add ho gaya: World → 🔊 Sound mein use karo'); }),
       tile('🗂', 'Open project file', importProject)),
   );
   const myLib = h('div', { class: 'grid' });
@@ -268,6 +300,18 @@ async function pickImageAsset() {
   return id;
 }
 
+// Pick a sound file and keep it in the project (base64). Returns the asset id.
+async function pickAudioAsset() {
+  const [f] = await pickFiles('audio/*,.mp3,.wav,.ogg,.m4a'); if (!f) return null;
+  if (f.size > 8 * 1024 * 1024) { toast('❌ File bahut badi hai (8 MB max). Chhota MP3 lo.'); return null; }
+  const buf = await f.arrayBuffer();
+  const id = uid();
+  editor.project.assets[id] = { kind: 'audio', name: f.name, mime: f.type || 'audio/mpeg', data: bufToB64(buf) };
+  scheduleSave();
+  return id;
+}
+const audioAssets = () => Object.entries(editor.project.assets).filter(([, a]) => a.kind === 'audio');
+
 async function importTexture(d) {
   const id = await pickImageAsset(); if (!id) return;
   d.mat.map = id;
@@ -279,7 +323,12 @@ async function importTexture(d) {
 // ---------------- SCENE tree ----------------
 function renderTree() {
   const p = $('#tab-scene'); p.innerHTML = '';
-  const ents = editor.project.entities;
+  const ents = editor.project.entities, P = editor.project;
+  if (P.levels && P.levels.length > 1) {
+    const ls = h('select', { style: 'flex:1' }, P.levels.map((l, i) => h('option', { value: i, selected: i === P.level }, `🗺 ${i + 1}. ${l.name}`)));
+    ls.addEventListener('change', () => switchLevel(+ls.value));
+    p.append(h('div', { class: 'row', style: 'margin:6px 8px' }, ls));
+  }
   if (!ents.length) { p.append(h('div', { class: 'empty' }, 'Scene khali hai. ➕ Add tab se objects daalo.')); return; }
   const kids = new Map();
   for (const e of ents) { const k = e.parent && ents.some((x) => x.id === e.parent) ? e.parent : null; if (!kids.has(k)) kids.set(k, []); kids.get(k).push(e); }
@@ -313,6 +362,7 @@ function behBadges(e) {
   const b = e.beh || {}; const s = [];
   if (b.player) s.push('🏃'); if (b.collect) s.push('⭐'); if (b.hazard) s.push('☠️'); if (b.goal) s.push('🏁');
   if (b.move) s.push('↔'); if (b.rotate) s.push('🔄'); if (b.follow) s.push('👾'); if (b.bounce) s.push('🦘');
+  if (b.vehicle) s.push('🚗'); if (b.ai) s.push('🧠'); if (b.health) s.push('❤️'); if (b.pickup) s.push('🎁');
   if (e.physics && e.physics.body !== 'none') s.push(e.physics.body === 'dynamic' ? '⚙️' : '🧱');
   if (e.script && e.script.trim()) s.push('📜');
   return s.length ? '  ' + s.join('') : '';
@@ -379,22 +429,32 @@ function syncTransformInputs() {
 }
 
 const BEHAVIOURS = [
-  { key: 'player', title: '🏃 Player Controller', def: { speed: 6, jump: 9, camDist: 8, cam: 'third' }, desc: 'Joystick se chalega, ⤒ se jump. Camera iske peeche rahega.',
-    fields: [['speed', 'Speed', 0.5], ['jump', 'Jump', 0.5], ['camDist', 'Cam distance', 0.5], ['cam', 'Camera', [['third', '3rd person'], ['first', '1st person']]]] },
+  { key: 'player', title: '🏃 Player Controller', def: { speed: 6, jump: 9, camDist: 8, cam: 'third' }, desc: 'Joystick se chalega, ⤒ se jump. Camera iske peeche rahega. Gun on karo to 🔫 button se goli chalegi.',
+    fields: [['speed', 'Speed', 0.5], ['jump', 'Jump', 0.5], ['camDist', 'Cam distance', 0.5], ['cam', 'Camera', [['third', '3rd person'], ['first', '1st person']]],
+      ['doubleJump', 'Double jump', 'bool'], ['gun', 'Has gun 🔫', 'bool'], ['fireRate', 'Sec per shot', 0.05], ['damage', 'Gun damage', 1], ['ammo', 'Ammo (0 = ∞)', 5],
+      ['runner', 'Endless runner', 'bool'], ['runSpeed', 'Runner speed', 0.5], ['speedUp', 'Speed up / sec', 0.05]] },
+  { key: 'vehicle', title: '🚗 Vehicle (Car)', def: { speed: 18, accel: 10, turn: 2.2, grip: 0.85, camDist: 9 }, desc: 'Joystick upar = gas, neeche = brake/reverse, ⛔ = handbrake drift, 🔥 = boost. Player Controller off rakho.',
+    fields: [['speed', 'Top speed', 1], ['accel', 'Acceleration', 0.5], ['turn', 'Steering', 0.1], ['grip', 'Grip (0-1)', 0.05], ['camDist', 'Cam distance', 0.5]] },
   { key: 'rotate', title: '🔄 Rotate', def: { x: 0, y: 90, z: 0 }, desc: 'Degree per second', fields: [['x', 'X °/s', 5], ['y', 'Y °/s', 5], ['z', 'Z °/s', 5]] },
   { key: 'move', title: '↔️ Move back & forth', def: { axis: 'x', dist: 3, speed: 2 }, desc: 'Moving platform / door',
     fields: [['axis', 'Axis', [['x', 'X'], ['y', 'Y (up)'], ['z', 'Z']]], ['dist', 'Distance', 0.5], ['speed', 'Speed', 0.5]] },
   { key: 'follow', title: '👾 Chase player', def: { speed: 2.2, range: 9 }, desc: 'Player paas aaye to uske peeche bhaagega', fields: [['speed', 'Speed', 0.2], ['range', 'Range', 1]] },
   { key: 'collect', title: '⭐ Collectible', def: { points: 1 }, desc: 'Player chhue to gayab + score. Goal na ho to sab collect = win', fields: [['points', 'Points', 1]] },
-  { key: 'hazard', title: '☠️ Hazard', def: {}, desc: 'Chhoone par player ki life jaayegi', fields: [] },
-  { key: 'goal', title: '🏁 Goal / Finish', def: { text: 'Level Complete! 🏆' }, desc: 'Chhoone par jeet', fields: [['text', 'Win text', 'text']] },
+  { key: 'pickup', title: '🎁 Pickup / Power-up', def: { kind: 'health', amount: 30 }, desc: 'Chhoone par power milega aur gayab ho jayega.',
+    fields: [['kind', 'Type', [['health', '❤️ Health'], ['life', '💗 Extra life'], ['ammo', '🔫 Ammo'], ['speed', '⚡ Speed boost'], ['jump', '🦘 Super jump'], ['shield', '🛡 Shield'], ['points', '⭐ Points']]], ['amount', 'Amount / seconds', 1]] },
+  { key: 'health', title: '❤️ Health (can be destroyed)', def: { hp: 3, score: 5, bar: true }, desc: 'Player ki goli se damage hoga. 0 hone par phat jayega aur score milega. Sab enemy khatam = jeet (agar goal nahi hai).',
+    fields: [['hp', 'Health', 1], ['score', 'Score on kill', 1], ['bar', 'Show health bar', 'bool']] },
+  { key: 'hazard', title: '☠️ Hazard', def: { damage: 25 }, desc: 'Chhoone par damage. World mein Player HP 0 ho to seedha 1 life jaayegi.', fields: [['damage', 'Damage', 5]] },
+  { key: 'goal', title: '🏁 Goal / Finish', def: { text: 'Level Complete! 🏆' }, desc: 'Chhoone par jeet (agla level ho to wahan jaayenge)', fields: [['text', 'Win text', 'text']] },
   { key: 'bounce', title: '🦘 Bounce pad', def: { power: 16 }, desc: 'Player ko upar uchhaalta hai', fields: [['power', 'Power', 1]] },
-  { key: 'ai', title: '🧠 Smart AI (Enemy / NPC)', def: { mode: 'enemy', speed: 2, chase: 4, sight: 10, radius: 6, shoot: false, rate: 1.5, bullet: 10, keep: 6, jump: false, say: '', talk: 3 },
-    desc: 'Enemy: ghoomta hai, player dikhe to peecha. Guard: apni jagah rakhwali. Wander: bas ghoomna. NPC: paas aane par baat karta hai. Deewar se bachke chalta hai. Chhoone se damage ke liye ☠️ Hazard bhi on karo.',
+  { key: 'ai', title: '🧠 Smart AI (Enemy / NPC)', def: { mode: 'enemy', speed: 2, chase: 4, sight: 10, radius: 6, shoot: false, rate: 1.5, bullet: 10, keep: 6, jump: false, say: '', talk: 3, alert: 12, damage: 10 },
+    desc: 'Enemy: ghoomta hai, player dikhe to peecha + doston ko bulata hai. Guard: rakhwali. Wander: ghoomna. NPC: baat karta hai. Deewar ke peeche ho to rasta (pathfinding) dhoondhta hai.',
     fields: [['mode', 'Type', [['enemy', '👾 Enemy (patrol + chase)'], ['guard', '💂 Guard'], ['wander', '🚶 Wander'], ['npc', '💬 Talking NPC']]],
       ['speed', 'Walk speed', 0.5], ['chase', 'Chase speed', 0.5], ['sight', 'Sight range', 1], ['radius', 'Roam radius', 1],
-      ['shoot', 'Shoot bullets', 'bool'], ['rate', 'Fire every s', 0.1], ['bullet', 'Bullet speed', 1], ['keep', 'Keep distance', 0.5],
-      ['jump', 'Jump obstacles', 'bool'], ['say', 'NPC says', 'text'], ['talk', 'Talk range', 0.5]] },
+      ['shoot', 'Shoot bullets', 'bool'], ['rate', 'Fire every s', 0.1], ['bullet', 'Bullet speed', 1], ['damage', 'Bullet damage', 1], ['keep', 'Keep distance', 0.5],
+      ['alert', 'Call friends within', 1], ['path', 'Pathfinding', 'booltrue'],
+      ['jump', 'Jump obstacles', 'bool'], ['say', 'NPC dialogue', 'longtext'], ['talk', 'Talk range', 0.5]],
+    help: 'Dialogue: har line ek baat. Choice: "? Haan => 3 ; Nahi => end" (=> line number). Action: "! score 10", "! heal", "! win", "! open Door", "! next".' },
 ];
 
 const SCRIPT_TEMPLATE = `// Runs once when the game starts
@@ -435,6 +495,10 @@ game
   game.find('Name')  game.findAll('tag')  game.player
   game.spawn('Name', {x,y,z})  -> us object ki copy banata hai
   game.destroy(handle)   game.sound(freq, duration, 'sine'|'square'|'triangle')
+  game.hp  game.ammo  game.level  game.levels  game.nextLevel()  game.gotoLevel(i)
+  game.playSound('coin'|'jump'|'explode'|'shoot'|'win'…)  game.music('builtin:action')  game.stopMusic()
+  game.effect('explosion'|'fire'|'sparkle'|'magic'|'smoke', obj.position, { burst: 60 })
+  game.damage(handle, n)   game.say('Naam', 'line 1\nline 2')
   game.input.axis.x / .y (joystick)   game.input.jump / jumpPressed
   game.input.action / actionPressed (B button, E key)
   game.camera, game.scene, THREE (pura three.js)
@@ -442,7 +506,11 @@ game
 Functions jo aap likh sakte ho:
   start()  update(dt)  onCollide(other)  onTap(point)
 
-Keyboard (PC): WASD/Arrows = move, Space = jump, E = B button`;
+NPC dialogue (AI behaviour → NPC dialogue box):
+  har line ek baat · "? Haan => 3 ; Nahi => end" = choice
+  "! score 10" "! heal" "! life" "! ammo" "! win" "! next" "! open Door" "! spawn Coin" = action
+
+Keyboard (PC): WASD/Arrows = move, Space = jump, E = B button (gun / talk)`;
 
 // ---------------- PROPS panel ----------------
 function renderInspector() {
@@ -505,6 +573,41 @@ function renderInspector() {
     modelCustomizer(p, d, root);
   }
 
+  if (d.type === 'terrain') terrainSection(p, d, rerender);
+  if (d.type === 'particles') {
+    const f = d.fx;
+    const applyPreset = () => { const keep = { preset: f.preset, on: f.on }; for (const k of Object.keys(f)) delete f[k]; Object.assign(f, clone(FX_PRESETS[f.preset] || FX_PRESETS.fire), keep); commit(d); rerender(); };
+    p.append(sec('✨ Particle Effect', true,
+      row('Preset', selectIn(f, 'preset', d, Object.keys(FX_PRESETS).map((k) => [k, k[0].toUpperCase() + k.slice(1)]), applyPreset)),
+      row('Playing', checkIn(f, 'on', d)),
+      row('Rate /s', numIn(f, 'rate', d, { step: 5, min: 0 })),
+      row('Life s', numIn(f, 'life', d, { step: 0.1, min: 0.1 })),
+      row('Speed', numIn(f, 'speed', d, { step: 0.1 })),
+      row('Spread', ...rangeIn(f, 'spread', d, 0, 1)),
+      row('Size', numIn(f, 'size', d, { step: 0.05, min: 0 }), h('span', { class: 'muted' }, '→'), numIn(f, 'endSize', d, { step: 0.05, min: 0 })),
+      row('Colors', colorIn(f, 'color', d), h('span', { class: 'muted' }, '→'), colorIn(f, 'color2', d)),
+      row('Gravity', numIn(f, 'gravity', d, { step: 0.1 })),
+      row('Area', numIn(f, 'area', d, { step: 0.1, min: 0 })),
+      row('Opacity', ...rangeIn(f, 'alpha', d, 0, 1)),
+      row('Glow (add)', checkIn(f, 'additive', d), h('label', { class: 'muted', style: 'margin-left:12px' }, 'One burst'), checkIn(f, 'burst', d)),
+      h('div', { class: 'btns' }, h('button', { class: 'btn small', onclick: () => root?.userData.fx?.burst(Math.max(20, f.rate)) }, '💥 Test burst')),
+      h('div', { class: 'muted' }, 'Script se: game.effect(\'explosion\', obj.position)')));
+  }
+  if (d.type === 'audio') {
+    const a = d.audio, list = audioAssets();
+    const srcSel = h('select', {},
+      h('optgroup', { label: 'Built-in (offline)' }, AMBIENT_LIST.map((k) => h('option', { value: 'b:' + k, selected: !a.asset && a.builtin === k }, k))),
+      h('optgroup', { label: 'One-shot' }, SFX_EVENTS.map((k) => h('option', { value: 'b:' + k, selected: !a.asset && a.builtin === k }, k))),
+      list.length ? h('optgroup', { label: 'Meri files' }, list.map(([id, as]) => h('option', { value: 'a:' + id, selected: a.asset === id }, as.name))) : null);
+    srcSel.addEventListener('change', () => { const [t, v] = [srcSel.value.slice(0, 1), srcSel.value.slice(2)]; if (t === 'a') a.asset = v; else { a.asset = ''; a.builtin = v; } commit(d); });
+    p.append(sec('🔊 Sound Source', true,
+      row('Sound', srcSel, h('button', { class: 'btn small', onclick: async () => { const id = await pickAudioAsset(); if (id) { a.asset = id; commit(d); rerender(); } } }, '📁')),
+      row('Volume', ...rangeIn(a, 'volume', d, 0, 1)),
+      row('Range m', numIn(a, 'range', d, { step: 1, min: 1 })),
+      row('Loop', checkIn(a, 'loop', d), h('label', { class: 'muted', style: 'margin-left:12px' }, 'Auto start'), checkIn(a, 'auto', d)),
+      h('div', { class: 'muted' }, 'Player jitna paas, awaaz utni tez. Script se: game.playSound(\'coin\')')));
+  }
+
   if (d.light) {
     const L = d.light;
     p.append(sec('💡 Light', true,
@@ -523,7 +626,7 @@ function renderInspector() {
       h('div', { class: 'btns' }, h('button', { class: 'btn small', onclick: () => { cameraToView(d); } }, '📷 Current view se set karo'))));
   }
 
-  const physical = !LIGHTS.includes(d.type) && d.type !== 'camera' && d.type !== 'empty';
+  const physical = !LIGHTS.includes(d.type) && !['camera', 'empty', 'particles', 'audio'].includes(d.type);
   if (physical) {
     const ph = d.physics;
     p.append(sec('⚙️ Physics', ph.body !== 'none',
@@ -536,7 +639,7 @@ function renderInspector() {
       ] : h('div', { class: 'muted' }, 'Static = zameen/deewar, Dynamic = girega aur takrayega.')));
   }
 
-  if (physical || d.type === 'empty') {
+  if (d.type !== 'terrain' && (physical || ['empty', 'particles', 'audio'].includes(d.type))) {
     const b = d.beh = d.beh || {};
     const box = sec('🧩 Behaviours', Object.keys(b).length > 0);
     for (const B of BEHAVIOURS) {
@@ -544,16 +647,20 @@ function renderInspector() {
       const cb = h('input', { type: 'checkbox' }); cb.checked = on;
       cb.addEventListener('change', () => {
         if (cb.checked) b[B.key] = clone(B.def); else delete b[B.key];
-        if (B.key === 'player' && cb.checked) for (const e of editor.project.entities) if (e !== d && e.beh?.player) delete e.beh.player;
+        if ((B.key === 'player' || B.key === 'vehicle') && cb.checked) for (const e of editor.project.entities) if (e !== d) { if (e.beh?.player) delete e.beh.player; if (e.beh?.vehicle) delete e.beh.vehicle; }
+        if (B.key === 'player' && cb.checked) delete b.vehicle; if (B.key === 'vehicle' && cb.checked) delete b.player;
         commit(d); rerender();
       });
       const wrap = h('div', { class: 'beh' }, h('div', { class: 'row' }, cb, h('b', { style: 'flex:1' }, B.title)));
       if (on) {
         wrap.append(h('div', { class: 'muted' }, B.desc));
+        if (B.help) wrap.append(h('div', { class: 'muted', style: 'font-size:11px' }, B.help));
         for (const [k, label, kind] of B.fields) {
           if (Array.isArray(kind)) wrap.append(row(label, selectIn(b[B.key], k, d, kind)));
           else if (kind === 'text') wrap.append(row(label, textIn(b[B.key], k, d)));
           else if (kind === 'bool') wrap.append(row(label, checkIn(b[B.key], k, d)));
+          else if (kind === 'booltrue') { const o = b[B.key]; const c = h('input', { type: 'checkbox' }); c.checked = o[k] !== false; c.addEventListener('change', () => { o[k] = c.checked; commit(d); }); wrap.append(row(label, c)); }
+          else if (kind === 'longtext') { const o = b[B.key]; const t = h('textarea', { class: 'code', rows: 4, style: 'min-height:80px', spellcheck: 'false' }); t.value = o[k] || ''; t.addEventListener('input', () => { o[k] = t.value; }); t.addEventListener('change', () => commit(d)); wrap.append(h('div', { class: 'muted' }, label), t); }
           else wrap.append(row(label, numIn(b[B.key], k, d, { step: kind })));
         }
       }
@@ -583,6 +690,47 @@ function renderInspector() {
     h('button', { class: 'btn', onclick: () => editor.duplicate() }, '⧉ Duplicate'),
     h('button', { class: 'btn danger', onclick: () => editor.remove() }, '🗑 Delete')));
   if (openPart != null) setTimeout(() => $('#partEditor')?.scrollIntoView({ block: 'nearest', behavior: 'smooth' }), 50);
+}
+
+// ---------------- terrain ----------------
+let terrainGen = { preset: 'hills', height: 6 };
+function resampleTerrain(t, newRes) {
+  const on = terrainGrid(t), oh = t.heights.slice(), op = t.paint.slice();
+  t.res = newRes; t.heights = null; t.paint = null;
+  const n = terrainGrid(t);
+  for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
+    const x = i / (n - 1) * (on - 1), z = j / (n - 1) * (on - 1), x0 = Math.floor(x), z0 = Math.floor(z), x1 = Math.min(on - 1, x0 + 1), z1 = Math.min(on - 1, z0 + 1), fx = x - x0, fz = z - z0;
+    const H = (a, b) => oh[b * on + a] || 0;
+    t.heights[j * n + i] = Math.round(((H(x0, z0) * (1 - fx) + H(x1, z0) * fx) * (1 - fz) + (H(x0, z1) * (1 - fx) + H(x1, z1) * fx) * fz) * 100) / 100;
+    t.paint[j * n + i] = op[Math.round(z) * on + Math.round(x)] || 0;
+  }
+}
+function terrainSection(p, d, rerender) {
+  const t = d.terrain; terrainGrid(t);
+  const sc = editor.sculpt || { tool: 'raise', size: 4, strength: 0.5, layer: 0 };
+  const sculptOn = !!sc.on;
+  const tools = [['raise', '⬆ Raise'], ['lower', '⬇ Lower'], ['flatten', '▭ Flatten'], ['smooth', '〰 Smooth'], ['noise', '⛰ Rough'], ['paint', '🖌 Paint']];
+  const toolBtns = h('div', { class: 'chips-row' }, tools.map(([k, l]) => h('button', { class: 'chip' + (sc.tool === k ? ' on' : ''), onclick: () => { editor.setSculpt({ tool: k, on: true }); rerender(); } }, l)));
+  const layerBtns = h('div', { class: 'chips-row' }, t.colors.map((c, i) => h('button', { class: 'chip' + (sc.layer === i ? ' on' : ''), style: `background:${c};color:#000;min-width:44px`, onclick: () => { editor.setSculpt({ layer: i, tool: 'paint', on: true }); rerender(); } }, ['Grass', 'Dirt', 'Rock', 'Sand'][i])));
+  const brushObj = { size: sc.size, strength: sc.strength };
+  const sz = numIn(brushObj, 'size', d, { step: 0.5, min: 0.5, onset: (v) => editor.setSculpt({ size: v }) });
+  const st = numIn(brushObj, 'strength', d, { step: 0.1, min: 0.05, onset: (v) => editor.setSculpt({ strength: v }) });
+  const resSel = h('select', {}, [16, 32, 48, 64, 96, 128].map((r) => h('option', { value: r, selected: t.res === r }, `${r} × ${r}`)));
+  resSel.addEventListener('change', () => { resampleTerrain(t, +resSel.value); commit(d); });
+  p.append(sec('⛰ Terrain', true,
+    h('button', { class: 'btn ' + (sculptOn ? 'danger' : 'pri'), style: 'width:100%', onclick: () => { editor.setSculpt({ on: !sculptOn }); rerender(); toast(sculptOn ? 'Sculpt band' : 'Ungli se terrain par ghisao ✋ (2 ungli = camera)'); } }, sculptOn ? '✋ Sculpt band karo' : '🖌 Sculpt / Paint shuru karo'),
+    sculptOn ? [toolBtns, sc.tool === 'paint' ? layerBtns : null, row('Brush size', sz), row('Strength', st)] : null,
+    row('Size m', numIn(t, 'size', d, { step: 5, min: 5 })),
+    row('Detail', resSel),
+    row('Colors', ...t.colors.map((c, i) => { const o = { c }; const ci = colorIn(o, 'c', d); ci.addEventListener('input', () => { t.colors[i] = ci.value; live(d); }); return ci; })),
+    row('Rough', ...rangeIn(t, 'rough', d, 0, 1)),
+    h('div', { class: 'muted' }, 'Auto generate:'),
+    row('Shape', selectIn(terrainGen, 'preset', d, [['hills', '🌄 Hills'], ['mountains', '🏔 Mountains'], ['island', '🏝 Island'], ['valley', '🏞 Valley'], ['crater', '🌋 Crater'], ['flat', '▭ Flat']], () => {})),
+    row('Height', numIn(terrainGen, 'height', d, { step: 1, min: 0, onset: () => {} })),
+    h('div', { class: 'btns' },
+      h('button', { class: 'btn small pri', onclick: () => { generateTerrain(t, terrainGen.preset, terrainGen.height); commit(d); } }, '🎲 Generate'),
+      h('button', { class: 'btn small', onclick: () => { autoPaint(t); commit(d); } }, '🎨 Auto paint'),
+      h('button', { class: 'btn small', onclick: () => { t.heights = t.heights.map(() => 0); commit(d); } }, '▭ Flatten all'))));
 }
 
 // ---------------- model customizer ----------------
@@ -785,6 +933,7 @@ function renderWorld() {
   const chk = (k) => { const i = h('input', { type: 'checkbox' }); i.checked = !!w[k]; i.addEventListener('change', () => { w[k] = i.checked; wc(); renderWorld(); }); return i; };
   const rng = (k, min, max, step) => { const v = h('span', { class: 'val' }, (+w[k]).toFixed(2)); const i = h('input', { type: 'range', min, max, step, value: w[k] }); i.addEventListener('input', () => { w[k] = parseFloat(i.value); v.textContent = (+i.value).toFixed(2); }); return [bindW(i), v]; };
   const txt = (k) => { const i = h('input', { type: 'text', value: w[k] || '' }); i.addEventListener('input', () => (w[k] = i.value)); i.addEventListener('change', wc); return i; };
+  const wsel = (k, opts) => { const i = h('select', {}, opts.map(([v, l]) => h('option', { value: v, selected: (w[k] || 'none') === v }, l))); i.addEventListener('change', () => { w[k] = i.value; wc(); }); return i; };
   const bg = h('select', {}, [['sky', 'Sky gradient'], ['color', 'Solid color']].map(([v, l]) => h('option', { value: v, selected: w.background === v }, l)));
   bg.addEventListener('change', () => { w.background = bg.value; wc(); renderWorld(); });
   void fake;
@@ -807,20 +956,132 @@ function renderWorld() {
       row('Win text', txt('winText')),
       row('Lose text', txt('loseText')),
       h('div', { class: 'muted' }, 'Time limit 0 = unlimited. Player Fall limit se neeche gira to life jaayegi.')),
+    sec('🌦 Weather & Health', true,
+      row('Weather', wsel('weather', [['none', '☀️ Clear'], ['rain', '🌧 Rain'], ['snow', '❄️ Snow']])),
+      row('Player HP', num('hp', 10, 0)),
+      h('div', { class: 'muted' }, 'HP 0 = har chot par 1 life. HP 100 = health bar, chot se HP kam hoga, 0 par 1 life jaayegi.')),
+    soundSection(w, wc),
+    levelsSection(),
+    menuSection(),
   );
   if (w.lives == null) w.lives = 3;
 }
 
+function audioOptions(cur, builtins, { none = true, def } = {}) {
+  const list = audioAssets();
+  return [
+    def ? h('option', { value: '', selected: !cur }, def) : null,
+    none ? h('option', { value: 'none', selected: cur === 'none' || (!def && !cur) }, '🔇 None') : null,
+    h('optgroup', { label: 'Built-in' }, builtins.map(([v, l]) => h('option', { value: v, selected: cur === v }, l))),
+    list.length ? h('optgroup', { label: 'Meri files' }, list.map(([id, a]) => h('option', { value: id, selected: cur === id }, a.name))) : null,
+    h('option', { value: '__up' }, '📁 Upload sound…'),
+  ];
+}
+function audioSelect(cur, builtins, opts, set) {
+  const s = h('select', {}, audioOptions(cur, builtins, opts));
+  s.addEventListener('change', async () => {
+    if (s.value === '__up') { const id = await pickAudioAsset(); if (id) set(id); renderWorld(); return; }
+    set(s.value);
+  });
+  return s;
+}
+let previewSound = null;
+function previewAudio(src, asMusic) {
+  previewSound?.close();
+  previewSound = new Sound(editor.project.assets, editor.project.world); previewSound.resume();
+  if (asMusic) { previewSound.music(src); const ps = previewSound; setTimeout(() => ps.close(), 8000); }
+  else previewSound.play(src, 1);
+}
+function soundSection(w, wc) {
+  w.sounds = w.sounds || {};
+  const musicSel = audioSelect(w.music || 'none', MUSIC_LIST.map((m) => ['builtin:' + m, '🎵 ' + m]), {}, (v) => { w.music = v === 'none' ? '' : v; wc(); });
+  const vol = (k) => { const v = h('span', { class: 'val' }, (+(w[k] ?? 0.5)).toFixed(2)); const i = h('input', { type: 'range', min: 0, max: 1, step: 0.01, value: w[k] ?? 0.5 }); i.addEventListener('input', () => { w[k] = parseFloat(i.value); v.textContent = (+i.value).toFixed(2); }); i.addEventListener('change', wc); return [i, v]; };
+  const evRows = SFX_EVENTS.map((ev) => row(ev, audioSelect(w.sounds[ev] || '', [], { def: '🔊 Default' }, (v) => { if (v) w.sounds[ev] = v; else delete w.sounds[ev]; wc(); }),
+    h('button', { class: 'btn small', onclick: () => { const s = w.sounds[ev]; if (s !== 'none') previewAudio(s || ev); } }, '▶')));
+  return sec('🎵 Music & Sound', false,
+    row('Music', musicSel, h('button', { class: 'btn small', onclick: () => { if (w.music) previewAudio(w.music, true); } }, '▶'), h('button', { class: 'btn small', onclick: () => previewSound?.close?.() }, '■')),
+    row('Music vol', ...vol('musicVol')),
+    row('Effects vol', ...vol('sfxVol')),
+    h('div', { class: 'muted' }, 'Har event ki awaaz badlo (apni MP3/WAV bhi daal sakte ho):'),
+    evRows);
+}
+
+async function switchLevel(i) {
+  const p = editor.project; syncLevels(p);
+  if (i === p.level || !p.levels[i]) return;
+  p.level = i;
+  const l = p.levels[i];
+  l.entities = l.entities || []; l.world = { ...defaultWorld(), ...(l.world || {}) };
+  p.entities = l.entities; p.world = l.world;
+  editor.selected = null;
+  await editor.loadLevel();
+  scheduleSave(); renderAll();
+  toast('📍 ' + l.name);
+}
+function levelsSection() {
+  const p = editor.project;
+  const list = h('div', {});
+  p.levels.forEach((l, i) => {
+    const name = h('input', { type: 'text', value: l.name, style: 'flex:1' });
+    name.addEventListener('change', () => { l.name = name.value || `Level ${i + 1}`; scheduleSave(); });
+    list.append(h('div', { class: 'row' + (i === p.level ? ' lvl-on' : '') },
+      h('button', { class: 'btn small' + (i === p.level ? ' pri' : ''), onclick: () => switchLevel(i) }, i === p.level ? '✎' : `${i + 1}`),
+      name,
+      h('button', { class: 'btn small', disabled: i === 0, onclick: async () => { syncLevels(p); const [x] = p.levels.splice(i, 1); p.levels.splice(i - 1, 0, x); p.level = p.levels.findIndex((q) => q.entities === p.entities); scheduleSave(); renderWorld(); } }, '↑'),
+      h('button', { class: 'btn small danger', disabled: p.levels.length < 2, onclick: async () => {
+        if (!confirm(`"${l.name}" delete karein?`)) return;
+        syncLevels(p); const cur = p.levels[p.level]; p.levels.splice(i, 1);
+        if (cur === l) { p.level = -1; await switchLevel(Math.max(0, i - 1)); } else { p.level = p.levels.indexOf(cur); scheduleSave(); renderWorld(); }
+      } }, '🗑')));
+  });
+  const add = async (copy) => {
+    syncLevels(p);
+    const l = { id: uid(), name: `Level ${p.levels.length + 1}` };
+    if (copy) { l.entities = clone(p.entities); l.world = clone(p.world); l.name = p.levels[p.level].name + ' copy'; }
+    else {
+      l.world = { ...clone(p.world) };
+      l.entities = [defaultEntity('sun'), defaultEntity('hemi'), defaultEntity('plane', { name: 'Ground', scale: [30, 1, 30], physics: { body: 'static' } })];
+      const pl = p.entities.find((e) => e.beh?.player || e.beh?.vehicle);
+      if (pl) { const c = clone(pl); c.id = uid(); c.parent = null; c.pos = [0, 1, 0]; l.entities.push(c); }
+    }
+    p.levels.push(l);
+    await switchLevel(p.levels.length - 1);
+  };
+  return sec(`🗺 Levels (${p.levels.length})`, p.levels.length > 1,
+    list,
+    h('div', { class: 'btns' },
+      h('button', { class: 'btn small pri', onclick: () => add(false) }, '＋ New level'),
+      h('button', { class: 'btn small', onclick: () => add(true) }, '⧉ Copy this level')),
+    h('div', { class: 'muted' }, 'Goal chhoone par agla level khulega. Score aur lives saath jaate hain. Script: game.nextLevel(), game.gotoLevel(2)'));
+}
+function menuSection() {
+  const m = editor.project.menu;
+  const t = (k, ph) => { const i = h('input', { type: 'text', value: m[k] || '', placeholder: ph }); i.addEventListener('change', () => { m[k] = i.value; scheduleSave(); }); return i; };
+  const c = (k) => { const i = h('input', { type: 'color', value: m[k] }); i.addEventListener('change', () => { m[k] = i.value; scheduleSave(); }); return i; };
+  const on = h('input', { type: 'checkbox' }); on.checked = !!m.on; on.addEventListener('change', () => { m.on = on.checked; scheduleSave(); });
+  return sec('🏠 Start menu & Game over', false,
+    row('Show menu', on),
+    row('Title', t('title', editor.project.name)),
+    row('Subtitle', t('sub', 'Tap ▶ to play')),
+    row('Colors', c('color'), c('accent')),
+    h('div', { class: 'muted' }, 'Exported game / APK hamesha menu se shuru hota hai (title + level select). Game over par "Try again" aur "Menu" buttons aate hain.'),
+    h('div', { class: 'btns' }, h('button', { class: 'btn pri', onclick: () => play(true) }, '▶ Play with menu')));
+}
+
 // ---------------- PLAY ----------------
-async function play() {
+let playMenu = false;
+async function play(withMenu) {
   if (game) return;
+  playMenu = !!withMenu;
   const hasLight = editor.project.entities.some((e) => LIGHTS.includes(e.type));
   editor.saveCam();
   editor.select(editor.selected); // keep
   editor.pause(true);
   app.classList.add('playing');
   window.AndroidBridge?.fullscreen?.(true);
-  game = new Game({ container: $('#viewport'), canvas: $('#c'), renderer: editor.renderer, project: editor.project, onExit: stopPlay });
+  syncLevels(editor.project);
+  game = new Game({ container: $('#viewport'), canvas: $('#c'), renderer: editor.renderer, project: editor.project, onExit: stopPlay, level: editor.project.level, menu: playMenu });
+  playMenu = false;
   window.gsGame = game;
   try { await game.start(); } catch (e) { console.error(e); toast('Play error: ' + e.message); stopPlay(); return; }
   if (!hasLight) game.message('Tip: scene mein light (☀️ Sun) add karo', 3);
@@ -860,6 +1121,9 @@ function openMenu() {
     mi('🚀', 'Export game (playable HTML)', exportGame),
     mi('📤', 'Export project file (.json)', exportProject),
     mi('🗂', 'Open project file', importProject),
+    mi('📱', 'Export as Android APK', exportAPK),
+    mi('🧪', 'Test my game (AI tester)', openTester),
+    mi('🎓', 'Tour / tutorial', () => startTour(true)),
     mi('❓', 'Help & script API', showHelp),
     h('div', { class: 'muted', style: 'text-align:center;margin-top:8px' }, 'Three.js renderer · cannon-es physics · offline'));
 }
@@ -898,29 +1162,27 @@ const fileSafe = (s) => (s || 'game').replace(/[^\w\- ]+/g, '').trim().replace(/
 
 async function exportProject() {
   editor.saveCam();
-  const ok = await saveFile(fileSafe(editor.project.name) + '.g3d.json', 'application/json', JSON.stringify(editor.project));
+  const ok = await saveFile(fileSafe(editor.project.name) + '.g3d.json', 'application/json', serializeProject(editor.project));
   if (ok && !window.AndroidBridge) toast('Project file download ho gaya');
 }
 
 async function importProject() {
   const [f] = await pickFiles('.json,application/json'); if (!f) return;
   try {
-    const p = JSON.parse(await readText(f));
-    if (!Array.isArray(p.entities)) throw new Error('not a Game Studio project');
-    const base = newProject(p.name);
-    await openProject({ ...base, ...p, world: { ...base.world, ...(p.world || {}) } });
+    const raw = JSON.parse(await readText(f));
+    if (!Array.isArray(raw.entities)) throw new Error('not a Game Studio project');
+    const base = newProject(raw.name);
+    await openProject(loadProjectJSON({ ...base, ...raw }));
     toast('Project open ho gaya ✓');
   } catch (e) { toast('❌ Galat file: ' + e.message); }
 }
 
-async function exportGame() {
-  toast('Game build ho raha hai…', 6000);
-  try {
+async function buildGameHTML() {
     editor.saveCam();
     const enc = async (u) => bufToB64(new TextEncoder().encode(await (await fetch(u)).text()).buffer);
     const [engine, core, runtime] = await Promise.all([enc('js/vendor/engine.js'), enc('js/core.js'), enc('js/runtime.js')]);
     const map = { imports: { engine: 'data:text/javascript;base64,' + engine, core: 'data:text/javascript;base64,' + core, runtime: 'data:text/javascript;base64,' + runtime } };
-    const proj = JSON.stringify(editor.project).replace(/</g, '\\u003c');
+    const proj = serializeProject(editor.project).replace(/</g, '\\u003c');
     const title = (editor.project.name || 'Game').replace(/[<>&"]/g, '');
     const html = `<!DOCTYPE html>
 <html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
@@ -933,12 +1195,61 @@ async function exportGame() {
 <script type="module">
 import { Game } from 'runtime';
 const p = JSON.parse(document.getElementById('project').textContent);
-const g = new Game({ container: document.getElementById('wrap'), canvas: document.getElementById('c'), project: p, showExit: false });
+const g = new Game({ container: document.getElementById('wrap'), canvas: document.getElementById('c'), project: p, showExit: false, level: 0, menu: true });
+window.game = g;
 g.start().then(() => document.getElementById('load').remove());
+document.addEventListener('visibilitychange', () => { try { document.hidden ? g.sound.ctx?.suspend() : g.sound.ctx?.resume(); } catch (e) {} });
 <\/script></body></html>`;
+    return html;
+}
+
+async function exportGame() {
+  toast('Game build ho raha hai…', 6000);
+  try {
+    const html = await buildGameHTML();
     const ok = await saveFile(fileSafe(editor.project.name) + '.html', 'text/html', html);
     if (ok && !window.AndroidBridge) toast('✓ Game export ho gaya: kisi bhi browser mein kholke khelo');
   } catch (e) { console.error(e); toast('Export fail: ' + e.message); }
+}
+
+// square PNG app icon from the current view (or a coloured letter if rendering fails)
+async function iconPNG(size = 192) {
+  const c = document.createElement('canvas'); c.width = c.height = size;
+  const x = c.getContext('2d');
+  try {
+    const img = new Image(); img.src = editor.thumbnail(); await img.decode();
+    const k = Math.max(size / img.width, size / img.height);
+    x.drawImage(img, (size - img.width * k) / 2, (size - img.height * k) / 2, img.width * k, img.height * k);
+  } catch (e) { x.fillStyle = '#3b82f6'; x.fillRect(0, 0, size, size); }
+  x.fillStyle = 'rgba(0,0,0,.35)'; x.fillRect(0, size * 0.72, size, size * 0.28);
+  x.fillStyle = '#fff'; x.font = `800 ${size * 0.17}px system-ui,sans-serif`; x.textAlign = 'center'; x.textBaseline = 'middle';
+  x.fillText((editor.project.name || 'Game').slice(0, 10), size / 2, size * 0.86);
+  const blob = await new Promise((r) => c.toBlob(r, 'image/png'));
+  return new Uint8Array(await blob.arrayBuffer());
+}
+
+async function exportAPK() {
+  const P = editor.project;
+  const name = (P.menu?.title || P.name || 'My Game').trim().slice(0, 30);
+  const pkg = packageName(P.name, projectId);
+  openSheet(h('h3', {}, '📱 Android APK'),
+    h('div', { class: 'muted' }, 'Aapka game ek asli Android app ban jayega jo kisi bhi phone par install ho sakta hai (internet ki zaroorat nahi).'),
+    row('App name', h('input', { type: 'text', id: 'apkName', value: name, maxlength: 30 })),
+    h('div', { class: 'muted', style: 'font-size:11px' }, `Package: ${pkg}`),
+    h('div', { class: 'muted', style: 'font-size:11px' }, 'Icon = abhi ka camera view. Start menu on rahega. Install karte waqt "Unknown apps" ki permission maangega. Dobara export karke install karoge to update ho jayega (isi phone ki key se sign hota hai).'),
+    h('div', { class: 'btns' },
+      h('button', { class: 'btn pri', onclick: async (ev) => {
+        ev.target.disabled = true; ev.target.textContent = '⏳ Ban raha hai…';
+        try {
+          const label = ($('#apkName').value || name).trim() || 'My Game';
+          const html = await buildGameHTML();
+          const { apk } = await buildAPK({ html, label, pkg, iconPng: await iconPNG(192) });
+          closeSheet();
+          const ok = await saveFile(fileSafe(label) + '.apk', 'application/vnd.android.package-archive', apk);
+          if (ok) toast(window.AndroidBridge ? '✓ APK ban gaya! Installer khul raha hai…' : `✓ APK download ho gaya (${(apk.length / 1048576).toFixed(1)} MB) — phone par bhejke install karo`, 4500);
+        } catch (e) { console.error(e); toast('APK fail: ' + e.message, 5000); ev.target.disabled = false; ev.target.textContent = '📱 APK banao'; }
+      } }, '📱 APK banao'),
+      h('button', { class: 'btn', onclick: closeSheet }, 'Cancel')));
 }
 
 function showHelp() {
@@ -960,7 +1271,7 @@ function showHelp() {
 let aiChat = [], aiHistory = [], aiBusy = false, aiDraft = '', aiImage = null;
 const aiKey = () => localStorage.getItem('gs.aiKey') || '';
 const aiModel = () => localStorage.getItem('gs.aiModel') || DEFAULT_MODEL;
-const AI_CHIPS = ['Ek jungle wala level banao jisme coins aur 3 smart enemy hon', 'Raat ka mahaul karo', 'Player ko double jump do', 'Coins ko ek circle mein lagao', 'Enemies ko goli chalane wala banao', 'Ek chhota shehar banao', 'Selected object ko sone jaisa chamakdar banao', 'Ek obstacle course banao moving platforms ke saath'];
+const AI_CHIPS = ['Pahadon wala terrain banao aur baarish karo', 'Ek dragon model banao shapes se', 'Player ko gun do aur 5 enemy laga do jinki health ho', 'Ek jungle wala level banao jisme coins aur 3 smart enemy hon', 'Raat ka mahaul karo', 'Player ko double jump do', 'Coins ko ek circle mein lagao', 'Enemies ko goli chalane wala banao', 'Ek chhota shehar banao', 'Selected object ko sone jaisa chamakdar banao', 'Ek obstacle course banao moving platforms ke saath'];
 
 function renderAI() {
   const p = $('#tab-ai'); p.innerHTML = '';
@@ -984,7 +1295,8 @@ function renderAI() {
     const [f] = await pickFiles('image/*'); if (!f) return;
     aiImage = await downscaleImage(f, 1024); renderAI();
   } }, aiImage ? '🖼✓' : '📷');
-  p.append(log,
+  p.append(h('div', { class: 'btns', style: 'margin:0 0 6px' }, h('button', { class: 'btn pri', style: 'flex:1', onclick: openTester }, '🧪 Mera game test karo'), h('button', { class: 'btn', onclick: () => startTour(true) }, '🎓 Tour')),
+    log,
     h('div', { class: 'ai-chips' }, AI_CHIPS.map((c) => h('button', { class: 'chip', onclick: () => { aiDraft = c; sendAI(); } }, c))),
     aiImage ? h('div', { class: 'muted', style: 'display:flex;gap:8px;align-items:center;margin:4px 0' }, h('img', { src: `data:${aiImage.mime};base64,${aiImage.data}`, style: 'height:40px;border-radius:6px' }), 'photo saath jayegi', h('button', { class: 'btn small', onclick: () => { aiImage = null; renderAI(); } }, '✕')) : '',
     h('div', { class: 'ai-input' }, ta, h('div', { style: 'display:flex;flex-direction:column;gap:6px' }, imgBtn, h('button', { class: 'btn pri', disabled: aiBusy, onclick: sendAI }, '➤'))),
@@ -1011,6 +1323,30 @@ async function downscaleImage(f, max) {
   const c = document.createElement('canvas'); c.width = Math.round(img.width * k); c.height = Math.round(img.height * k);
   c.getContext('2d').drawImage(img, 0, 0, c.width, c.height); URL.revokeObjectURL(url);
   return { mime: 'image/jpeg', data: c.toDataURL('image/jpeg', 0.85).split(',')[1] };
+}
+
+// ---------------- AI game tester ----------------
+function openTester() {
+  const r = testGame(editor);
+  const icon = { error: '❌', warn: '⚠️', ok: '✅' };
+  const list = h('ul', { class: 'test-list' }, r.issues.map((it) => h('li', {},
+    h('b', {}, icon[it.sev]),
+    h('span', {}, it.msg),
+    it.fix ? h('button', { class: 'btn small pri', onclick: async (ev) => { ev.target.disabled = true; await applyFix(editor, it.fix); toast('🔧 ' + it.fixLabel); openTester(); } }, it.fixLabel || 'Fix') : null)));
+  const fixable = r.issues.filter((i) => i.fix);
+  const st = r.stats;
+  openSheet(h('h3', {}, '🧪 Game Test Report'),
+    h('div', { class: 'muted' }, `${st.objects} objects · ${st.goals} goal · ${st.coins} coins · ${st.enemies} enemies · jump ≈ ${st.jumpH} m · pahuch wale platform ${st.reachable}/${st.surfaces}`),
+    list,
+    h('div', { class: 'btns' },
+      fixable.length > 1 ? h('button', { class: 'btn pri', onclick: async () => { for (const it of fixable) it.fix(editor.project); await editor.rebuild(); editor.applyWorld(); editor.commit('fix'); toast(`🔧 ${fixable.length} fix lagaye`); openTester(); } }, `🔧 Sab fix karo (${fixable.length})`) : null,
+      h('button', { class: 'btn', onclick: () => { closeSheet(); play(false); } }, '▶ Khel ke dekho'),
+      h('button', { class: 'btn', onclick: () => {
+        closeSheet();
+        aiDraft = `Mere game ko ek game tester ki tarah check karo: kya ye mazedaar hai, mushkil sahi hai, kya cheezein missing hain? Problems theek karo aur 2-3 improvements khud laga do. Local test ne ye mila: ${r.issues.map((i) => i.msg).join(' | ')}`;
+        setTab('ai'); if (aiKey()) sendAI(); else toast('Claude review ke liye ⚙️ mein API key daalo');
+      } }, '🤖 Claude se review')),
+    h('button', { class: 'btn', style: 'width:100%;margin-top:6px', onclick: closeSheet }, 'Close'));
 }
 
 async function sendAI() {
@@ -1040,7 +1376,7 @@ async function sendAI() {
 }
 
 // Apply assistant actions to the project as ONE undoable change.
-const AI_KEYS = ['pos', 'rot', 'scale', 'visible', 'tags', 'mat', 'shadow', 'physics', 'light', 'text', 'cam', 'beh', 'script', 'anim', 'fit', 'mall', 'parts'];
+const AI_KEYS = ['pos', 'rot', 'scale', 'visible', 'tags', 'mat', 'shadow', 'physics', 'light', 'text', 'cam', 'beh', 'script', 'anim', 'fit', 'mall', 'parts', 'terrain', 'fx', 'audio'];
 function vec3(v) { return Array.isArray(v) && v.length === 3 && v.every((n) => typeof n === 'number' && isFinite(n)) ? v : null; }
 function cleanData(data) {
   const out = {};
@@ -1061,8 +1397,15 @@ function mergeNull(a, b) { // like deepMerge, but null deletes a key; arrays are
   return a;
 }
 
+// AI helpers: expand an fx preset, run terrainGen
+function aiExtras(e, data) {
+  if (e.type === 'particles' && data.fx && data.fx.preset && FX_PRESETS[data.fx.preset]) e.fx = { ...clone(FX_PRESETS[data.fx.preset]), on: true, ...data.fx };
+  if (e.type === 'terrain' && data.terrainGen && typeof data.terrainGen === 'object') {
+    const g = data.terrainGen; generateTerrain(e.terrain, ['hills', 'mountains', 'island', 'valley', 'crater', 'flat'].includes(g.preset) ? g.preset : 'hills', Math.max(0, Math.min(40, +g.height || 6)));
+  }
+}
 async function applyActions(actions) {
-  const P = editor.project, log = []; let selectId = null;
+  const P = editor.project, log = []; let selectId = null, levelChanged = false;
   const byName = (n) => P.entities.find((e) => e.name.toLowerCase() === String(n).toLowerCase());
   const resolve = (target) => {
     if (!target) return [];
@@ -1089,7 +1432,8 @@ async function applyActions(actions) {
     return out;
   };
   const removeIds = (ids) => { const set = new Set(); for (const id of ids) editor.subtree(id).forEach((x) => set.add(x)); P.entities = P.entities.filter((e) => !set.has(e.id)); return set.size; };
-  const validTypes = new Set([...SHAPES, ...LIGHTS, 'camera', 'text', 'empty']);
+  const validTypes = new Set([...SHAPES, ...LIGHTS, 'camera', 'text', 'empty', 'terrain', 'particles', 'audio']);
+  const onePlayer = (e, cd) => { if (cd.beh?.player || cd.beh?.vehicle) for (const o of P.entities) if (o !== e && (o.beh?.player || o.beh?.vehicle)) { delete o.beh.player; delete o.beh.vehicle; } };
   for (const a of actions.slice(0, 60)) {
     let data = {};
     try { data = a.data ? JSON.parse(a.data) : {}; } catch { data = {}; }
@@ -1108,6 +1452,7 @@ async function applyActions(actions) {
           d.name = editor.uniqueName(d.name);
           if (!cd.pos || n > 1) d.pos = [pl[i][0], pl[i][1] ?? d.pos[1], pl[i][2]];
           if (parent) d.parent = parent.id;
+          aiExtras(d, data); onePlayer(d, cd);
           P.entities.push(d); selectId = d.id;
         }
         log.push(`➕ ${n} × ${a.name || TYPE_INFO[type]?.label || type}`);
@@ -1119,6 +1464,7 @@ async function applyActions(actions) {
           const ents = editor.groupEntities(a.name || item.label, item.make(), [pl[i][0], pl[i][1] ?? 0, pl[i][2]]);
           const g = ents[0];
           if (vec3(data.rot)) g.rot = data.rot; else if (n > 1 && data.scatter !== undefined) g.rot = [0, Math.round(Math.random() * 360), 0];
+          if (data.beh && typeof data.beh === 'object') { g.beh = clone(data.beh); onePlayer(g, data); if (data.beh.vehicle) for (const k of ents.slice(1)) k.physics = { ...k.physics, body: 'none' }; }
           if (vec3(data.scale)) g.scale = data.scale;
           else if (n > 1 && ['Tree', 'Pine Tree', 'Rock', 'Flower', 'Mushroom', 'Cloud'].includes(item.label)) { const s = +(0.75 + Math.random() * 0.6).toFixed(2); g.scale = [s, s, s]; }
           P.entities.push(...ents); selectId = g.id;
@@ -1132,19 +1478,64 @@ async function applyActions(actions) {
           if (typeof data.scaleBy === 'number' && isFinite(data.scaleBy)) e.scale = e.scale.map((v) => +(v * data.scaleBy).toFixed(3));
           if (data.parent !== undefined) { const p = data.parent ? byName(data.parent) : null; if (!p || !editor.subtree(e.id).includes(p.id)) e.parent = p ? p.id : null; }
           if (e.type === 'model' || !e.mat) delete cd.mat;
-          if (cd.beh?.player) for (const o of P.entities) if (o !== e && o.beh?.player) delete o.beh.player;
+          onePlayer(e, cd);
           mergeNull(e, clone(cd));
           e.beh = e.beh || {};
+          aiExtras(e, data);
         }
         log.push(`✎ ${ts.length > 1 ? ts.length + ' objects' : ts[0].name} badla`);
         if (ts.length === 1) selectId = ts[0].id;
+      } else if (a.op === 'build_model') {
+        const parts = Array.isArray(data.parts) ? data.parts.slice(0, 60) : [];
+        const kids = [];
+        for (const pt of parts) {
+          const type = String(pt.kind || pt.type || 'box').toLowerCase();
+          if (!SHAPES.includes(type)) continue;
+          const c = defaultEntity(type, cleanData(pt)); c.name = String(pt.name || TYPE_INFO[type].label).slice(0, 40); c.physics = { ...c.physics, body: 'none' };
+          kids.push(c);
+        }
+        if (!kids.length) { log.push('⚠ model ke parts nahi mile'); continue; }
+        const pl = places(n, data);
+        for (let i = 0; i < n; i++) {
+          const ents = editor.groupEntities(a.name || 'Model', kids, [pl[i][0], pl[i][1] ?? 0, pl[i][2]]);
+          const g = ents[0];
+          if (vec3(data.rot)) g.rot = data.rot; if (vec3(data.scale)) g.scale = data.scale;
+          if (data.beh && typeof data.beh === 'object') { g.beh = clone(data.beh); onePlayer(g, data); }
+          if (data.physics && typeof data.physics === 'object') g.physics = { ...g.physics, ...data.physics };
+          else g.physics = { ...g.physics, body: 'static' };
+          P.entities.push(...ents); selectId = g.id;
+        }
+        log.push(`🧩 ${a.name || 'Model'} banaya (${kids.length} parts)`);
+      } else if (a.op === 'level') {
+        syncLevels(P);
+        const act = data.action || 'add';
+        if (act === 'switch') {
+          const i = Math.max(0, Math.min(P.levels.length - 1, data.index | 0));
+          P.level = i;
+        } else {
+          const l = { id: uid(), name: String(data.name || `Level ${P.levels.length + 1}`) };
+          if (act === 'copy') { l.entities = clone(P.entities); l.world = clone(P.world); }
+          else {
+            l.world = clone(P.world);
+            l.entities = [defaultEntity('sun'), defaultEntity('hemi'), defaultEntity('plane', { name: 'Ground', scale: [30, 1, 30], physics: { body: 'static' } })];
+            const pl = P.entities.find((e) => e.beh?.player || e.beh?.vehicle);
+            if (pl) { const c = clone(pl); c.id = uid(); c.parent = null; c.pos = [0, 1, 0]; l.entities.push(c); }
+          }
+          P.levels.push(l); P.level = P.levels.length - 1;
+        }
+        const L = P.levels[P.level]; L.entities = L.entities || []; L.world = { ...defaultWorld(), ...(L.world || {}) };
+        P.entities = L.entities; P.world = L.world; levelChanged = true;
+        log.push(`🗺 ${L.name}`);
+      } else if (a.op === 'menu') {
+        const m = P.menu; for (const k of ['on', 'title', 'sub', 'color', 'accent']) if (k in data) m[k] = data[k];
+        log.push('🏠 Start menu ' + (m.on ? 'on' : 'off'));
       } else if (a.op === 'delete') {
         const ts = resolve(a.target);
         if (!ts.length) { log.push(`⚠ "${a.target}" nahi mila`); continue; }
         const c = removeIds(ts.map((e) => e.id));
         log.push(`🗑 ${c} object hataye`);
       } else if (a.op === 'world') {
-        const allowed = ['background', 'bgColor', 'skyTop', 'skyBottom', 'fog', 'fogColor', 'fogDensity', 'ambient', 'exposure', 'envLight', 'shadows', 'gravity', 'lives', 'timeLimit', 'killY', 'startText', 'winText', 'loseText'];
+        const allowed = ['weather', 'hp', 'music', 'musicVol', 'sfxVol', 'background', 'bgColor', 'skyTop', 'skyBottom', 'fog', 'fogColor', 'fogDensity', 'ambient', 'exposure', 'envLight', 'shadows', 'gravity', 'lives', 'timeLimit', 'killY', 'startText', 'winText', 'loseText'];
         const w = {}; for (const k of allowed) if (k in data) w[k] = data[k];
         Object.assign(P.world, w);
         log.push('🌍 World: ' + Object.keys(w).join(', '));
@@ -1155,11 +1546,46 @@ async function applyActions(actions) {
       }
     } catch (err) { console.error(err); log.push('⚠ ' + a.op + ': ' + err.message); }
   }
-  await editor.rebuild();
-  editor.applyWorld();
-  editor.commit('add');
+  if (levelChanged) { syncLevels(P); await editor.loadLevel(); }
+  else { await editor.rebuild(); editor.applyWorld(); editor.commit('add'); }
   if (selectId && editor.map.has(selectId)) editor.select(selectId);
   return log;
+}
+
+
+// ---------------- guided tour ----------------
+const TOUR = [
+  ['#viewport', '👋 Welcome Boss!', 'Ye aapka 3D game editor hai. Ek ungli se ghumao, do ungli se zoom/move. Object par tap = select.'],
+  ['#tabs [data-tab="add"]', '➕ Add', 'Yahan se shapes, Player, Enemy, Car, Terrain ⛰, Fire ✨, Sound 🔊 aur 60+ ready models (jaanwar, furniture, hathiyar) daalo.'],
+  ['#tools', '🛠 Tools', 'Move / Rotate / Scale. Magnet = grid snap, 🎯 = selected par focus, ⧉ copy, 🗑 delete.'],
+  ['#tabs [data-tab="props"]', '🔧 Props', 'Selected object ka color, physics aur Behaviours: Player, Car, Enemy AI, Coin, Pickup, Health… Terrain ho to yahin 🖌 Sculpt.'],
+  ['#tabs [data-tab="world"]', '🌍 World', 'Aasmaan, baarish/barf, music, sound effects, player health, Levels 🗺 aur Start menu yahan.'],
+  ['#tabs [data-tab="ai"]', '🤖 AI', 'Hinglish mein bolo "jungle level banao" — AI bana dega. 🧪 Test button game ki galtiyan dhoondhta aur theek karta hai.'],
+  ['#btnPlay', '▶ Play', 'Kabhi bhi apna game khel ke dekho. Stop dabake wapas editor.'],
+  ['#btnMenu', '☰ Menu', 'Naye templates (Racing, Shooter, Maze, Runner…), save, export HTML aur 📱 APK banana yahan se.'],
+  [null, '🎉 Ready!', 'Bas! Ab banao apna game. Ye tour dubara AI tab ke 🎓 Tour button se dekh sakte ho.'],
+];
+function startTour(force) {
+  if (!force && localStorage.getItem('gs.tour')) return;
+  localStorage.setItem('gs.tour', '1');
+  document.querySelector('.tour')?.remove();
+  const hole = h('div', { class: 'hole' }), card = h('div', { class: 'card' }), wrap = h('div', { class: 'tour' }, hole, card);
+  document.body.append(wrap);
+  let i = 0;
+  const show = () => {
+    const [sel, title, text] = TOUR[i];
+    const el = sel && document.querySelector(sel);
+    if (el) { const r = el.getBoundingClientRect(); Object.assign(hole.style, { display: '', left: r.left - 4 + 'px', top: r.top - 4 + 'px', width: r.width + 8 + 'px', height: r.height + 8 + 'px' }); }
+    else Object.assign(hole.style, { display: '', left: '50%', top: '40%', width: '0px', height: '0px' });
+    const r = el ? el.getBoundingClientRect() : { top: innerHeight / 2, bottom: innerHeight / 2 };
+    card.style.top = r.top > innerHeight * 0.5 ? Math.max(10, r.top - 190) + 'px' : Math.min(innerHeight - 200, r.bottom + 14) + 'px';
+    card.innerHTML = '';
+    card.append(h('h3', {}, title), h('p', {}, text), h('div', { class: 'btns' },
+      h('span', { class: 'muted', style: 'flex:1;align-self:center' }, `${i + 1}/${TOUR.length}`),
+      i < TOUR.length - 1 ? h('button', { class: 'btn small', onclick: () => wrap.remove() }, 'Skip') : null,
+      h('button', { class: 'btn small pri', onclick: () => { i++; if (i >= TOUR.length) wrap.remove(); else show(); } }, i < TOUR.length - 1 ? 'Next ›' : 'Shuru karo 🚀')));
+  };
+  show();
 }
 
 // ---------------- boot ----------------
@@ -1172,6 +1598,7 @@ async function applyActions(actions) {
     setTab('add');
     $('#boot').remove();
     if (!cur) toast('▶ Play dabake demo game khelo!', 3500);
+    setTimeout(() => startTour(false), 900);
   } catch (e) {
     console.error(e);
     const b = $('#boot'); b.classList.add('err');
@@ -1181,3 +1608,4 @@ async function applyActions(actions) {
 
 window.addEventListener('beforeunload', () => { saveNow(); });
 document.addEventListener('visibilitychange', () => { if (document.hidden) saveNow(); });
+window.gsApp = { applyActions, localAssistant, exportAPK, buildGameHTML, iconPNG, openTester, startTour, openProject, TEMPLATES, play: (m) => play(m), stop: () => stopPlay(), switchLevel, setTab, renderInspector, renderWorld };

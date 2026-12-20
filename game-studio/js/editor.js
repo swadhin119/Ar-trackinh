@@ -1,7 +1,7 @@
 // Editor viewport: scene graph, touch-friendly camera, selection, transform gizmo, undo/redo.
 import * as THREE from 'engine';
 import { OrbitControls, TransformControls } from 'engine';
-import { AssetLib, buildAll, buildEntity, applyEntity, applyWorld, makeEnvMap, makeRenderer, defaultEntity, clone, uid, DEG } from 'core';
+import { AssetLib, buildAll, buildEntity, applyEntity, applyWorld, makeEnvMap, makeRenderer, defaultEntity, clone, uid, DEG, updateWeather, updateTerrainGeometry, terrainGrid } from 'core';
 
 export class Editor extends EventTarget {
   constructor(viewport, canvas) {
@@ -39,9 +39,15 @@ export class Editor extends EventTarget {
     this.snap = false; this.setSnap(false);
 
     this.installPicking();
+    this.installSculpt();
     this.ro = new ResizeObserver(() => this.resize()); this.ro.observe(viewport);
     this.resize();
-    const loop = () => { this.raf = requestAnimationFrame(loop); if (!this.paused) this.render(); };
+    this.lastT = performance.now();
+    const loop = () => {
+      this.raf = requestAnimationFrame(loop);
+      const now = performance.now(), dt = Math.min(0.05, (now - this.lastT) / 1000); this.lastT = now;
+      if (!this.paused) this.render(dt);
+    };
     loop();
   }
 
@@ -57,6 +63,14 @@ export class Editor extends EventTarget {
     this.camera.position.fromArray(ec.pos); this.orbit.target.fromArray(ec.target); this.orbit.update();
     this.lastSnap = this.snapshot();
     this.emit('change'); this.emit('select');
+  }
+
+  // swap in another level (project.entities / project.world already point at it)
+  async loadLevel() {
+    this.undoStack = []; this.redoStack = [];
+    await this.rebuild();
+    this.lastSnap = this.snapshot();
+    this.emit('change', 'history'); this.emit('select');
   }
 
   async rebuild() {
@@ -199,7 +213,8 @@ export class Editor extends EventTarget {
   select(id, silent) {
     this.selected = id && this.map.has(id) ? id : null;
     const r = this.selected && this.map.get(this.selected);
-    if (r) { this.gizmo.attach(r); this.selBox.setFromObject(r); this.selBox.visible = true; }
+    if (r && this.sculpt?.on && this.entity(this.selected)?.type !== 'terrain') this.setSculpt({ on: false });
+    if (r) { if (!this.sculpt?.on) this.gizmo.attach(r); this.selBox.setFromObject(r); this.selBox.visible = true; }
     else { this.gizmo.detach(); this.selBox.visible = false; }
     this.emit('select');
   }
@@ -261,6 +276,7 @@ export class Editor extends EventTarget {
       const quick = performance.now() - down.t < 450;
       down = null;
       if (moved > 7 || !quick || this.gizmo.dragging) return;
+      if (this.terrainTarget()) return; // tapping paints/sculpts instead of selecting
       if (this.gizmo.axis && this.selected) return; // tapped the gizmo itself
       const rect = this.canvas.getBoundingClientRect();
       v.set(((e.clientX - rect.left) / rect.width) * 2 - 1, -((e.clientY - rect.top) / rect.height) * 2 + 1);
@@ -319,8 +335,11 @@ export class Editor extends EventTarget {
     this.camera.aspect = w / h; this.camera.updateProjectionMatrix();
   }
 
-  render() {
+  render(dt = 0.016) {
     this.orbit.update();
+    for (const r of this.map.values()) if (r.userData.fx && r.visible) r.userData.fx.update(dt);
+    updateWeather(this.scene, this.camera, dt);
+    if (this.stroke) this.applyBrush(dt);
     if (this.selBox.visible && this.gizmo.dragging) { const r = this.map.get(this.selected); r && this.selBox.setFromObject(r); }
     this.renderer.render(this.scene, this.camera);
   }
@@ -364,6 +383,92 @@ export class Editor extends EventTarget {
     return out.toDataURL('image/jpeg', 0.75);
   }
 
+  // ---------- terrain sculpt / paint ----------
+  setSculpt(opts) {
+    this.sculpt = { ...(this.sculpt || { tool: 'raise', size: 4, strength: 0.5, layer: 0 }), ...opts };
+    const on = !!this.sculpt.on;
+    this.orbit.enableRotate = !on;
+    if (on) this.gizmo.detach(); else if (this.selected) this.gizmo.attach(this.map.get(this.selected));
+    if (this.brush) this.brush.visible = false;
+  }
+
+  terrainTarget() {
+    if (!this.sculpt?.on) return null;
+    const d = this.sel; if (!d || d.type !== 'terrain') return null;
+    const r = this.map.get(d.id); const body = r && r.getObjectByName('__body');
+    return body ? { d, r, body } : null;
+  }
+
+  installSculpt() {
+    const ray = new THREE.Raycaster(), v = new THREE.Vector2();
+    const pointers = new Set();
+    const hitAt = (e, tt) => {
+      const rect = this.canvas.getBoundingClientRect();
+      v.set(((e.clientX - rect.left) / rect.width) * 2 - 1, -((e.clientY - rect.top) / rect.height) * 2 + 1);
+      ray.setFromCamera(v, this.camera);
+      return ray.intersectObject(tt.body, false)[0] || null;
+    };
+    const showBrush = (hit, tt) => {
+      if (!this.brush) {
+        this.brush = new THREE.Mesh(new THREE.RingGeometry(0.92, 1, 48), new THREE.MeshBasicMaterial({ color: 0xffd166, transparent: true, opacity: 0.9, depthTest: false, side: THREE.DoubleSide }));
+        this.brush.rotation.x = -Math.PI / 2; this.brush.renderOrder = 999; this.brush.userData.helper = true;
+      }
+      if (this.brush.parent !== this.scene) this.scene.add(this.brush);
+      const ws = tt.r.getWorldScale(new THREE.Vector3()).x;
+      this.brush.scale.setScalar(this.sculpt.size * ws);
+      this.brush.position.copy(hit.point).add(new THREE.Vector3(0, 0.05, 0));
+      this.brush.visible = true;
+    };
+    this.canvas.addEventListener('pointerdown', (e) => {
+      pointers.add(e.pointerId);
+      const tt = this.terrainTarget(); if (!tt) return;
+      if (pointers.size > 1) { this.endStroke(); return; }
+      const hit = hitAt(e, tt); if (!hit) return;
+      const local = tt.r.worldToLocal(hit.point.clone());
+      this.stroke = { tt, local, start: local.clone() };
+      this.stroke.flat = terrainAt(tt.d.terrain, local.x, local.z);
+      showBrush(hit, tt);
+    });
+    this.canvas.addEventListener('pointermove', (e) => {
+      const tt = this.terrainTarget(); if (!tt) return;
+      const hit = hitAt(e, tt); if (!hit) return;
+      showBrush(hit, tt);
+      if (this.stroke && pointers.size === 1) this.stroke.local = tt.r.worldToLocal(hit.point.clone());
+    });
+    const up = (e) => { pointers.delete(e.pointerId); if (this.stroke) this.endStroke(); };
+    this.canvas.addEventListener('pointerup', up); this.canvas.addEventListener('pointercancel', up);
+  }
+
+  endStroke() {
+    if (!this.stroke) return;
+    const d = this.stroke.tt.d; this.stroke = null;
+    const t = d.terrain; t.heights = t.heights.map((h) => Math.round(h * 100) / 100);
+    this.commit('sculpt');
+  }
+
+  applyBrush(dt) {
+    const { tt, local } = this.stroke, t = tt.d.terrain, sc = this.sculpt;
+    const n = terrainGrid(t), step = t.size / (n - 1), R = sc.size, H = t.heights;
+    const i0 = Math.max(0, Math.floor((local.x + t.size / 2 - R) / step)), i1 = Math.min(n - 1, Math.ceil((local.x + t.size / 2 + R) / step));
+    const j0 = Math.max(0, Math.floor((local.z + t.size / 2 - R) / step)), j1 = Math.min(n - 1, Math.ceil((local.z + t.size / 2 + R) / step));
+    const k = sc.strength * dt;
+    for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) {
+      const x = -t.size / 2 + i * step, z = -t.size / 2 + j * step;
+      const dd = Math.hypot(x - local.x, z - local.z) / R; if (dd >= 1) continue;
+      const w = 1 - dd * dd * (3 - 2 * dd), q = j * n + i;
+      if (sc.tool === 'raise') H[q] += w * k * 6;
+      else if (sc.tool === 'lower') H[q] -= w * k * 6;
+      else if (sc.tool === 'flatten') H[q] += (this.stroke.flat - H[q]) * Math.min(1, w * k * 8);
+      else if (sc.tool === 'smooth') {
+        const a = (H[q - 1 >= j * n ? q - 1 : q] + H[i + 1 < n ? q + 1 : q] + H[j > 0 ? q - n : q] + H[j + 1 < n ? q + n : q]) / 4;
+        H[q] += (a - H[q]) * Math.min(1, w * k * 10);
+      } else if (sc.tool === 'noise') H[q] += (Math.random() - 0.5) * w * k * 8;
+      else if (sc.tool === 'paint' && w > 0.25) t.paint[q] = sc.layer | 0;
+    }
+    updateTerrainGeometry(tt.body.geometry, t);
+    this.emit('live');
+  }
+
   pause(on) {
     this.paused = on;
     this.orbit.enabled = !on; this.gizmo.enabled = !on;
@@ -371,5 +476,10 @@ export class Editor extends EventTarget {
   }
 }
 
+function terrainAt(t, x, z) {
+  const n = terrainGrid(t), step = t.size / (n - 1);
+  const i = Math.max(0, Math.min(n - 1, Math.round((x + t.size / 2) / step))), j = Math.max(0, Math.min(n - 1, Math.round((z + t.size / 2) / step)));
+  return t.heights[j * n + i];
+}
 function isAncestor(a, b) { for (let n = b.parent; n; n = n.parent) if (n === a) return true; return false; }
 function snapN(n, s) { return Math.round(n / s) * s; }

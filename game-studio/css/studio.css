@@ -140,3 +140,19 @@ pre.help { white-space: pre-wrap; font: 12px/1.5 ui-monospace, monospace; backgr
 .ai-input textarea { flex: 1; resize: none; background: var(--bg); border: 1px solid var(--line); border-radius: 12px; padding: 9px; min-height: 52px; }
 .ai-dots::after { content: ''; animation: dots 1.2s steps(4) infinite; }
 @keyframes dots { 0% { content: ''; } 25% { content: '.'; } 50% { content: '..'; } 75% { content: '...'; } }
+
+/* v1.3 */
+.chips-row { display: flex; flex-wrap: wrap; gap: 6px; margin: 6px 0; }
+.chips-row .chip { cursor: pointer; color: inherit; }
+.chip.on { background: var(--accent, #3b82f6); border-color: var(--accent, #3b82f6); color: #fff; }
+.row.lvl-on { background: rgba(59,130,246,.12); border-radius: 8px; }
+.tour { position: fixed; inset: 0; z-index: 9999; pointer-events: none; }
+.tour .hole { position: absolute; border-radius: 10px; box-shadow: 0 0 0 9999px rgba(0,0,0,.62); transition: all .25s; border: 2px solid #3b82f6; }
+.tour .card { position: absolute; left: 50%; transform: translateX(-50%); width: min(92vw, 380px); background: #151b2b; color: #e5e7eb; border: 1px solid #334; border-radius: 14px; padding: 14px; pointer-events: auto; box-shadow: 0 10px 30px rgba(0,0,0,.5); }
+.tour .card h3 { margin: 0 0 6px; font-size: 16px; }
+.tour .card p { margin: 0 0 10px; font-size: 13.5px; line-height: 1.45; }
+.tour .card .btns { display: flex; gap: 8px; justify-content: flex-end; }
+.test-list { margin: 6px 0; padding: 0; list-style: none; }
+.test-list li { padding: 7px 8px; border-bottom: 1px solid var(--line); font-size: 13px; display: flex; gap: 8px; align-items: flex-start; }
+.test-list li b { flex: 0 0 auto; }
+.test-list li span { flex: 1; }

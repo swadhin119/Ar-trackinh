@@ -1,3 +1,4 @@
+import { serializeProject, loadProjectJSON } from 'core';
 // Project storage (IndexedDB), file import and file export (browser download or Android bridge).
 const DB = 'game-studio', STORE = 'projects', PREFABS = 'prefabs';
 
@@ -25,8 +26,8 @@ async function tx(mode, fn, name = STORE) {
 
 export const store = {
   list: () => tx('readonly', (s) => s.getAll()).then((a) => (a || []).map(({ id, name, updated, thumb }) => ({ id, name, updated, thumb })).sort((a, b) => b.updated - a.updated)),
-  get: (id) => tx('readonly', (s) => s.get(id)).then((r) => (r ? JSON.parse(r.data) : null)),
-  put: (id, project, thumb) => tx('readwrite', (s) => s.put({ id, name: project.name, updated: Date.now(), thumb, data: JSON.stringify(project) })),
+  get: (id) => tx('readonly', (s) => s.get(id)).then((r) => (r ? loadProjectJSON(r.data) : null)),
+  put: (id, project, thumb) => tx('readwrite', (s) => s.put({ id, name: project.name, updated: Date.now(), thumb, data: serializeProject(project) })),
   del: (id) => tx('readwrite', (s) => s.delete(id)),
 };
 

@@ -1,0 +1,24 @@
+// Tiny WebView shell used as the template for "Export as Android APK" in the editor.
+// Built unsigned; the editor patches the package name / label / icon, adds the game and signs it.
+plugins { id 'com.android.application' }
+
+android {
+    namespace 'com.gamestudio3d.player'
+    compileSdk 34
+    defaultConfig {
+        applicationId 'com.gamestudio3d.player'
+        minSdk 24
+        targetSdk 34
+        versionCode 1
+        versionName '1.0'
+    }
+    buildTypes {
+        release { minifyEnabled false }
+    }
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+    dependenciesInfo { includeInApk false; includeInBundle false }
+    packagingOptions { resources { excludes += ['META-INF/**'] } }
+}

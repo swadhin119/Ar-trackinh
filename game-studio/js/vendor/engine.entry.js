@@ -15,6 +15,6 @@ export { PLYLoader } from 'three/addons/loaders/PLYLoader.js';
 export { ColladaLoader } from 'three/addons/loaders/ColladaLoader.js';
 export { TDSLoader } from 'three/addons/loaders/TDSLoader.js';
 export { ThreeMFLoader } from 'three/addons/loaders/3MFLoader.js';
-export { unzipSync, strFromU8 } from 'three/addons/libs/fflate.module.js';
+export { unzipSync, strFromU8, strToU8, deflateSync, zipSync } from 'three/addons/libs/fflate.module.js';
 export { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
 export { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';

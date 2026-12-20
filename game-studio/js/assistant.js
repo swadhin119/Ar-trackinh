@@ -23,7 +23,7 @@ const SCHEMA = {
       items: {
         type: 'object',
         properties: {
-          op: { type: 'string', enum: ['add', 'add_library', 'update', 'delete', 'world', 'clear', 'select'] },
+          op: { type: 'string', enum: ['add', 'add_library', 'build_model', 'update', 'delete', 'world', 'clear', 'select', 'level', 'menu'] },
           target: { type: 'string', description: 'For update/delete/select: exact object name, "selected", "type:<type>", "tag:<tag>", "name:<substring>" or "all". Empty otherwise.' },
           kind: { type: 'string', description: 'For add: entity type. For add_library: library item label. Empty otherwise.' },
           name: { type: 'string', description: 'Name for new objects (empty = default).' },
@@ -54,18 +54,27 @@ ENTITY FIELDS (use in "data" JSON for add/update; only include fields you change
 - light {color, intensity, distance, angle, penumbra, shadow bool, ground} (for light types)
 - text {value, size} (type "text"); cam {fov} (type "camera")
 - beh (behaviours, objects; set a key to null to remove it):
-  player {speed 6, jump 9, camDist 8, cam "third"|"first"}  (only one player per scene)
+  player {speed 6, jump 9, camDist 8, cam "third"|"first", doubleJump bool, gun bool, fireRate 0.25 (seconds per shot), damage 1, ammo 0 (0 = unlimited),
+          runner bool (endless runner: always runs forward, joystick steers), runSpeed 9, speedUp 0.15}  (only one player OR vehicle per scene)
+  vehicle {speed 18, accel 10, turn 2.2, grip 0.85, camDist 9}: drivable car. Put it on an "empty" group parent (e.g. add_library "Car" with data.beh.vehicle) - the children get no physics.
   rotate {x,y,z deg/s}; move {axis "x"|"y"|"z", dist, speed}; follow {speed, range}
-  collect {points}; hazard {}; goal {text}; bounce {power}
-  ai {mode "enemy"|"guard"|"wander"|"npc", speed 2, chase 4, sight 10, radius 6, shoot bool, rate 1.5, bullet 10, keep 6, jump bool, say "text", talk 3}
-     enemy = wanders, chases the player when seen; guard = stays home until player seen; wander = roams; npc = roams and says "say" text when the player is near.
-     Combine ai enemy with hazard {} so touching hurts. shoot=true fires bullets at the player.
+  collect {points}; hazard {damage 25}; goal {text} (goes to next level if there is one); bounce {power}
+  pickup {kind "health"|"life"|"ammo"|"speed"|"jump"|"shield"|"points", amount}: power-up that disappears when touched.
+  health {hp 3, score 5, bar true}: can be shot by the player's gun; explodes at 0. If there is no goal and no collectibles, killing all enemies wins.
+  ai {mode "enemy"|"guard"|"wander"|"npc", speed 2, chase 4, sight 10, radius 6, shoot bool, rate 1.5, bullet 10, damage 10, keep 6, alert 12, path true, jump bool, say "text", talk 3}
+     enemy = wanders, chases the player when seen, calls allies within "alert" metres, finds a path around walls (A*); guard = stays home until player seen; wander = roams; npc = talks when the player is near.
+     Combine ai enemy with hazard {} so touching hurts. shoot=true fires bullets at the player. Enemies with ai can be shot (hp from health, default 2).
+     NPC dialogue tree in "say" (one line per message, \n separated): plain line = text; "? Haan => 3 ; Nahi => end" = choices jumping to line numbers (1-based) or end;
+     "! score 10" / "! heal" / "! life" / "! ammo" / "! win" / "! lose" / "! hurt" / "! next" / "! open DoorName" / "! spawn Name" / "! set key value" / "! sound coin" / "! music builtin:calm" = actions.
+- terrain (type "terrain"): terrain {size 40, res 64, colors [grass, dirt, rock, sand]}. On add/update, data may include "terrainGen": {"preset": "hills"|"mountains"|"island"|"valley"|"crater"|"flat", "height": 6} to generate the heightmap. Terrain replaces a flat ground; it is static ground already.
+- particles (type "particles"): fx {preset "fire"|"smoke"|"sparkle"|"magic"|"fountain"|"explosion"|"rain"|"snow"|"dust", on bool, rate, life, speed, spread, size, endSize, color, color2, gravity, area, alpha, additive, burst}. Setting just {fx:{preset:"smoke"}} loads that preset.
+- audio (type "audio"): positional sound loop, audio {builtin "fire"|"water"|"wind"|"birds"|"rain"|"engine", volume 0.8, range 15, loop true, auto true}.
 - script: JavaScript string. Functions: start(), update(dt), onCollide(other), onTap(point).
   API: obj.name/position/rotation/object, obj.setPosition(x,y,z), obj.setVelocity(x,y,z), obj.getVelocity(), obj.impulse(x,y,z), obj.setColor(c), obj.show(b), obj.playAnim(n), obj.destroy(), obj.distanceTo(h), obj.vars;
-  game.time, game.dt, game.score, game.lives, game.vars, game.addScore(n), game.setScore(n), game.message(t,secs), game.win(t), game.lose(t), game.hurt(), game.respawn(), game.find(name), game.findAll(tag), game.player, game.spawn(name,{x,y,z}), game.destroy(h), game.sound(freq,dur,type), game.input.axis.x/.y, game.input.jump, game.input.jumpPressed, game.input.action, game.input.actionPressed, game.camera, game.scene, THREE.
+  game.time, game.dt, game.score, game.lives, game.hp, game.ammo, game.level, game.levels, game.vars, game.nextLevel(), game.gotoLevel(i), game.playSound("coin"|"jump"|"explode"|...), game.music("builtin:action"), game.stopMusic(), game.effect("explosion", pos, {burst:60}), game.damage(handle, n), game.say("Name", "line1\nline2"), game.addScore(n), game.setScore(n), game.message(t,secs), game.win(t), game.lose(t), game.hurt(), game.respawn(), game.find(name), game.findAll(tag), game.player, game.spawn(name,{x,y,z}), game.destroy(h), game.sound(freq,dur,type), game.input.axis.x/.y, game.input.jump, game.input.jumpPressed, game.input.action, game.input.actionPressed, game.camera, game.scene, THREE.
   For player abilities (double jump, dash, sprint) write a script on the player object using game.input and obj.setVelocity/getVelocity.
 
-ENTITY TYPES for "add": ${[...SHAPES, ...LIGHTS, 'camera', 'text', 'empty'].join(', ')}.
+ENTITY TYPES for "add": ${[...SHAPES, ...LIGHTS, 'camera', 'text', 'empty', 'terrain', 'particles', 'audio'].join(', ')}.
   sun = directional light with shadows, hemi = sky light.
 LIBRARY items for "add_library" (multi-part editable models): ${LIBRARY.map((l) => l.label).join(', ')}.
   For add_library, data may contain pos/rot/scale for the whole group.
@@ -75,7 +84,10 @@ ACTIONS:
 - add_library: kind=library label, count, same placement options.
 - update: target + data. To change a part of a library group, target the part name (e.g. "Roof") or use name:<substring>.
 - delete: target. clear: remove everything (only if the user clearly asks).
-- world: data fields among background "sky"|"color", bgColor, skyTop, skyBottom, fog bool, fogColor, fogDensity, ambient 0-2, exposure, envLight, shadows, gravity (negative), lives, timeLimit seconds (0 = none), killY, startText, winText, loseText.
+- build_model: make a NEW multi-part model out of primitive shapes (e.g. a dragon, a ship, a table) when nothing in the library fits. name = model name, data = {"pos":[x,y,z], "parts":[{"kind":"box","name":"Body","pos":[0,0.5,0],"rot":[0,0,0],"scale":[1,1,2],"mat":{"color":"#..."}} ...]} with part positions relative to the model origin (feet at y=0). Use 4-40 parts, good proportions and colours. Top-level data may also include beh/physics for the whole group.
+- level: data {"action":"add"|"copy"|"switch", "index": n, "name": "Level 2"} - add an empty level (gets ground, lights and a copy of the player), copy the current one, or switch to level n (0-based). Later actions apply to the active level.
+- menu: data {on bool, title, sub, color, accent} - start menu shown before the game.
+- world: data fields among weather "none"|"rain"|"snow", hp (player health; 0 = each hit costs a life, 100 = health bar), music "builtin:calm"|"builtin:adventure"|"builtin:action"|"builtin:spooky"|"builtin:retro"|"" , musicVol, sfxVol, background "sky"|"color", bgColor, skyTop, skyBottom, fog bool, fogColor, fogDensity, ambient 0-2, exposure, envLight, shadows, gravity (negative), lives, timeLimit seconds (0 = none), killY, startText, winText, loseText.
   Night: dark skyTop/skyBottom (e.g. #0b1026/#1d2b53), ambient 0.08, exposure 0.7, and dim the Sun.
 - select: target, to highlight an object for the user.
 
@@ -139,9 +151,10 @@ export function describeError(e) {
 }
 
 // ---------------- offline helper (no API key) ----------------
+const P_NAME = (project) => (project.entities.find((e) => e.beh?.player) || {}).name || 'Player';
 const NUMS = { ek: 1, one: 1, do: 2, two: 2, teen: 3, three: 3, char: 4, chaar: 4, four: 4, paanch: 5, panch: 5, five: 5, chhe: 6, six: 6, saat: 7, seven: 7, aath: 8, eight: 8, nau: 9, nine: 9, das: 10, ten: 10, bees: 20, twenty: 20 };
 const COLORS = { red: '#ef4444', laal: '#ef4444', lal: '#ef4444', green: '#22c55e', hara: '#22c55e', hari: '#22c55e', blue: '#3b82f6', neela: '#3b82f6', nila: '#3b82f6', yellow: '#facc15', peela: '#facc15', pila: '#facc15', black: '#111827', kaala: '#111827', kala: '#111827', white: '#ffffff', safed: '#ffffff', orange: '#f97316', narangi: '#f97316', purple: '#a855f7', baingani: '#a855f7', pink: '#ec4899', gulabi: '#ec4899', gold: '#ffcc33', sona: '#ffcc33', golden: '#ffcc33', brown: '#8b5a2b', bhura: '#8b5a2b', grey: '#9ca3af', gray: '#9ca3af' };
-const LIB_WORDS = { tree: 'Tree', ped: 'Tree', pedh: 'Tree', pine: 'Pine Tree', house: 'House', ghar: 'House', makan: 'House', car: 'Car', gaadi: 'Car', gadi: 'Car', character: 'Character', insaan: 'Character', aadmi: 'Character', robot: 'Robot', rock: 'Rock', pathar: 'Rock', patthar: 'Rock', barrel: 'Barrel', fence: 'Fence', baad: 'Fence', lamp: 'Street Lamp', mushroom: 'Mushroom', cloud: 'Cloud', badal: 'Cloud', tower: 'Tower', castle: 'Tower', kila: 'Tower', bench: 'Bench', rocket: 'Rocket', flower: 'Flower', phool: 'Flower' };
+const LIB_WORDS = { tree: 'Tree', ped: 'Tree', pedh: 'Tree', pine: 'Pine Tree', house: 'House', ghar: 'House', makan: 'House', car: 'Car', gaadi: 'Car', gadi: 'Car', character: 'Character', insaan: 'Character', aadmi: 'Character', robot: 'Robot', rock: 'Rock', pathar: 'Rock', patthar: 'Rock', barrel: 'Barrel', fence: 'Fence', baad: 'Fence', lamp: 'Street Lamp', mushroom: 'Mushroom', cloud: 'Cloud', badal: 'Cloud', tower: 'Tower', castle: 'Tower', kila: 'Tower', bench: 'Bench', rocket: 'Rocket', flower: 'Flower', phool: 'Flower', kutta: 'Dog', dog: 'Dog', billi: 'Cat', cat: 'Cat', gaay: 'Cow', cow: 'Cow', ghoda: 'Horse', horse: 'Horse', murgi: 'Chicken', chidiya: 'Bird', bird: 'Bird', machli: 'Fish', fish: 'Fish', zombie: 'Zombie', knight: 'Knight', talwar: 'Sword', sword: 'Sword', table: 'Table', mez: 'Table', kursi: 'Chair', chair: 'Chair', palang: 'Bed', bed: 'Bed', sofa: 'Sofa', khazana: 'Treasure Chest', treasure: 'Treasure Chest', chaabi: 'Key', key: 'Key', tent: 'Tent', boat: 'Boat', naav: 'Boat', aeroplane: 'Plane', airplane: 'Plane', jahaz: 'Plane', truck: 'Truck', palm: 'Palm Tree', cactus: 'Cactus', bridge: 'Bridge', pul: 'Bridge', windmill: 'Windmill', campfire: 'Campfire', portal: 'Portal', trophy: 'Trophy', crate: 'Wooden Crate' };
 const SHAPE_WORDS = { cube: 'box', box: 'box', dabba: 'box', sphere: 'sphere', ball: 'sphere', gola: 'sphere', cylinder: 'cylinder', cone: 'cone', capsule: 'capsule', torus: 'torus', ring: 'torus', plane: 'plane', pyramid: 'pyramid', ramp: 'ramp', gem: 'icosa', heera: 'icosa' };
 
 export function localAssistant(prompt, project, selectedId) {
@@ -169,7 +182,38 @@ export function localAssistant(prompt, project, selectedId) {
   const isChange = has('karo', 'kar do', 'make', 'change', 'badlo', 'bana do') && !has('add', 'daalo', 'dalo', 'lagao', 'banao ');
   let reply = '';
 
-  if (has('jungle', 'forest', 'van ')) {
+  if (has('pahad', 'pahaad', 'parvat', 'mountain', 'terrain', 'hills', 'dweep', 'island', 'zameen ko')) {
+    const preset = has('dweep', 'island') ? 'island' : has('mountain', 'parvat', 'pahad', 'pahaad') ? 'mountains' : has('ghati', 'valley') ? 'valley' : 'hills';
+    A('delete', { target: 'Ground' });
+    A('add', { kind: 'terrain', name: 'Terrain', data: { pos: [0, 0, 0], terrainGen: { preset, height: preset === 'mountains' ? 7 : 5 } } });
+    reply = `Boss, ${preset} wala terrain bana diya ⛰ Props mein 🖌 Sculpt se khud bhi shape do.`;
+  } else if (has('baarish', 'barish', 'rain', 'barf', 'snow', 'baraf', 'mausam saaf', 'clear weather')) {
+    const w = has('barf', 'snow', 'baraf') ? 'snow' : has('saaf', 'clear', 'band', 'off', 'hatao') ? 'none' : 'rain';
+    A('world', { data: { weather: w, ...(w === 'none' ? {} : { skyTop: '#5b6b80', skyBottom: '#c7d0db', ambient: 0.3 }) } });
+    reply = w === 'none' ? 'Mausam saaf ☀️' : w === 'snow' ? 'Barf gir rahi hai ❄️' : 'Baarish shuru 🌧';
+  } else if (has('aag', 'fire', 'dhuan', 'dhuaan', 'smoke', 'jaadu', 'magic', 'fountain', 'fawwara', 'chingari', 'sparkle')) {
+    const preset = has('dhuan', 'dhuaan', 'smoke') ? 'smoke' : has('jaadu', 'magic') ? 'magic' : has('fountain', 'fawwara') ? 'fountain' : has('chingari', 'sparkle') ? 'sparkle' : 'fire';
+    A('add', { kind: 'particles', name: preset[0].toUpperCase() + preset.slice(1), count: n, data: { pos: [0, 0.3, 0], fx: { preset }, ...(n > 1 ? { scatter: 8 } : {}) } });
+    if (preset === 'fire') A('add', { kind: 'audio', name: 'Fire Sound', data: { pos: [0, 0.5, 0], audio: { builtin: 'fire', volume: 0.7, range: 10 } } });
+    reply = `${preset} effect laga diya ✨`;
+  } else if (has('music', 'gaana', 'gana', 'sangeet', 'song')) {
+    const st = has('dar', 'spooky', 'horror', 'bhoot') ? 'spooky' : has('action', 'fight', 'ladai', 'tez') ? 'action' : has('retro', 'arcade', 'purana') ? 'retro' : has('shant', 'calm', 'relax') ? 'calm' : 'adventure';
+    A('world', { data: { music: has('band', 'off', 'hatao', 'stop') ? '' : 'builtin:' + st } });
+    reply = has('band', 'off', 'hatao', 'stop') ? 'Music band 🔇' : `🎵 ${st} music laga diya. Play dabake suno!`;
+  } else if (has('bandook', 'banduk', 'gun', 'goli chala') && has('player', 'mujhe', 'hero', 'de do', 'do ')) {
+    A('update', { target: P_NAME(project), data: { beh: { player: { gun: true, fireRate: 0.25, damage: 1, ammo: 0 } } } });
+    A('world', { data: { hp: 100 } });
+    reply = 'Player ke haath mein ab 🔫 hai (B button). Health bar bhi on kar diya ❤️';
+  } else if (has('double jump')) {
+    A('update', { target: P_NAME(project), data: { beh: { player: { doubleJump: true } } } });
+    reply = 'Double jump on 🦘🦘';
+  } else if (has('naya level', 'new level', 'level 2', 'agla level', 'next level')) {
+    A('level', { data: { action: 'add' } });
+    reply = 'Naya level ban gaya 🗺 Goal chhoone par wahan jaayenge.';
+  } else if (has('menu', 'title screen')) {
+    A('menu', { data: { on: true, title: project.name } });
+    reply = 'Start menu on 🏠';
+  } else if (has('jungle', 'forest', 'van ')) {
     A('add_library', { kind: 'Tree', count: Math.max(n, 8), data: { scatter: 14 } });
     A('add_library', { kind: 'Pine Tree', count: Math.max(n, 6), data: { scatter: 14 } });
     A('add_library', { kind: 'Rock', count: 4, data: { scatter: 12 } });

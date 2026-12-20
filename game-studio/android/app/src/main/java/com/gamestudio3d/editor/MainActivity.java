@@ -240,7 +240,15 @@ public class MainActivity extends Activity {
                 toast("Saved: Download/GameStudio3D/" + name);
                 if (saved != null) {
                     final Uri share = saved;
+                    final boolean apk = "application/vnd.android.package-archive".equals(mime);
                     runOnUiThread(() -> {
+                        if (apk) {
+                            // open the system installer for the exported game
+                            Intent inst = new Intent(Intent.ACTION_VIEW);
+                            inst.setDataAndType(share, mime);
+                            inst.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_ACTIVITY_NEW_TASK);
+                            try { startActivity(inst); return; } catch (Exception ignored) { }
+                        }
                         Intent i = new Intent(Intent.ACTION_SEND);
                         i.setType(mime);
                         i.putExtra(Intent.EXTRA_STREAM, share);
