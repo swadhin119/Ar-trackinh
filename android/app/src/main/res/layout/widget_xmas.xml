@@ -1,0 +1,104 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Every layer is a full 900x1200 stage; the provider pads the root so the stage stays 3:4. -->
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/xmas_root"
+    android:layout_width="match_parent" android:layout_height="match_parent"
+    android:contentDescription="@string/xmas_widget_name">
+
+    <FrameLayout android:layout_width="match_parent" android:layout_height="match_parent">
+
+        <ImageView android:layout_width="match_parent" android:layout_height="match_parent"
+            android:scaleType="fitCenter" android:src="@drawable/xmas_base"
+            android:importantForAccessibility="no" />
+
+        <!-- three light circuits fading at unrelated rates -->
+        <ViewFlipper
+            android:layout_width="match_parent" android:layout_height="match_parent"
+            android:autoStart="true" android:flipInterval="1700"
+            android:inAnimation="@anim/xmas_glow_in" android:outAnimation="@anim/xmas_glow_out">
+            <ImageView android:layout_width="match_parent" android:layout_height="match_parent"
+                android:scaleType="fitCenter" android:src="@drawable/xmas_glow_a_layer"
+                android:importantForAccessibility="no" />
+            <ImageView android:layout_width="match_parent" android:layout_height="match_parent"
+                android:importantForAccessibility="no" />
+        </ViewFlipper>
+
+        <ViewFlipper
+            android:layout_width="match_parent" android:layout_height="match_parent"
+            android:autoStart="true" android:flipInterval="2300"
+            android:inAnimation="@anim/xmas_glow_in" android:outAnimation="@anim/xmas_glow_out">
+            <ImageView android:layout_width="match_parent" android:layout_height="match_parent"
+                android:scaleType="fitCenter" android:src="@drawable/xmas_glow_b_layer"
+                android:importantForAccessibility="no" />
+            <ImageView android:layout_width="match_parent" android:layout_height="match_parent"
+                android:importantForAccessibility="no" />
+        </ViewFlipper>
+
+        <ViewFlipper
+            android:layout_width="match_parent" android:layout_height="match_parent"
+            android:autoStart="true" android:flipInterval="3100"
+            android:inAnimation="@anim/xmas_glow_in" android:outAnimation="@anim/xmas_glow_out">
+            <ImageView android:layout_width="match_parent" android:layout_height="match_parent"
+                android:scaleType="fitCenter" android:src="@drawable/xmas_glow_c_layer"
+                android:importantForAccessibility="no" />
+            <ImageView android:layout_width="match_parent" android:layout_height="match_parent"
+                android:importantForAccessibility="no" />
+        </ViewFlipper>
+
+        <!-- time and date; the provider sets the real text sizes from the stage width -->
+        <LinearLayout android:layout_width="match_parent" android:layout_height="match_parent"
+            android:orientation="vertical" android:weightSum="1200" android:baselineAligned="false">
+            <FrameLayout android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="105" />
+            <LinearLayout android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="160"
+                android:orientation="horizontal" android:gravity="center" android:baselineAligned="false">
+                <TextClock android:id="@+id/xmas_time"
+                    android:layout_width="wrap_content" android:layout_height="wrap_content"
+                    android:format12Hour="h:mm" android:format24Hour="HH:mm"
+                    android:fontFamily="sans-serif-light" android:textColor="#FFFFF1DC" android:textSize="28dp"
+                    android:includeFontPadding="false" android:maxLines="1" />
+                <LinearLayout android:layout_width="wrap_content" android:layout_height="wrap_content"
+                    android:layout_marginStart="8dp" android:orientation="vertical">
+                    <TextClock android:id="@+id/xmas_day"
+                    android:layout_width="wrap_content" android:layout_height="wrap_content"
+                    android:format12Hour="EEEE" android:format24Hour="EEEE"
+                    android:fontFamily="sans-serif" android:textColor="#FFE3B07A" android:textSize="8.5dp"
+                    android:includeFontPadding="false" android:maxLines="1" />
+                    <TextClock android:id="@+id/xmas_date"
+                    android:layout_width="wrap_content" android:layout_height="wrap_content"
+                    android:format12Hour="d MMMM" android:format24Hour="d MMMM"
+                    android:fontFamily="sans-serif" android:textColor="#FFFFF1DC" android:textSize="8.5dp"
+                    android:includeFontPadding="false" android:maxLines="1" />
+                </LinearLayout>
+            </LinearLayout>
+        </LinearLayout>
+
+        <!-- ornaments: ProgressBar drives a <rotate> drawable, so the launcher animates every frame itself -->
+        <ProgressBar style="@android:style/Widget.ProgressBar"
+            android:layout_width="match_parent" android:layout_height="match_parent"
+            android:indeterminateOnly="true"
+            android:indeterminateDrawable="@drawable/xmas_swing_left"
+            android:indeterminateBehavior="cycle"
+            android:indeterminateDuration="@integer/xmas_swing_left_ms"
+            android:interpolator="@interpolator/xmas_breeze_left"
+            android:importantForAccessibility="no" />
+
+        <ProgressBar style="@android:style/Widget.ProgressBar"
+            android:layout_width="match_parent" android:layout_height="match_parent"
+            android:indeterminateOnly="true"
+            android:indeterminateDrawable="@drawable/xmas_swing_mid"
+            android:indeterminateBehavior="cycle"
+            android:indeterminateDuration="@integer/xmas_swing_mid_ms"
+            android:interpolator="@interpolator/xmas_breeze_mid"
+            android:importantForAccessibility="no" />
+
+        <ProgressBar style="@android:style/Widget.ProgressBar"
+            android:layout_width="match_parent" android:layout_height="match_parent"
+            android:indeterminateOnly="true"
+            android:indeterminateDrawable="@drawable/xmas_swing_right"
+            android:indeterminateBehavior="cycle"
+            android:indeterminateDuration="@integer/xmas_swing_right_ms"
+            android:interpolator="@interpolator/xmas_breeze_right"
+            android:importantForAccessibility="no" />
+
+    </FrameLayout>
+</FrameLayout>

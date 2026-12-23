@@ -32,6 +32,13 @@ cd android
 ./gradlew assembleRelease    # APK: app/build/outputs/apk/release/app-release.apk
 ```
 
+### 🎄 Christmas Tree Clock widget
+App install karne ke baad: home screen pe long-press → **Widgets** → **Hero AR** → *Christmas Tree Clock* → drag karo (3×4 best size hai, resize ho sakta hai).
+- Time aur date live hain (phone ki 12/24-hour setting ke hisaab se), tree ki lights teen circuits mein fade hoti hain
+- Teeno ornaments pendulum ki tarah jhulte hain: period dhaage ki lambai se nikalta hai (`T = 2π√(L/g)`), hawa ke saath swing kam-zyada hota hai
+- Koi background service ya alarm nahi: saari animation launcher khud chalata hai
+- Art aur animation XML dobara banane ke liye: `node android/widget-art/generate.js` (Playwright chahiye)
+
 ## Characters aur gestures
 
 | # | Effect | Style | Kaise trigger karein |
