@@ -108,6 +108,7 @@ func _build() -> void:
 	_value_row(rows, "Resolution", &"resolution", ["40 %", "50 %", "60 %", "75 %", "90 %", "100 %"], [0.4, 0.5, 0.6, 0.75, 0.9, 1.0])
 	_value_row(rows, "Shadows", &"shadows", ["Off", "Low", "Medium", "High"], [0, 1, 2, 3])
 	_value_row(rows, "Grass", &"grass", ["Off", "Low", "Medium", "High"], [0.0, 0.4, 0.75, 1.0])
+	_value_row(rows, "Trees and far view", &"detail", ["Low", "Medium", "High", "Ultra"], [0, 1, 2, 3])
 	_value_row(rows, "Smooth edges", &"antialiasing", ["Off", "2x", "4x"], [0, 1, 2])
 	_value_row(rows, "Glow effects", &"effects", ["Off", "On"], [false, true])
 	_row(rows, "FPS limit", ["30", "45", "60", "90", "120", "No limit"], [30, 45, 60, 90, 120, 0],
@@ -171,7 +172,7 @@ func _button(text: String) -> Button:
 	var button := Button.new()
 	button.text = text
 	button.focus_mode = Control.FOCUS_NONE
-	button.custom_minimum_size = Vector2(72, 50)
+	button.custom_minimum_size = Vector2(72, 46)
 	button.add_theme_font_size_override(&"font_size", 24)
 	var style := StyleBoxFlat.new()
 	style.bg_color = Color(1, 1, 1, 0.12)

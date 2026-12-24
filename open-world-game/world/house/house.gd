@@ -8,9 +8,23 @@ const DOOR_RANGE := 1.7
 @onready var _model: Node3D = $Model
 ## Door node -> {center, angle when open, amount opened 0..1, collision}
 var _doors := {}
+## Lamp -> brightness at night
+var _lamps := {}
+
+## 0 by day, 1 at night: the lamps stay on, but much weaker by day.
+var night := 0.0:
+	set(value):
+		night = value
+		for lamp: Light3D in _lamps:
+			lamp.light_energy = _lamps[lamp] * lerpf(0.45, 1.0, night)
 
 
 func _ready() -> void:
+	for lamp: Node in find_children("*", "Light3D", true, false):
+		_lamps[lamp] = (lamp as Light3D).light_energy
+		(lamp as Light3D).light_cull_mask &= ~(1 << (Plants.VISUAL_LAYER - 1))
+		(lamp as Light3D).shadow_caster_mask &= ~(1 << (Plants.VISUAL_LAYER - 1))
+	add_to_group(&"night_lights")
 	for body: Node in _model.find_children("Furn*", "StaticBody3D", true, false):
 		(body as StaticBody3D).collision_layer = 1 << (FURNITURE_LAYER - 1)
 	_add_door(_model.get_node(^"FrontDoor"), 96.0)

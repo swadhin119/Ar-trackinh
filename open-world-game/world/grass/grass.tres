@@ -1,0 +1,10 @@
+[gd_resource type="ShaderMaterial" format=3]
+
+[ext_resource type="Shader" path="res://world/grass/grass.gdshader" id="s"]
+[ext_resource type="Texture2D" path="res://world/terrain/textures/normals.png" id="normals"]
+[ext_resource type="Texture2D" path="res://world/terrain/textures/road_mask.png" id="road_mask"]
+
+[resource]
+shader = ExtResource("s")
+shader_parameter/normals = ExtResource("normals")
+shader_parameter/road_mask = ExtResource("road_mask")

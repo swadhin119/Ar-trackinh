@@ -5,27 +5,42 @@
 [ext_resource type="PackedScene" path="res://ui/touch_controls.tscn" id="touch"]
 [ext_resource type="PackedScene" path="res://ui/settings_menu.tscn" id="settings"]
 [ext_resource type="Material" path="res://world/house/materials/wood.tres" id="wood"]
-[ext_resource type="Texture2D" path="res://world/house/textures/grass.jpg" id="grass"]
-[ext_resource type="Texture2D" path="res://world/house/textures/grass_normal.jpg" id="grass_n"]
 [ext_resource type="Texture2D" path="res://world/house/textures/stone.jpg" id="stone"]
 [ext_resource type="Texture2D" path="res://world/house/textures/stone_normal.jpg" id="stone_n"]
-[ext_resource type="Script" path="res://world/grass.gd" id="grass_gd"]
-[ext_resource type="Shader" path="res://world/grass.gdshader" id="grass_sh"]
+[ext_resource type="Shader" path="res://world/sky/sky.gdshader" id="sky_sh"]
+[ext_resource type="Texture2D" path="res://world/terrain/textures/clouds.png" id="clouds"]
+[ext_resource type="Script" path="res://world/sky/day_night.gd" id="day_night"]
+[ext_resource type="Script" path="res://world/terrain/terrain.gd" id="terrain_gd"]
+[ext_resource type="Material" path="res://world/terrain/terrain.tres" id="terrain"]
+[ext_resource type="Script" path="res://world/plants/plants.gd" id="plants_gd"]
+[ext_resource type="Mesh" path="res://world/plants/broadleaf.obj" id="broadleaf"]
+[ext_resource type="Mesh" path="res://world/plants/pine.obj" id="pine"]
+[ext_resource type="Mesh" path="res://world/plants/rock.obj" id="rock"]
+[ext_resource type="Material" path="res://world/plants/leaves.tres" id="leaves"]
+[ext_resource type="Material" path="res://world/plants/needles.tres" id="needles"]
+[ext_resource type="Material" path="res://world/plants/bark.tres" id="bark"]
+[ext_resource type="Material" path="res://world/plants/rock.tres" id="rock_mat"]
+[ext_resource type="Material" path="res://world/plants/tree_picture.tres" id="picture"]
+[ext_resource type="Script" path="res://world/road/street_lamps.gd" id="lamps_gd"]
+[ext_resource type="Mesh" path="res://world/road/street_lamp.obj" id="lamp"]
+[ext_resource type="Script" path="res://world/grass/grass.gd" id="grass_gd"]
+[ext_resource type="Material" path="res://world/grass/grass.tres" id="grass"]
+[ext_resource type="Script" path="res://ui/clock.gd" id="clock"]
 
-[sub_resource type="ProceduralSkyMaterial" id="sky_mat"]
-sky_top_color = Color(0.2, 0.38, 0.66, 1)
-sky_horizon_color = Color(0.68, 0.76, 0.82, 1)
-ground_bottom_color = Color(0.2, 0.22, 0.14, 1)
-ground_horizon_color = Color(0.68, 0.76, 0.82, 1)
-sun_angle_max = 8.0
+[sub_resource type="ShaderMaterial" id="sky_mat"]
+shader = ExtResource("sky_sh")
+shader_parameter/clouds = ExtResource("clouds")
 
 [sub_resource type="Sky" id="sky"]
 sky_material = SubResource("sky_mat")
+process_mode = 2
+radiance_size = 0
 
 [sub_resource type="Environment" id="env"]
 background_mode = 2
 sky = SubResource("sky")
-ambient_light_sky_contribution = 1.0
+ambient_light_source = 2
+reflected_light_source = 1
 tonemap_mode = 4
 tonemap_exposure = 1.15
 ssao_enabled = true
@@ -33,23 +48,19 @@ ssao_radius = 0.6
 glow_enabled = true
 glow_intensity = 0.25
 fog_enabled = true
-fog_light_color = Color(0.68, 0.76, 0.82, 1)
-fog_density = 0.006
+fog_density = 0.0007
 fog_sky_affect = 0.0
 
-[sub_resource type="StandardMaterial3D" id="ground"]
-albedo_texture = ExtResource("grass")
-normal_enabled = true
-normal_texture = ExtResource("grass_n")
-roughness = 1.0
-metallic_specular = 0.1
-uv1_scale = Vector3(120, 120, 120)
+[sub_resource type="StandardMaterial3D" id="lamp_metal"]
+albedo_color = Color(0.13, 0.14, 0.15, 1)
+metallic = 0.6
+roughness = 0.5
 
-[sub_resource type="PlaneMesh" id="ground_mesh"]
-material = SubResource("ground")
-size = Vector2(300, 300)
-
-[sub_resource type="WorldBoundaryShape3D" id="ground_shape"]
+[sub_resource type="StandardMaterial3D" id="lamp_glow"]
+albedo_color = Color(0.85, 0.85, 0.8, 1)
+emission_enabled = true
+emission = Color(1, 0.8, 0.52, 1)
+emission_energy_multiplier = 0.0
 
 [sub_resource type="StandardMaterial3D" id="path"]
 albedo_texture = ExtResource("stone")
@@ -63,9 +74,6 @@ uv1_scale = Vector3(0.7, 0.7, 0.7)
 [sub_resource type="BoxMesh" id="path_mesh"]
 material = SubResource("path")
 size = Vector3(1.7, 0.04, 9.6)
-
-[sub_resource type="ShaderMaterial" id="grass_mat"]
-shader = ExtResource("grass_sh")
 
 [sub_resource type="BoxMesh" id="m_Rail00"]
 material = ExtResource("wood")
@@ -132,31 +140,43 @@ size = Vector3(0.12, 1.2, 0.12)
 environment = SubResource("env")
 
 [node name="Sun" type="DirectionalLight3D" parent="." groups=["sun"]]
-rotation_degrees = Vector3(-42, 38, 0)
-light_color = Color(1, 0.94, 0.85, 1)
-light_energy = 1.9
 light_angular_distance = 0.5
 shadow_enabled = true
 directional_shadow_max_distance = 45.0
 
-[node name="Ground" type="StaticBody3D" parent="."]
+[node name="DayNight" type="Node" parent="." node_paths=PackedStringArray("light")]
+script = ExtResource("day_night")
+environment = SubResource("env")
+light = NodePath("../Sun")
 
-[node name="Mesh" type="MeshInstance3D" parent="Ground"]
-mesh = SubResource("ground_mesh")
+[node name="Terrain" type="StaticBody3D" parent="."]
+script = ExtResource("terrain_gd")
+material = ExtResource("terrain")
 
-[node name="Shape" type="CollisionShape3D" parent="Ground"]
-shape = SubResource("ground_shape")
+[node name="Plants" type="Node3D" parent="." groups=["plants"]]
+script = ExtResource("plants_gd")
+tree_meshes = Array[Mesh]([ExtResource("broadleaf"), ExtResource("pine")])
+tree_materials = Array[ShaderMaterial]([ExtResource("leaves"), ExtResource("needles")])
+bark = ExtResource("bark")
+rock_mesh = ExtResource("rock")
+rock_material = ExtResource("rock_mat")
+picture_material = ExtResource("picture")
+
+[node name="StreetLamps" type="Node3D" parent="."]
+script = ExtResource("lamps_gd")
+mesh = ExtResource("lamp")
+metal = SubResource("lamp_metal")
+glow = SubResource("lamp_glow")
 
 [node name="Path" type="MeshInstance3D" parent="."]
 position = Vector3(-2.05, 0, -3.2)
 mesh = SubResource("path_mesh")
 
 [node name="Grass" type="MultiMeshInstance3D" parent="." groups=["grass"]]
-position = Vector3(0, 0, -10)
-material_override = SubResource("grass_mat")
+physics_interpolation_mode = 2
+material_override = ExtResource("grass")
 cast_shadow = 0
 script = ExtResource("grass_gd")
-bare = Array[Rect2]([Rect2(-5.9, -19.4, 11.8, 11), Rect2(-3, -9, 1.9, 10.8)])
 
 [node name="House" parent="." instance=ExtResource("house")]
 position = Vector3(0, 0, -15)
@@ -390,6 +410,9 @@ mesh = SubResource("post")
 
 [node name="Hero" parent="." instance=ExtResource("hero")]
 position = Vector3(-2.05, 0.05, 1)
+
+[node name="Clock" type="CanvasLayer" parent="."]
+script = ExtResource("clock")
 
 [node name="SettingsMenu" parent="." instance=ExtResource("settings")]
 

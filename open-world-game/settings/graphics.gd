@@ -2,8 +2,8 @@ extends Node
 ## Graphics quality (autoload "Graphics"): presets, custom values, saving, and an automatic mode
 ## that starts from a guess about the device and lowers the quality while the game runs too slowly.
 ##
-## Scenes opt in through groups: "sun" (DirectionalLight3D), "lamps" (other lights)
-## and "grass" (MultiMeshInstance3D in random order).
+## Scenes opt in through groups: "sun" (DirectionalLight3D), "lamps" (other lights),
+## "grass" (MultiMeshInstance3D in random order), "plants" (Plants) and "terrain" (Terrain).
 
 signal changed
 
@@ -20,6 +20,7 @@ const PRESETS := {
 	resolution = [0.6, 0.75, 0.9, 1.0],
 	shadows = [0, 1, 2, 3],
 	grass = [0.0, 0.4, 0.75, 1.0],
+	detail = [0, 1, 2, 3],
 	antialiasing = [0, 0, 1, 2],
 	effects = [false, false, true, true],
 }
@@ -32,6 +33,14 @@ const SHADOW_LEVELS := [
 	{size = 1024, filter = RenderingServer.SHADOW_QUALITY_HARD, distance = 18.0, mode = DirectionalLight3D.SHADOW_ORTHOGONAL},
 	{size = 2048, filter = RenderingServer.SHADOW_QUALITY_SOFT_LOW, distance = 30.0, mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS},
 	{size = 4096, filter = RenderingServer.SHADOW_QUALITY_SOFT_MEDIUM, distance = 45.0, mode = DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS},
+]
+
+## Distances in metres: up to where trees are real models, and where the ground gets coarser.
+const DETAIL_LEVELS := [
+	{trees = 18.0, ground_near = 100.0, ground_far = 200.0},
+	{trees = 32.0, ground_near = 130.0, ground_far = 280.0},
+	{trees = 50.0, ground_near = 180.0, ground_far = 380.0},
+	{trees = 80.0, ground_near = 260.0, ground_far = 550.0},
 ]
 
 ## True: `preset` is chosen, and adjusted while playing, by the game.
@@ -165,6 +174,12 @@ func apply() -> void:
 			grass.visible = values.grass > 0.0
 			grass.multimesh.visible_instance_count = int(grass.multimesh.instance_count * values.grass)
 
+	var detail: Dictionary = DETAIL_LEVELS[values.detail]
+	for plants: Plants in get_tree().get_nodes_in_group(&"plants"):
+		plants.set_near_distance(detail.trees)
+	for terrain: Terrain in get_tree().get_nodes_in_group(&"terrain"):
+		terrain.set_detail(detail.ground_near, detail.ground_far)
+
 	var world := viewport.find_world_3d()
 	if world and world.environment:
 		world.environment.glow_enabled = values.effects
@@ -226,6 +241,7 @@ func _load() -> void:
 	for key: StringName in PRESETS:
 		values[key] = file.get_value("values", key, PRESETS[key][mini(preset, 3)])
 	values.shadows = clampi(values.shadows, 0, SHADOW_LEVELS.size() - 1)
+	values.detail = clampi(values.detail, 0, DETAIL_LEVELS.size() - 1)
 	values.antialiasing = clampi(values.antialiasing, 0, 2)
 	values.resolution = clampf(values.resolution, MIN_RESOLUTION, 1.0)
 	values.grass = clampf(values.grass, 0.0, 1.0)
