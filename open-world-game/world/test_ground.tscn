@@ -100,7 +100,7 @@ size = Vector3(3, 0.2, 7.35)
 environment = SubResource("env")
 camera_attributes = SubResource("cam")
 
-[node name="Sun" type="DirectionalLight3D" parent="."]
+[node name="Sun" type="DirectionalLight3D" parent="." groups=["sun"]]
 rotation_degrees = Vector3(-36, 112, 0)
 light_color = Color(1, 0.94, 0.86, 1)
 light_energy = 2.2

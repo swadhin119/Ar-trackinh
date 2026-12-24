@@ -20,9 +20,16 @@ Open this folder (`open-world-game/project.godot`) in Godot 4.8 and press F5.
 On a touchscreen: left side is a joystick (push it gently to walk), drag on the right to look,
 pinch there to zoom, and use the RUN (toggle) and JUMP buttons.
 
+## Graphics quality
+
+SETTINGS (top right) offers Auto, Low, Medium, High, Ultra and custom values, saved per device.
+Auto guesses from memory and processor, then steps down if the game stays slow. "Old phone mode"
+switches from Vulkan to OpenGL at the next start; phones without Vulkan use OpenGL by themselves.
+Presets live in `settings/graphics.gd`. New scenes join in through the groups `sun`, `lamps`, `grass`.
+
 ## Android
 
-`Project > Export > Android` uses `export_presets.cfg` (arm64, Vulkan with OpenGL fallback). It needs
+`Project > Export > Android` uses `export_presets.cfg` (Android 7+, 32 and 64 bit ARM, Vulkan with OpenGL fallback). It needs
 Godot's export templates and an Android SDK. Sign every release with the same keystore,
 otherwise phones refuse to update the installed game. Never commit the keystore.
 

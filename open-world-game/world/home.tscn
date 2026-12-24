@@ -3,6 +3,7 @@
 [ext_resource type="PackedScene" path="res://characters/hero/hero.tscn" id="hero"]
 [ext_resource type="PackedScene" path="res://world/house/house.tscn" id="house"]
 [ext_resource type="PackedScene" path="res://ui/touch_controls.tscn" id="touch"]
+[ext_resource type="PackedScene" path="res://ui/settings_menu.tscn" id="settings"]
 [ext_resource type="Material" path="res://world/house/materials/wood.tres" id="wood"]
 [ext_resource type="Texture2D" path="res://world/house/textures/grass.jpg" id="grass"]
 [ext_resource type="Texture2D" path="res://world/house/textures/grass_normal.jpg" id="grass_n"]
@@ -130,7 +131,7 @@ size = Vector3(0.12, 1.2, 0.12)
 [node name="WorldEnvironment" type="WorldEnvironment" parent="."]
 environment = SubResource("env")
 
-[node name="Sun" type="DirectionalLight3D" parent="."]
+[node name="Sun" type="DirectionalLight3D" parent="." groups=["sun"]]
 rotation_degrees = Vector3(-42, 38, 0)
 light_color = Color(1, 0.94, 0.85, 1)
 light_energy = 1.9
@@ -150,7 +151,7 @@ shape = SubResource("ground_shape")
 position = Vector3(-2.05, 0, -3.2)
 mesh = SubResource("path_mesh")
 
-[node name="Grass" type="MultiMeshInstance3D" parent="."]
+[node name="Grass" type="MultiMeshInstance3D" parent="." groups=["grass"]]
 position = Vector3(0, 0, -10)
 material_override = SubResource("grass_mat")
 cast_shadow = 0
@@ -389,5 +390,7 @@ mesh = SubResource("post")
 
 [node name="Hero" parent="." instance=ExtResource("hero")]
 position = Vector3(-2.05, 0.05, 1)
+
+[node name="SettingsMenu" parent="." instance=ExtResource("settings")]
 
 [node name="TouchControls" parent="." instance=ExtResource("touch")]

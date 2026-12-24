@@ -27,8 +27,9 @@ func _ready() -> void:
 
 
 func _notification(what: int) -> void:
-	# Fingers are never reported as lifted when the app loses focus.
-	if what == NOTIFICATION_APPLICATION_FOCUS_OUT or what == NOTIFICATION_APPLICATION_PAUSED:
+	# Lifted fingers go unnoticed while the app is in the background or the game is paused.
+	if what == NOTIFICATION_APPLICATION_FOCUS_OUT or what == NOTIFICATION_APPLICATION_PAUSED \
+			or what == NOTIFICATION_PAUSED:
 		_release_all()
 
 

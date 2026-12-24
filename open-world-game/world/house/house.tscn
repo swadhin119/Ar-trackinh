@@ -18,14 +18,14 @@ ambient_mode = 2
 ambient_color = Color(1, 0.93, 0.83, 1)
 ambient_color_energy = 0.42
 
-[node name="LivingLamp" type="OmniLight3D" parent="."]
+[node name="LivingLamp" type="OmniLight3D" parent="." groups=["lamps"]]
 position = Vector3(-2, 2.9, 0.2)
 light_color = Color(1, 0.84, 0.64, 1)
 light_energy = 1.6
 omni_range = 6.5
 shadow_enabled = true
 
-[node name="BedroomLamp" type="OmniLight3D" parent="."]
+[node name="BedroomLamp" type="OmniLight3D" parent="." groups=["lamps"]]
 position = Vector3(3.5, 2.9, 0.3)
 light_color = Color(1, 0.84, 0.64, 1)
 light_energy = 1.3
