@@ -29,8 +29,8 @@ SHAPE = {
     "macrodetails/asian-male-young": .15,
     "macrodetails/african-male-young": .35,
     # athletic, not bodybuilder
-    "macrodetails/universal-male-young-averagemuscle-averageweight": .45,
-    "macrodetails/universal-male-young-maxmuscle-averageweight": .55,
+    "macrodetails/universal-male-young-averagemuscle-averageweight": .75,
+    "macrodetails/universal-male-young-maxmuscle-averageweight": .25,
     "macrodetails/height/male-young-averagemuscle-averageweight-maxheight": .02,
     "macrodetails/proportions/male-young-averagemuscle-averageweight-idealproportions": .7,
 }

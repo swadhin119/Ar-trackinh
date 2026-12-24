@@ -7,7 +7,8 @@
 shader = ExtResource("2")
 
 [sub_resource type="PhysicalSkyMaterial" id="sky_mat"]
-turbidity = 6.0
+turbidity = 4.0
+energy_multiplier = 2.6
 ground_color = Color(0.3, 0.29, 0.27, 1)
 
 [sub_resource type="Sky" id="sky"]
@@ -17,13 +18,14 @@ sky_material = SubResource("sky_mat")
 background_mode = 2
 sky = SubResource("sky")
 tonemap_mode = 4
+tonemap_exposure = 1.15
 ssao_enabled = true
 ssao_radius = 0.5
 ssil_enabled = true
 glow_enabled = true
 glow_intensity = 0.3
 fog_enabled = true
-fog_density = 0.002
+fog_density = 0.0012
 fog_aerial_perspective = 0.6
 
 [sub_resource type="CameraAttributesPractical" id="cam"]
@@ -99,9 +101,9 @@ environment = SubResource("env")
 camera_attributes = SubResource("cam")
 
 [node name="Sun" type="DirectionalLight3D" parent="."]
-rotation_degrees = Vector3(-38, 35, 0)
+rotation_degrees = Vector3(-36, 112, 0)
 light_color = Color(1, 0.94, 0.86, 1)
-light_energy = 1.4
+light_energy = 2.2
 light_angular_distance = 0.5
 shadow_enabled = true
 shadow_blur = 1.2

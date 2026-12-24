@@ -45,7 +45,10 @@ var _gravity: float = ProjectSettings.get_setting("physics/3d/default_gravity")
 func _ready() -> void:
 	spring_arm.add_excluded_object(get_rid())
 	spring_arm.spring_length = _zoom
-	_yaw = model.rotation.y + PI
+	# The model looks along +Z; start it, and the camera, along the scene's forward (-Z).
+	_yaw = rotation.y
+	model.rotation.y = _yaw + PI
+	rotation.y = 0.0
 	for node in model.find_children("*", "MeshInstance3D", true, false):
 		var mesh := node as MeshInstance3D
 		if mesh.find_blend_shape_by_name(&"blink_L") >= 0:
@@ -168,13 +171,16 @@ func _build_animation_tree() -> void:
 	gait.min_space = 0.0
 	gait.sync_mode = AnimationNodeBlendSpace1D.SYNC_MODE_INDEPENDENT
 	for anim: StringName in GAITS:
-		gait.add_blend_point(clip.call(anim), GAITS[anim].speed)
+		gait.add_blend_point(clip.call(anim), GAITS[anim].speed, -1, anim)
 	var moving := AnimationNodeBlend2.new()
 	moving.sync = true
 	var state := AnimationNodeTransition.new()
 	state.xfade_time = 0.16
-	for input: String in ["ground", "jump", "fall", "land"]:
-		state.add_input(input)
+	# Not add_input(): that leaves the node without an initial state, and nothing would play.
+	state.input_count = 4
+	for i in 4:
+		state.set_input_name(i, ["ground", "jump", "fall", "land"][i])
+	state.set_input_reset(0, false)
 
 	tree.add_node(&"gait", gait)
 	tree.add_node(&"rate", AnimationNodeTimeScale.new())
