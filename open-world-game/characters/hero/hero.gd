@@ -43,6 +43,8 @@ var _gravity: float = ProjectSettings.get_setting("physics/3d/default_gravity")
 
 
 func _ready() -> void:
+	add_to_group(&"player")
+	add_to_group(&"people")
 	spring_arm.add_excluded_object(get_rid())
 	spring_arm.spring_length = _zoom
 	# The model looks along +Z; start it, and the camera, along the scene's forward (-Z).
@@ -54,28 +56,36 @@ func _ready() -> void:
 		if mesh.find_blend_shape_by_name(&"blink_L") >= 0:
 			_faces.append(mesh)
 	_build_animation_tree()
-	if DisplayServer.get_name() != "headless":
+	if DisplayServer.get_name() != "headless" and not DisplayServer.is_touchscreen_available():
 		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 
 
 func _unhandled_input(event: InputEvent) -> void:
 	if event is InputEventMouseMotion and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
-		_yaw -= event.relative.x * mouse_sensitivity
-		_pitch -= event.relative.y * mouse_sensitivity
+		look(event.relative * mouse_sensitivity)
 	elif event.is_action_pressed(&"ui_cancel"):
 		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
-	elif event is InputEventMouseButton and event.pressed and Input.mouse_mode != Input.MOUSE_MODE_CAPTURED:
+	elif event is InputEventMouseButton and event.pressed and not DisplayServer.is_touchscreen_available() and Input.mouse_mode != Input.MOUSE_MODE_CAPTURED:
 		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 	elif event.is_action_pressed(&"zoom_in"):
-		_zoom = maxf(_zoom * 0.88, min_zoom)
+		zoom(0.88)
 	elif event.is_action_pressed(&"zoom_out"):
-		_zoom = minf(_zoom / 0.88, max_zoom)
+		zoom(1.0 / 0.88)
+
+
+## Turns the camera by the given angles in radians (x: right, y: down).
+func look(angles: Vector2) -> void:
+	_yaw -= angles.x
+	_pitch = clampf(_pitch - angles.y, -1.2, 0.9)
+
+
+## Multiplies the camera distance.
+func zoom(factor: float) -> void:
+	_zoom = clampf(_zoom * factor, min_zoom, max_zoom)
 
 
 func _process(delta: float) -> void:
-	var look := Input.get_vector(&"look_left", &"look_right", &"look_up", &"look_down")
-	_yaw -= look.x * stick_sensitivity * delta
-	_pitch = clampf(_pitch - look.y * stick_sensitivity * delta, -1.2, 0.9)
+	look(Input.get_vector(&"look_left", &"look_right", &"look_up", &"look_down") * stick_sensitivity * delta)
 	camera_pivot.rotation = Vector3(_pitch, _yaw, 0.0)
 	spring_arm.spring_length = lerpf(spring_arm.spring_length, _zoom, 1.0 - exp(-10.0 * delta))
 	_blink(delta)

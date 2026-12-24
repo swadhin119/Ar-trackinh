@@ -1,0 +1,151 @@
+class_name TouchControls
+extends Control
+## On-screen controls, shown only on touchscreens.
+## Left side: floating joystick. Right side: drag to look, pinch to zoom. Buttons: jump and run.
+## It presses the same input actions as the keyboard and gamepad, so the hero needs no touch code
+## apart from look() and zoom().
+
+const STICK_RADIUS := 95.0
+const BUTTON_RADIUS := 58.0
+const LOOK_SPEED := 0.0052
+
+@export var hero: Hero
+
+var _stick_finger := -1
+var _stick_center := Vector2.ZERO
+var _stick := Vector2.ZERO
+var _look_fingers := {}  # finger -> position
+var _jump_finger := -1
+var _running := false
+
+
+func _ready() -> void:
+	visible = DisplayServer.is_touchscreen_available()
+	set_process_input(visible)
+	if hero == null:
+		hero = get_tree().get_first_node_in_group(&"player")
+
+
+func _notification(what: int) -> void:
+	# Fingers are never reported as lifted when the app loses focus.
+	if what == NOTIFICATION_APPLICATION_FOCUS_OUT or what == NOTIFICATION_APPLICATION_PAUSED:
+		_release_all()
+
+
+func _jump_position() -> Vector2:
+	return size - Vector2(120, 120)
+
+
+func _run_position() -> Vector2:
+	return size - Vector2(265, 95)
+
+
+func _stick_rest() -> Vector2:
+	return Vector2(170, size.y - 165)
+
+
+func _input(event: InputEvent) -> void:
+	if event is InputEventScreenTouch:
+		var pos: Vector2 = make_input_local(event).position
+		if event.pressed:
+			_touch_down(event.index, pos)
+		else:
+			_touch_up(event.index)
+		queue_redraw()
+	elif event is InputEventScreenDrag:
+		_drag(event.index, make_input_local(event).position)
+
+
+func _touch_down(finger: int, pos: Vector2) -> void:
+	if pos.distance_to(_jump_position()) < BUTTON_RADIUS * 1.25:
+		_jump_finger = finger
+		Input.action_press(&"jump")
+	elif pos.distance_to(_run_position()) < BUTTON_RADIUS * 1.15:
+		_set_running(not _running)
+	elif pos.x < size.x * 0.42 and _stick_finger < 0:
+		_stick_finger = finger
+		_stick_center = pos
+		_set_stick(Vector2.ZERO)
+	else:
+		_look_fingers[finger] = pos
+
+
+func _touch_up(finger: int) -> void:
+	_look_fingers.erase(finger)
+	if finger == _jump_finger:
+		_jump_finger = -1
+		Input.action_release(&"jump")
+	if finger == _stick_finger:
+		_stick_finger = -1
+		_set_stick(Vector2.ZERO)
+
+
+func _drag(finger: int, pos: Vector2) -> void:
+	if finger == _stick_finger:
+		var offset := pos - _stick_center
+		if offset.length() > STICK_RADIUS:  # the joystick follows a finger that slides away
+			_stick_center = pos - offset.limit_length(STICK_RADIUS)
+		_set_stick((pos - _stick_center) / STICK_RADIUS)
+		queue_redraw()
+	elif _look_fingers.has(finger):
+		var before: Vector2 = _look_fingers[finger]
+		if _look_fingers.size() == 1:
+			hero.look((pos - before) * LOOK_SPEED)
+		else:
+			for other: int in _look_fingers:
+				if other != finger:
+					var apart: float = before.distance_to(_look_fingers[other])
+					hero.zoom(apart / maxf(pos.distance_to(_look_fingers[other]), 1.0))
+					break
+		_look_fingers[finger] = pos
+
+
+func _set_stick(value: Vector2) -> void:
+	_stick = value.limit_length()
+	_set_axis(&"move_left", -_stick.x)
+	_set_axis(&"move_right", _stick.x)
+	_set_axis(&"move_forward", -_stick.y)
+	_set_axis(&"move_back", _stick.y)
+
+
+func _set_axis(action: StringName, strength: float) -> void:
+	if strength > 0.0:
+		Input.action_press(action, strength)
+	else:
+		Input.action_release(action)
+
+
+func _set_running(on: bool) -> void:
+	_running = on
+	if on:
+		Input.action_press(&"sprint")
+	else:
+		Input.action_release(&"sprint")
+
+
+func _release_all() -> void:
+	for finger: int in [_stick_finger, _jump_finger]:
+		if finger >= 0:
+			_touch_up(finger)
+	_look_fingers.clear()
+	if _running:
+		_set_running(false)
+	queue_redraw()
+
+
+func _draw() -> void:
+	var idle := _stick_finger < 0
+	var center := _stick_rest() if idle else _stick_center
+	draw_circle(center, STICK_RADIUS, Color(1, 1, 1, 0.08 if idle else 0.14))
+	draw_arc(center, STICK_RADIUS, 0, TAU, 64, Color(1, 1, 1, 0.35), 3.0, true)
+	draw_circle(center + _stick * STICK_RADIUS, 40.0, Color(1, 1, 1, 0.35 if idle else 0.6))
+	_button(_jump_position(), "JUMP", _jump_finger >= 0)
+	_button(_run_position(), "RUN", _running)
+
+
+func _button(center: Vector2, text: String, on: bool) -> void:
+	draw_circle(center, BUTTON_RADIUS, Color(1, 1, 1, 0.4 if on else 0.12))
+	draw_arc(center, BUTTON_RADIUS, 0, TAU, 48, Color(1, 1, 1, 0.5), 3.0, true)
+	var font := get_theme_default_font()
+	var width := font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, 22).x
+	draw_string(font, center + Vector2(-width / 2.0, 8), text, HORIZONTAL_ALIGNMENT_LEFT, -1, 22, Color(1, 1, 1, 0.9))

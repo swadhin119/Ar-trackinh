@@ -3,7 +3,8 @@ config_version=5
 [application]
 
 config/name="Open World Game"
-run/main_scene="res://world/test_ground.tscn"
+run/main_scene="res://world/home.tscn"
+config/icon="res://icon.png"
 config/features=PackedStringArray("4.8", "Forward Plus")
 
 [display]
@@ -12,6 +13,7 @@ window/size/viewport_width=1280
 window/size/viewport_height=720
 window/stretch/mode="canvas_items"
 window/stretch/aspect="expand"
+window/handheld/orientation=4
 
 [input]
 
@@ -80,3 +82,7 @@ anti_aliasing/quality/msaa_3d=1
 anti_aliasing/quality/screen_space_aa=2
 environment/subsurface_scattering/subsurface_scattering_quality=2
 lights_and_shadows/directional_shadow/size=4096
+lights_and_shadows/directional_shadow/size.mobile=2048
+anti_aliasing/quality/screen_space_aa.mobile=0
+scaling_3d/scale.mobile=0.85
+textures/vram_compression/import_etc2_astc=true

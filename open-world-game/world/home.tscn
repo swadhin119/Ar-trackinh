@@ -1,0 +1,393 @@
+[gd_scene format=3]
+
+[ext_resource type="PackedScene" path="res://characters/hero/hero.tscn" id="hero"]
+[ext_resource type="PackedScene" path="res://world/house/house.tscn" id="house"]
+[ext_resource type="PackedScene" path="res://ui/touch_controls.tscn" id="touch"]
+[ext_resource type="Material" path="res://world/house/materials/wood.tres" id="wood"]
+[ext_resource type="Texture2D" path="res://world/house/textures/grass.jpg" id="grass"]
+[ext_resource type="Texture2D" path="res://world/house/textures/grass_normal.jpg" id="grass_n"]
+[ext_resource type="Texture2D" path="res://world/house/textures/stone.jpg" id="stone"]
+[ext_resource type="Texture2D" path="res://world/house/textures/stone_normal.jpg" id="stone_n"]
+[ext_resource type="Script" path="res://world/grass.gd" id="grass_gd"]
+[ext_resource type="Shader" path="res://world/grass.gdshader" id="grass_sh"]
+
+[sub_resource type="ProceduralSkyMaterial" id="sky_mat"]
+sky_top_color = Color(0.2, 0.38, 0.66, 1)
+sky_horizon_color = Color(0.68, 0.76, 0.82, 1)
+ground_bottom_color = Color(0.2, 0.22, 0.14, 1)
+ground_horizon_color = Color(0.68, 0.76, 0.82, 1)
+sun_angle_max = 8.0
+
+[sub_resource type="Sky" id="sky"]
+sky_material = SubResource("sky_mat")
+
+[sub_resource type="Environment" id="env"]
+background_mode = 2
+sky = SubResource("sky")
+ambient_light_sky_contribution = 1.0
+tonemap_mode = 4
+tonemap_exposure = 1.15
+ssao_enabled = true
+ssao_radius = 0.6
+glow_enabled = true
+glow_intensity = 0.25
+fog_enabled = true
+fog_light_color = Color(0.68, 0.76, 0.82, 1)
+fog_density = 0.006
+fog_sky_affect = 0.0
+
+[sub_resource type="StandardMaterial3D" id="ground"]
+albedo_texture = ExtResource("grass")
+normal_enabled = true
+normal_texture = ExtResource("grass_n")
+roughness = 1.0
+metallic_specular = 0.1
+uv1_scale = Vector3(120, 120, 120)
+
+[sub_resource type="PlaneMesh" id="ground_mesh"]
+material = SubResource("ground")
+size = Vector2(300, 300)
+
+[sub_resource type="WorldBoundaryShape3D" id="ground_shape"]
+
+[sub_resource type="StandardMaterial3D" id="path"]
+albedo_texture = ExtResource("stone")
+normal_enabled = true
+normal_texture = ExtResource("stone_n")
+roughness = 0.9
+uv1_triplanar = true
+uv1_world_triplanar = true
+uv1_scale = Vector3(0.7, 0.7, 0.7)
+
+[sub_resource type="BoxMesh" id="path_mesh"]
+material = SubResource("path")
+size = Vector3(1.7, 0.04, 9.6)
+
+[sub_resource type="ShaderMaterial" id="grass_mat"]
+shader = ExtResource("grass_sh")
+
+[sub_resource type="BoxMesh" id="m_Rail00"]
+material = ExtResource("wood")
+size = Vector3(6.9, 0.09, 0.04)
+
+[sub_resource type="BoxMesh" id="m_Rail01"]
+material = ExtResource("wood")
+size = Vector3(6.9, 0.09, 0.04)
+
+[sub_resource type="BoxShape3D" id="s_Fence0"]
+size = Vector3(6.9, 1.2, 0.15)
+
+[sub_resource type="BoxMesh" id="m_Rail10"]
+material = ExtResource("wood")
+size = Vector3(11.0, 0.09, 0.04)
+
+[sub_resource type="BoxMesh" id="m_Rail11"]
+material = ExtResource("wood")
+size = Vector3(11.0, 0.09, 0.04)
+
+[sub_resource type="BoxShape3D" id="s_Fence1"]
+size = Vector3(11.0, 1.2, 0.15)
+
+[sub_resource type="BoxMesh" id="m_Rail20"]
+material = ExtResource("wood")
+size = Vector3(20, 0.09, 0.04)
+
+[sub_resource type="BoxMesh" id="m_Rail21"]
+material = ExtResource("wood")
+size = Vector3(20, 0.09, 0.04)
+
+[sub_resource type="BoxShape3D" id="s_Fence2"]
+size = Vector3(20, 1.2, 0.15)
+
+[sub_resource type="BoxMesh" id="m_Rail30"]
+material = ExtResource("wood")
+size = Vector3(0.04, 0.09, 23)
+
+[sub_resource type="BoxMesh" id="m_Rail31"]
+material = ExtResource("wood")
+size = Vector3(0.04, 0.09, 23)
+
+[sub_resource type="BoxShape3D" id="s_Fence3"]
+size = Vector3(0.15, 1.2, 23)
+
+[sub_resource type="BoxMesh" id="m_Rail40"]
+material = ExtResource("wood")
+size = Vector3(0.04, 0.09, 23)
+
+[sub_resource type="BoxMesh" id="m_Rail41"]
+material = ExtResource("wood")
+size = Vector3(0.04, 0.09, 23)
+
+[sub_resource type="BoxShape3D" id="s_Fence4"]
+size = Vector3(0.15, 1.2, 23)
+
+[sub_resource type="BoxMesh" id="post"]
+material = ExtResource("wood")
+size = Vector3(0.12, 1.2, 0.12)
+
+[node name="Home" type="Node3D"]
+
+[node name="WorldEnvironment" type="WorldEnvironment" parent="."]
+environment = SubResource("env")
+
+[node name="Sun" type="DirectionalLight3D" parent="."]
+rotation_degrees = Vector3(-42, 38, 0)
+light_color = Color(1, 0.94, 0.85, 1)
+light_energy = 1.9
+light_angular_distance = 0.5
+shadow_enabled = true
+directional_shadow_max_distance = 45.0
+
+[node name="Ground" type="StaticBody3D" parent="."]
+
+[node name="Mesh" type="MeshInstance3D" parent="Ground"]
+mesh = SubResource("ground_mesh")
+
+[node name="Shape" type="CollisionShape3D" parent="Ground"]
+shape = SubResource("ground_shape")
+
+[node name="Path" type="MeshInstance3D" parent="."]
+position = Vector3(-2.05, 0, -3.2)
+mesh = SubResource("path_mesh")
+
+[node name="Grass" type="MultiMeshInstance3D" parent="."]
+position = Vector3(0, 0, -10)
+material_override = SubResource("grass_mat")
+cast_shadow = 0
+script = ExtResource("grass_gd")
+bare = Array[Rect2]([Rect2(-5.9, -19.4, 11.8, 11), Rect2(-3, -9, 1.9, 10.8)])
+
+[node name="House" parent="." instance=ExtResource("house")]
+position = Vector3(0, 0, -15)
+
+[node name="Garden" type="StaticBody3D" parent="."]
+collision_layer = 2
+
+[node name="Rail00" type="MeshInstance3D" parent="Garden"]
+position = Vector3(-6.55, 0.45, -1)
+mesh = SubResource("m_Rail00")
+
+[node name="Rail01" type="MeshInstance3D" parent="Garden"]
+position = Vector3(-6.55, 0.95, -1)
+mesh = SubResource("m_Rail01")
+
+[node name="Fence0" type="CollisionShape3D" parent="Garden"]
+position = Vector3(-6.55, 0.6, -1)
+shape = SubResource("s_Fence0")
+
+[node name="Rail10" type="MeshInstance3D" parent="Garden"]
+position = Vector3(4.5, 0.45, -1)
+mesh = SubResource("m_Rail10")
+
+[node name="Rail11" type="MeshInstance3D" parent="Garden"]
+position = Vector3(4.5, 0.95, -1)
+mesh = SubResource("m_Rail11")
+
+[node name="Fence1" type="CollisionShape3D" parent="Garden"]
+position = Vector3(4.5, 0.6, -1)
+shape = SubResource("s_Fence1")
+
+[node name="Rail20" type="MeshInstance3D" parent="Garden"]
+position = Vector3(0.0, 0.45, -24)
+mesh = SubResource("m_Rail20")
+
+[node name="Rail21" type="MeshInstance3D" parent="Garden"]
+position = Vector3(0.0, 0.95, -24)
+mesh = SubResource("m_Rail21")
+
+[node name="Fence2" type="CollisionShape3D" parent="Garden"]
+position = Vector3(0.0, 0.6, -24)
+shape = SubResource("s_Fence2")
+
+[node name="Rail30" type="MeshInstance3D" parent="Garden"]
+position = Vector3(-10, 0.45, -12.5)
+mesh = SubResource("m_Rail30")
+
+[node name="Rail31" type="MeshInstance3D" parent="Garden"]
+position = Vector3(-10, 0.95, -12.5)
+mesh = SubResource("m_Rail31")
+
+[node name="Fence3" type="CollisionShape3D" parent="Garden"]
+position = Vector3(-10, 0.6, -12.5)
+shape = SubResource("s_Fence3")
+
+[node name="Rail40" type="MeshInstance3D" parent="Garden"]
+position = Vector3(10, 0.45, -12.5)
+mesh = SubResource("m_Rail40")
+
+[node name="Rail41" type="MeshInstance3D" parent="Garden"]
+position = Vector3(10, 0.95, -12.5)
+mesh = SubResource("m_Rail41")
+
+[node name="Fence4" type="CollisionShape3D" parent="Garden"]
+position = Vector3(10, 0.6, -12.5)
+shape = SubResource("s_Fence4")
+
+[node name="Post0" type="MeshInstance3D" parent="Garden"]
+position = Vector3(-10.0, 0.6, -24)
+mesh = SubResource("post")
+
+[node name="Post1" type="MeshInstance3D" parent="Garden"]
+position = Vector3(-10, 0.6, -21.91)
+mesh = SubResource("post")
+
+[node name="Post2" type="MeshInstance3D" parent="Garden"]
+position = Vector3(-10, 0.6, -19.82)
+mesh = SubResource("post")
+
+[node name="Post3" type="MeshInstance3D" parent="Garden"]
+position = Vector3(-10, 0.6, -17.73)
+mesh = SubResource("post")
+
+[node name="Post4" type="MeshInstance3D" parent="Garden"]
+position = Vector3(-10, 0.6, -15.64)
+mesh = SubResource("post")
+
+[node name="Post5" type="MeshInstance3D" parent="Garden"]
+position = Vector3(-10, 0.6, -13.55)
+mesh = SubResource("post")
+
+[node name="Post6" type="MeshInstance3D" parent="Garden"]
+position = Vector3(-10, 0.6, -11.45)
+mesh = SubResource("post")
+
+[node name="Post7" type="MeshInstance3D" parent="Garden"]
+position = Vector3(-10, 0.6, -9.36)
+mesh = SubResource("post")
+
+[node name="Post8" type="MeshInstance3D" parent="Garden"]
+position = Vector3(-10, 0.6, -7.27)
+mesh = SubResource("post")
+
+[node name="Post9" type="MeshInstance3D" parent="Garden"]
+position = Vector3(-10, 0.6, -5.18)
+mesh = SubResource("post")
+
+[node name="Post10" type="MeshInstance3D" parent="Garden"]
+position = Vector3(-10, 0.6, -3.09)
+mesh = SubResource("post")
+
+[node name="Post11" type="MeshInstance3D" parent="Garden"]
+position = Vector3(-10.0, 0.6, -1)
+mesh = SubResource("post")
+
+[node name="Post12" type="MeshInstance3D" parent="Garden"]
+position = Vector3(-8.0, 0.6, -24)
+mesh = SubResource("post")
+
+[node name="Post13" type="MeshInstance3D" parent="Garden"]
+position = Vector3(-7.7, 0.6, -1)
+mesh = SubResource("post")
+
+[node name="Post14" type="MeshInstance3D" parent="Garden"]
+position = Vector3(-6.0, 0.6, -24)
+mesh = SubResource("post")
+
+[node name="Post15" type="MeshInstance3D" parent="Garden"]
+position = Vector3(-5.4, 0.6, -1)
+mesh = SubResource("post")
+
+[node name="Post16" type="MeshInstance3D" parent="Garden"]
+position = Vector3(-4.0, 0.6, -24)
+mesh = SubResource("post")
+
+[node name="Post17" type="MeshInstance3D" parent="Garden"]
+position = Vector3(-3.1, 0.6, -1)
+mesh = SubResource("post")
+
+[node name="Post18" type="MeshInstance3D" parent="Garden"]
+position = Vector3(-2.0, 0.6, -24)
+mesh = SubResource("post")
+
+[node name="Post19" type="MeshInstance3D" parent="Garden"]
+position = Vector3(-1.0, 0.6, -1)
+mesh = SubResource("post")
+
+[node name="Post20" type="MeshInstance3D" parent="Garden"]
+position = Vector3(0.0, 0.6, -24)
+mesh = SubResource("post")
+
+[node name="Post21" type="MeshInstance3D" parent="Garden"]
+position = Vector3(1.2, 0.6, -1)
+mesh = SubResource("post")
+
+[node name="Post22" type="MeshInstance3D" parent="Garden"]
+position = Vector3(2.0, 0.6, -24)
+mesh = SubResource("post")
+
+[node name="Post23" type="MeshInstance3D" parent="Garden"]
+position = Vector3(3.4, 0.6, -1)
+mesh = SubResource("post")
+
+[node name="Post24" type="MeshInstance3D" parent="Garden"]
+position = Vector3(4.0, 0.6, -24)
+mesh = SubResource("post")
+
+[node name="Post25" type="MeshInstance3D" parent="Garden"]
+position = Vector3(5.6, 0.6, -1)
+mesh = SubResource("post")
+
+[node name="Post26" type="MeshInstance3D" parent="Garden"]
+position = Vector3(6.0, 0.6, -24)
+mesh = SubResource("post")
+
+[node name="Post27" type="MeshInstance3D" parent="Garden"]
+position = Vector3(7.8, 0.6, -1)
+mesh = SubResource("post")
+
+[node name="Post28" type="MeshInstance3D" parent="Garden"]
+position = Vector3(8.0, 0.6, -24)
+mesh = SubResource("post")
+
+[node name="Post29" type="MeshInstance3D" parent="Garden"]
+position = Vector3(10.0, 0.6, -24)
+mesh = SubResource("post")
+
+[node name="Post30" type="MeshInstance3D" parent="Garden"]
+position = Vector3(10, 0.6, -21.91)
+mesh = SubResource("post")
+
+[node name="Post31" type="MeshInstance3D" parent="Garden"]
+position = Vector3(10, 0.6, -19.82)
+mesh = SubResource("post")
+
+[node name="Post32" type="MeshInstance3D" parent="Garden"]
+position = Vector3(10, 0.6, -17.73)
+mesh = SubResource("post")
+
+[node name="Post33" type="MeshInstance3D" parent="Garden"]
+position = Vector3(10, 0.6, -15.64)
+mesh = SubResource("post")
+
+[node name="Post34" type="MeshInstance3D" parent="Garden"]
+position = Vector3(10, 0.6, -13.55)
+mesh = SubResource("post")
+
+[node name="Post35" type="MeshInstance3D" parent="Garden"]
+position = Vector3(10, 0.6, -11.45)
+mesh = SubResource("post")
+
+[node name="Post36" type="MeshInstance3D" parent="Garden"]
+position = Vector3(10, 0.6, -9.36)
+mesh = SubResource("post")
+
+[node name="Post37" type="MeshInstance3D" parent="Garden"]
+position = Vector3(10, 0.6, -7.27)
+mesh = SubResource("post")
+
+[node name="Post38" type="MeshInstance3D" parent="Garden"]
+position = Vector3(10, 0.6, -5.18)
+mesh = SubResource("post")
+
+[node name="Post39" type="MeshInstance3D" parent="Garden"]
+position = Vector3(10, 0.6, -3.09)
+mesh = SubResource("post")
+
+[node name="Post40" type="MeshInstance3D" parent="Garden"]
+position = Vector3(10.0, 0.6, -1)
+mesh = SubResource("post")
+
+[node name="Hero" parent="." instance=ExtResource("hero")]
+position = Vector3(-2.05, 0.05, 1)
+
+[node name="TouchControls" parent="." instance=ExtResource("touch")]
