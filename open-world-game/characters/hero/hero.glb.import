@@ -1,0 +1,69 @@
+[remap]
+
+importer="scene"
+type="PackedScene"
+
+[deps]
+
+source_file="res://characters/hero/hero.glb"
+
+[params]
+
+animation/fps=30
+_subresources={
+"animations": {
+"idle": {
+"settings/loop_mode": 1
+},
+"walk": {
+"settings/loop_mode": 1
+},
+"jog": {
+"settings/loop_mode": 1
+},
+"sprint": {
+"settings/loop_mode": 1
+},
+"fall": {
+"settings/loop_mode": 1
+}
+},
+"materials": {
+"skin": {
+"use_external/enabled": true,
+"use_external/path": "res://characters/hero/materials/skin.tres"
+},
+"outfit": {
+"use_external/enabled": true,
+"use_external/path": "res://characters/hero/materials/outfit.tres"
+},
+"shoes": {
+"use_external/enabled": true,
+"use_external/path": "res://characters/hero/materials/shoes.tres"
+},
+"hair": {
+"use_external/enabled": true,
+"use_external/path": "res://characters/hero/materials/hair.tres"
+},
+"eyes": {
+"use_external/enabled": true,
+"use_external/path": "res://characters/hero/materials/eyes.tres"
+},
+"eyebrows": {
+"use_external/enabled": true,
+"use_external/path": "res://characters/hero/materials/eyebrows.tres"
+},
+"eyelashes": {
+"use_external/enabled": true,
+"use_external/path": "res://characters/hero/materials/eyelashes.tres"
+},
+"teeth": {
+"use_external/enabled": true,
+"use_external/path": "res://characters/hero/materials/teeth.tres"
+},
+"tongue": {
+"use_external/enabled": true,
+"use_external/path": "res://characters/hero/materials/tongue.tres"
+}
+}
+}

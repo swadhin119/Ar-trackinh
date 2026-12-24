@@ -1,0 +1,217 @@
+class_name Hero
+extends CharacterBody3D
+## Third-person player character: movement, camera and animation.
+
+## Ground speeds in m/s.
+@export var walk_speed := 1.5
+@export var jog_speed := 3.4
+@export var sprint_speed := 5.0
+@export var acceleration := 9.0
+@export var air_acceleration := 2.5
+## How quickly the body turns towards the movement direction.
+@export var turn_speed := 9.0
+@export var jump_height := 0.75
+
+@export_group("Camera")
+@export var mouse_sensitivity := 0.0025
+@export var stick_sensitivity := 2.6
+@export var min_zoom := 0.7
+@export var max_zoom := 5.0
+
+## The speed (m/s) and stride (metres per animation cycle) of each captured gait.
+## Printed by tools/build_hero.py into gaits.json; they keep the feet from sliding.
+const GAITS := {
+	&"walk": {speed = 1.318, stride = 1.482},
+	&"jog": {speed = 3.254, stride = 2.468},
+	&"sprint": {speed = 4.37, stride = 2.95},
+}
+
+@onready var model: Node3D = $Model
+@onready var camera_pivot: Node3D = $CameraPivot
+@onready var spring_arm: SpringArm3D = $CameraPivot/SpringArm3D
+
+var _anim := AnimationTree.new()
+var _state := &"ground"
+var _land_time := 0.0
+var _yaw := 0.0
+var _pitch := -0.12
+var _zoom := 2.8
+var _lean := 0.0
+var _blink_wait := 2.0
+var _faces: Array[MeshInstance3D] = []
+var _gravity: float = ProjectSettings.get_setting("physics/3d/default_gravity")
+
+
+func _ready() -> void:
+	spring_arm.add_excluded_object(get_rid())
+	spring_arm.spring_length = _zoom
+	_yaw = model.rotation.y + PI
+	for node in model.find_children("*", "MeshInstance3D", true, false):
+		var mesh := node as MeshInstance3D
+		if mesh.find_blend_shape_by_name(&"blink_L") >= 0:
+			_faces.append(mesh)
+	_build_animation_tree()
+	if DisplayServer.get_name() != "headless":
+		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+
+
+func _unhandled_input(event: InputEvent) -> void:
+	if event is InputEventMouseMotion and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
+		_yaw -= event.relative.x * mouse_sensitivity
+		_pitch -= event.relative.y * mouse_sensitivity
+	elif event.is_action_pressed(&"ui_cancel"):
+		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+	elif event is InputEventMouseButton and event.pressed and Input.mouse_mode != Input.MOUSE_MODE_CAPTURED:
+		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+	elif event.is_action_pressed(&"zoom_in"):
+		_zoom = maxf(_zoom * 0.88, min_zoom)
+	elif event.is_action_pressed(&"zoom_out"):
+		_zoom = minf(_zoom / 0.88, max_zoom)
+
+
+func _process(delta: float) -> void:
+	var look := Input.get_vector(&"look_left", &"look_right", &"look_up", &"look_down")
+	_yaw -= look.x * stick_sensitivity * delta
+	_pitch = clampf(_pitch - look.y * stick_sensitivity * delta, -1.2, 0.9)
+	camera_pivot.rotation = Vector3(_pitch, _yaw, 0.0)
+	spring_arm.spring_length = lerpf(spring_arm.spring_length, _zoom, 1.0 - exp(-10.0 * delta))
+	_blink(delta)
+
+
+func _physics_process(delta: float) -> void:
+	var input := Input.get_vector(&"move_left", &"move_right", &"move_forward", &"move_back")
+	var direction := Vector3(input.x, 0.0, input.y).rotated(Vector3.UP, _yaw)
+	var top_speed := jog_speed
+	if Input.is_action_pressed(&"walk"):
+		top_speed = walk_speed
+	elif Input.is_action_pressed(&"sprint"):
+		top_speed = sprint_speed
+
+	var on_floor := is_on_floor()
+	var flat := Vector3(velocity.x, 0.0, velocity.z)
+	flat = flat.move_toward(direction * top_speed, (acceleration if on_floor else air_acceleration) * delta)
+	velocity.x = flat.x
+	velocity.z = flat.z
+	if not on_floor:
+		velocity.y -= _gravity * delta
+	elif Input.is_action_just_pressed(&"jump"):
+		velocity.y = sqrt(2.0 * _gravity * jump_height)
+	var fall_speed := -velocity.y
+	move_and_slide()
+
+	_turn(direction, delta)
+	_animate(delta, fall_speed)
+
+
+## Faces the movement direction and leans into the turn.
+func _turn(direction: Vector3, delta: float) -> void:
+	var turned := 0.0
+	if direction.length_squared() > 0.01:
+		var before := model.rotation.y
+		model.rotation.y = lerp_angle(before, atan2(direction.x, direction.z), 1.0 - exp(-turn_speed * delta))
+		turned = angle_difference(before, model.rotation.y) / delta
+	var speed := Vector2(velocity.x, velocity.z).length()
+	_lean = lerpf(_lean, clampf(-turned * speed * 0.012, -0.16, 0.16), 1.0 - exp(-7.0 * delta))
+	model.rotation.z = _lean
+
+
+func _animate(delta: float, fall_speed: float) -> void:
+	# get_real_velocity() so that running into a wall does not animate as running.
+	var real := get_real_velocity()
+	var speed := Vector2(real.x, real.z).length()
+	_anim.set(&"parameters/gait/blend_position", speed)
+	_anim.set(&"parameters/rate/scale", maxf(speed, 0.6) / _stride_at(speed))
+	var moving: float = _anim.get(&"parameters/moving/blend_amount")
+	_anim.set(&"parameters/moving/blend_amount",
+			move_toward(moving, smoothstep(0.1, 1.1, speed), 6.0 * delta))
+
+	_land_time = maxf(_land_time - delta, 0.0)
+	if is_on_floor():
+		if _state == &"jump" or _state == &"fall":
+			# Only a landing on the spot plays the crouch; when moving, the run just carries on.
+			_land_time = 0.4 if fall_speed > 2.5 and speed < 1.0 else 0.0
+			_travel(&"land" if _land_time > 0.0 else &"ground")
+		elif _state == &"land" and (_land_time == 0.0 or speed > 1.0):
+			_travel(&"ground")
+	elif velocity.y > 0.5:
+		_travel(&"jump")
+	elif velocity.y < -2.0:  # not on small steps
+		_travel(&"fall")
+
+
+func _travel(state: StringName) -> void:
+	if state != _state:
+		_state = state
+		_anim.set(&"parameters/state/transition_request", state)
+
+
+func _stride_at(speed: float) -> float:
+	var walk: Dictionary = GAITS[&"walk"]
+	var jog: Dictionary = GAITS[&"jog"]
+	var sprint: Dictionary = GAITS[&"sprint"]
+	if speed < jog.speed:
+		return remap(clampf(speed, walk.speed, jog.speed), walk.speed, jog.speed, walk.stride, jog.stride)
+	return remap(minf(speed, sprint.speed), jog.speed, sprint.speed, jog.stride, sprint.stride)
+
+
+## gait (walk/jog/sprint by speed) -> rate -> blended with idle -> state (ground/jump/fall/land).
+## All gait clips are one second long and start on the same foot, so they blend in step.
+func _build_animation_tree() -> void:
+	var tree := AnimationNodeBlendTree.new()
+	var clip := func(anim: StringName) -> AnimationNodeAnimation:
+		var node := AnimationNodeAnimation.new()
+		node.animation = anim
+		return node
+
+	var gait := AnimationNodeBlendSpace1D.new()
+	gait.max_space = 10.0
+	gait.min_space = 0.0
+	gait.sync_mode = AnimationNodeBlendSpace1D.SYNC_MODE_INDEPENDENT
+	for anim: StringName in GAITS:
+		gait.add_blend_point(clip.call(anim), GAITS[anim].speed)
+	var moving := AnimationNodeBlend2.new()
+	moving.sync = true
+	var state := AnimationNodeTransition.new()
+	state.xfade_time = 0.16
+	for input: String in ["ground", "jump", "fall", "land"]:
+		state.add_input(input)
+
+	tree.add_node(&"gait", gait)
+	tree.add_node(&"rate", AnimationNodeTimeScale.new())
+	tree.add_node(&"idle", clip.call(&"idle"))
+	tree.add_node(&"moving", moving)
+	tree.add_node(&"state", state)
+	tree.connect_node(&"rate", 0, &"gait")
+	tree.connect_node(&"moving", 0, &"idle")
+	tree.connect_node(&"moving", 1, &"rate")
+	tree.connect_node(&"state", 0, &"moving")
+	var index := 1
+	for anim: StringName in [&"jump", &"fall", &"land"]:
+		var clip_name := StringName(anim + "_clip")
+		tree.add_node(clip_name, clip.call(anim))
+		tree.connect_node(&"state", index, clip_name)
+		index += 1
+	tree.connect_node(&"output", 0, &"state")
+
+	_anim.name = "AnimationTree"
+	_anim.tree_root = tree
+	_anim.callback_mode_process = AnimationMixer.ANIMATION_CALLBACK_MODE_PROCESS_PHYSICS
+	model.add_child(_anim)
+	_anim.anim_player = _anim.get_path_to(model.get_node(^"AnimationPlayer"))
+	_anim.active = true
+
+
+func _blink(delta: float) -> void:
+	_blink_wait -= delta
+	if _blink_wait < -0.18:
+		_blink_wait = randf_range(1.8, 5.5)
+	set_expression(&"blink_L", clampf(sin(-_blink_wait / 0.18 * PI), 0.0, 1.0) if _blink_wait < 0.0 else 0.0)
+	set_expression(&"blink_R", clampf(sin(-_blink_wait / 0.18 * PI), 0.0, 1.0) if _blink_wait < 0.0 else 0.0)
+
+
+## Expressions: blink_L, blink_R, smile, mouth_open, brows_up, brows_down. Amount is 0 to 1.
+func set_expression(expression: StringName, amount: float) -> void:
+	for mesh in _faces:
+		var index := mesh.find_blend_shape_by_name(expression)
+		if index >= 0:
+			mesh.set_blend_shape_value(index, amount)
