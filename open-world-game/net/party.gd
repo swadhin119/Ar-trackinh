@@ -1,7 +1,7 @@
 class_name Party
 extends Node
-## Playing together: one phone hosts, the others join over the same Wi-Fi or hotspot (or any other
-## way that reaches the host's address). Everybody moves his own character and car; the host also
+## Playing together: one phone hosts, the others join over the same Wi-Fi or hotspot, or from
+## anywhere through the relay (net/relay_peer.gd) with a code. Everybody moves his own character and car; the host also
 ## runs the traffic and the clock. Cars that a player added as GLB files are sent to the others.
 
 signal changed
@@ -13,6 +13,7 @@ const MAX_PLAYERS := 6
 const MOMENTS_PER_SECOND := 15.0
 const TRAFFIC_PER_SECOND := 10.0
 const JOIN_SECONDS := 9.0
+const JOIN_ONLINE_SECONDS := 25.0
 const SAVE_PATH := "user://player.cfg"
 ## GLB cars of friends, named by the MD5 of their contents.
 const CAR_DIR := "user://friends"
@@ -27,6 +28,10 @@ const NAME_LENGTH := 14
 @export var traffic: Traffic
 
 var player_name := ""
+## Address of the relay as the player typed it; "" for the one built into the game.
+var own_server := ""
+## What friends elsewhere type to join; "" unless playing over the internet.
+var code := ""
 ## Peer id -> Friend
 var friends := {}
 var finder := Finder.new()
@@ -34,6 +39,7 @@ var finder := Finder.new()
 var joining := false
 
 var _day_night: DayNight
+var _relay: RelayPeer  # while playing online or connecting
 var _since_moment := 0.0
 var _since_traffic := 0.0
 var _since_clock := 0.0
@@ -61,11 +67,12 @@ func _ready() -> void:
 	player_name = clean(str(file.get_value("player", "name", "")))
 	if player_name.is_empty():
 		player_name = "Player %d" % randi_range(10, 99)
+	own_server = str(file.get_value("player", "server", ""))
 	add_child(finder)
 	multiplayer.peer_connected.connect(_peer_came)
 	multiplayer.peer_disconnected.connect(_peer_left)
 	multiplayer.connection_failed.connect(func() -> void: _end.call_deferred("The game could not be reached."))
-	multiplayer.server_disconnected.connect(func() -> void: _end.call_deferred("The host has ended the game."))
+	multiplayer.server_disconnected.connect(func() -> void: _lost.call_deferred())
 
 
 func _exit_tree() -> void:
@@ -78,6 +85,12 @@ func _exit_tree() -> void:
 		multiplayer.multiplayer_peer = OfflineMultiplayerPeer.new()
 	Session.online = false
 	Session.reading = false
+
+
+## The relay says itself why it ended.
+func _lost() -> void:
+	if _relay == null and Session.online:
+		_end("The host has ended the game.")
 
 
 ## A name that comes from outside, made harmless.
@@ -94,9 +107,33 @@ func set_player_name(text: String) -> void:
 	if text.is_empty() or text == player_name:
 		return
 	player_name = text
+	_save()
+
+
+func _save() -> void:
 	var file := ConfigFile.new()
-	file.set_value("player", "name", text)
+	file.set_value("player", "name", player_name)
+	file.set_value("player", "server", own_server)
 	file.save(SAVE_PATH)
+
+
+## The relay in use, or "" if there is none yet.
+func server() -> String:
+	var chosen := own_server if own_server else RelayPeer.DEFAULT_SERVER
+	return RelayPeer.server_url(chosen) if chosen else ""
+
+
+## Uses another relay than the built-in one; "" goes back to that.
+func set_server(text: String) -> bool:
+	text = text.strip_edges()
+	if text and RelayPeer.server_url(text).is_empty():
+		message.emit("This is not a valid server address.")
+		return false
+	if text != own_server:
+		own_server = text
+		_save()
+		changed.emit()
+	return true
 
 
 # ---------------------------------------------------------------- hosting and joining
@@ -136,6 +173,58 @@ func join(address: String, port := PORT) -> bool:
 	return true
 
 
+## Opens a game that friends anywhere can join with a code.
+func host_online() -> bool:
+	return _go_online("")
+
+
+## `text` is a code. Behind an @ it can carry the server, when that is not the built-in one.
+func join_online(text: String) -> bool:
+	var room := RelayPeer.clean_code(text.get_slice("@", 0))
+	if room.is_empty():
+		message.emit("The code has %d letters and digits." % RelayPeer.CODE_LENGTH)
+		return false
+	if text.contains("@") and not set_server(text.get_slice("@", 1)):
+		return false
+	return _go_online(room)
+
+
+func _go_online(room: String) -> bool:
+	leave()
+	if server().is_empty():
+		message.emit("The online server is not set up yet.")
+		return false
+	var relay := RelayPeer.new()
+	if relay.start(server(), room) != OK:
+		message.emit("The online server could not be reached.")
+		return false
+	_relay = relay
+	relay.ended.connect(func(reason: String) -> void: _stop.call_deferred(relay, reason))
+	joining = true
+	_join_time = 0.0
+	changed.emit()
+	return true
+
+
+## The relay has let us in: from now on it works like a game in the same Wi-Fi.
+func _enter_room() -> void:
+	code = _relay.code
+	multiplayer.multiplayer_peer = _relay
+	if _relay.get_unique_id() == 1:
+		_start()
+		message.emit("Your game is open. Send the code to your friends.")
+
+
+func _stop(relay: RelayPeer, reason: String) -> void:
+	if relay == _relay:
+		_end(reason)
+
+
+## The text to send to friends.
+func invitation() -> String:
+	return code if own_server.is_empty() or own_server == RelayPeer.DEFAULT_SERVER else "%s@%s" % [code, own_server]
+
+
 func leave() -> void:
 	if Session.online or joining:
 		_end("")
@@ -153,6 +242,10 @@ func _start() -> void:
 func _end(text: String) -> void:
 	finder.stop()
 	joining = false
+	code = ""
+	if _relay:
+		_relay.close()
+		_relay = null
 	if multiplayer.multiplayer_peer:
 		multiplayer.multiplayer_peer.close()
 	multiplayer.multiplayer_peer = OfflineMultiplayerPeer.new()
@@ -210,6 +303,7 @@ func _introduce(version: int, title: String) -> void:
 		return
 	var friend := Friend.new()
 	friend.peer = id
+	friend.late = Friend.LATE_ONLINE if _relay else Friend.LATE
 	friend.name = "Friend%d" % id
 	add_child(friend)
 	friend.process_mode = PROCESS_MODE_PAUSABLE
@@ -270,7 +364,14 @@ func _process(delta: float) -> void:
 	_keep_building()
 	if joining:
 		_join_time += delta
-		if _join_time > JOIN_SECONDS:
+		if _relay:
+			if multiplayer.multiplayer_peer != _relay:
+				_relay.poll()
+				if _relay and _relay.get_connection_status() == MultiplayerPeer.CONNECTION_CONNECTED:
+					_enter_room()
+			if _join_time > JOIN_ONLINE_SECONDS:
+				_end("The server does not answer. Is the internet on?")
+		elif _join_time > JOIN_SECONDS:
 			_end("No answer. Are both phones in the same Wi-Fi?")
 	if Session.online:
 		_ask_for_parts(delta)

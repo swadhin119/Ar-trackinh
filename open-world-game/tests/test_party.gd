@@ -2,10 +2,13 @@ extends SceneTree
 ## Checks playing together with two real copies of the game on this computer: this one hosts and
 ## starts a second one that joins. They must run in real time, so without --fixed-fps.
 ## Run: godot --headless --path . -s tests/test_party.gd
+## Over the internet relay, which must run (see online-server/README.md):
+##      godot --headless --path . -s tests/test_party.gd -- ws://127.0.0.1:8787
 
 const PORT := 24599
 
 var _failures := 0
+var relay := ""  # address, or "" for playing in the same Wi-Fi
 var _infos_seen: Array = []
 var home: Node3D
 var party: Node
@@ -16,9 +19,11 @@ var hero: Node3D
 
 func _initialize() -> void:
 	var args := OS.get_cmdline_user_args()
-	if args.size() == 2 and args[0] == "guest":
+	if args.size() == 3 and args[0] == "guest":
+		relay = args[2]
 		_guest.call_deferred(args[1])
 	else:
+		relay = args[0] if args else ""
 		_host.call_deferred()
 
 
@@ -61,11 +66,16 @@ func _guest(report: String) -> void:
 		file.close()
 		DirAccess.rename_absolute(report + ".new", report)
 	party.set_player_name("Guest\n of the very long name")
-	party.finder.search()
-	tell.call("found", await _until(func() -> bool: return not party.finder.games.is_empty(), 8.0))
-	tell.call("found_name", party.finder.games.values()[0].name if party.finder.games else "")
-	party.finder.stop()
-	party.join("127.0.0.1", PORT)
+	if relay:
+		party.join_online("AAAAAA@" + relay)
+		tell.call("found", await _until(func() -> bool: return not party.joining, 10.0) and not Session.online)
+		party.join_online(FileAccess.get_file_as_string(report + ".code"))
+	else:
+		party.finder.search()
+		tell.call("found", await _until(func() -> bool: return not party.finder.games.is_empty(), 8.0))
+		tell.call("found_name", party.finder.games.values()[0].name if party.finder.games else "")
+		party.finder.stop()
+		party.join("127.0.0.1", PORT)
 	tell.call("joined", await _until(func() -> bool: return Session.online and party.friends.size() == 1, 10.0))
 	await _until(func() -> bool: return absf(home.get_node(^"DayNight").hour - 15.0) < 0.5, 5.0)
 	tell.call("hour", home.get_node(^"DayNight").hour)
@@ -144,14 +154,27 @@ func _host() -> void:
 
 	home.get_node(^"DayNight").hour = 15.0
 	party.set_player_name("Host")
-	_check(party.host(PORT) and party.is_host(), "hosting starts")
+	if relay:
+		var before: String = party.own_server
+		party.set_server("not a server")
+		_check(party.own_server == before, "a senseless server address is refused")
+		party.own_server = relay
+		party.host_online()
+		_check(await _until(func() -> bool: return party.is_host(), 10.0), "hosting over the relay starts")
+		party.own_server = relay
+		var invitation: String = party.invitation()
+		party.set_server(before)
+		_check(invitation.length() > 6 and invitation.ends_with("@" + relay), "there is a code for friends: " + invitation)
+		FileAccess.open(report + ".code", FileAccess.WRITE).store_string(invitation)
+	else:
+		_check(party.host(PORT) and party.is_host(), "hosting starts")
 	home.get_node(^"PartyMenu").open()
 	_check(not paused and Session.is_held(self), "menus do not stop the game for the others")
 	home.get_node(^"PartyMenu").close()
 	# The second copy gets its own folder for files.
 	var own := OS.get_environment("XDG_DATA_HOME")
 	OS.set_environment("XDG_DATA_HOME", dir)
-	var guest := OS.create_process(OS.get_executable_path(), ["--headless", "--path", ProjectSettings.globalize_path("res://"), "-s", "tests/test_party.gd", "--log-file", dir.path_join("log"), "--", "guest", report])
+	var guest := OS.create_process(OS.get_executable_path(), ["--headless", "--path", ProjectSettings.globalize_path("res://"), "-s", "tests/test_party.gd", "--log-file", dir.path_join("log"), "--", "guest", report, relay])
 	if own:
 		OS.set_environment("XDG_DATA_HOME", own)
 	else:
@@ -162,7 +185,10 @@ func _host() -> void:
 		_finish(guest, dir)
 		return
 	var friend: Node3D = party.friends.values()[0]
-	_check(told.call("found") == true and told.call("found_name") == "Host", "the guest found the game by itself")
+	if relay:
+		_check(told.call("found") == true, "a wrong code leads nowhere")
+	else:
+		_check(told.call("found") == true and told.call("found_name") == "Host", "the guest found the game by itself")
 	_check(friend.title == "Guest of the v", "his name arrives, cleaned: " + friend.title)
 	await _until(func() -> bool: return told.call("walked") != null, 40.0)
 	_check(told.call("joined") == true, "the guest sees the host")

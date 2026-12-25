@@ -3,7 +3,8 @@ extends Node3D
 ## Another player as seen on this device: his character, the car he last drove and his name.
 ## Shows everything a moment late, so that there are always two known places to move between.
 
-const LATE := 0.13  # seconds
+const LATE := 0.13  # seconds, in the same Wi-Fi
+const LATE_ONLINE := 0.26  # over the internet packets come less evenly
 const JUMP := 15.0  # farther than this he did not walk but was put somewhere
 const COLORS: Array[Color] = [Color(0.3, 0.75, 1.0), Color(1.0, 0.55, 0.2), Color(0.55, 0.95, 0.35), Color(1.0, 0.45, 0.75), Color(0.75, 0.6, 1.0), Color(1.0, 0.9, 0.35)]
 
@@ -14,6 +15,7 @@ var color := COLORS[0]
 var hero: Hero
 var car: Car
 var driving := false
+var late := LATE
 
 var _moments: Array[Moment] = []
 var _behind := INF  # his clock against ours
@@ -85,7 +87,7 @@ func set_car(new_car: Car) -> void:
 func _physics_process(delta: float) -> void:
 	if _moments.is_empty():
 		return
-	var now := Time.get_ticks_msec() / 1000.0 - _behind - LATE
+	var now := Time.get_ticks_msec() / 1000.0 - _behind - late
 	while _moments.size() > 2 and _moments[1].time <= now:
 		_moments.pop_front()
 	var a := _moments[0]

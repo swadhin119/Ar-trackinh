@@ -76,14 +76,19 @@ GLB files with Draco, Meshopt or Basis compression cannot be read.
 
 ## Playing with friends
 
-**Step 6**: up to 6 players in one world. FRIENDS > HOST A GAME on one phone; the others, in the same Wi-Fi or on the
-hotspot of one of them, open FRIENDS and tap JOIN next to the game. If it does not show up, they type the address that
-the host's panel shows. Over the internet it works only if the host's address can be reached (UDP port 24565 forwarded,
-or a VPN app that puts all phones into one network); there is no server in between.
+**Step 6**: up to 6 players in one world.
+
+- **Online, friends anywhere**: FRIENDS > HOST ONLINE shows a code; the others type it under FRIENDS and tap JOIN. This needs
+  the relay in `online-server/` to run somewhere (a free Cloudflare account is enough, see the README there) and its address in
+  `DEFAULT_SERVER` in `net/relay_peer.gd`. Until then, one player types the address under Server; "Copy the code" then
+  puts it behind the code, so the others need only that text.
+- **Same Wi-Fi or hotspot**, without internet: FRIENDS > HOST IN WI-FI; the others tap JOIN next to the game. If it does not
+  show up, they type the address that the host's panel shows.
 
 - `net/party.gd` - hosting, joining, all messages. Raise `VERSION` when a message changes. The host runs the traffic and the
   clock; everybody moves his own hero and car. GLB cars that a player added (up to 30 MB) are sent to the others.
-- `net/friend.gd` - another player: shown 0.13 s late, so that he moves smoothly. `net/moment.gd` - what is sent 15 times a second.
+- `net/relay_peer.gd` - carries the same messages through the relay, collected into 20 messages a second.
+- `net/friend.gd` - another player: shown 0.13 s late (online 0.26 s), so that he moves smoothly. `net/moment.gd` - what is sent 15 times a second.
 - `net/finder.gd` - finds games in the network. `net/session.gd` - menus pause the game only when alone.
 - `tests/test_party.gd` starts two copies of the game and lets them play together.
 

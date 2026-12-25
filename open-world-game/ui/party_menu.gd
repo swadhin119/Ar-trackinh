@@ -1,6 +1,6 @@
 class_name PartyMenu
 extends CanvasLayer
-## FRIENDS button and the panel for playing together: name, host, games nearby, address.
+## FRIENDS button and the panel for playing together: online with a code, or in the same Wi-Fi.
 
 @export var party: Party
 
@@ -9,6 +9,12 @@ var _panel := PanelContainer.new()
 var _shade := ColorRect.new()
 var _name := LineEdit.new()
 var _address := LineEdit.new()
+var _code := LineEdit.new()
+var _server := LineEdit.new()
+var _server_row: HBoxContainer
+var _server_button: Button
+var _shown_code := Label.new()
+var _copy: Button
 var _alone := VBoxContainer.new()
 var _together := VBoxContainer.new()
 var _games := VBoxContainer.new()
@@ -43,6 +49,8 @@ func open() -> void:
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	_status.text = ""
 	_name.text = party.player_name
+	_server.text = party.own_server
+	_server_row.visible = party.server().is_empty()
 	_show_panel(true)
 	_fill()
 
@@ -72,7 +80,12 @@ func _fill() -> void:
 		var text := "Players:\n   %s (you)" % party.player_name
 		for friend: Friend in party.friends.values():
 			text += "\n   " + friend.title
-		if party.is_host():
+		_shown_code.visible = party.code != ""
+		_copy.visible = party.code != ""
+		_shown_code.text = "Code:  " + party.code
+		if party.code:
+			text += "\n\nFriends anywhere: FRIENDS > type this code > JOIN."
+		elif party.is_host():
 			text += "\n\nFriends in the same Wi-Fi or on your hotspot see your game under FRIENDS.\nIf not, they can type this address:   " + "   or   ".join(Finder.addresses().slice(0, 3))
 		_players.text = text
 	else:
@@ -86,9 +99,9 @@ func _list_games() -> void:
 	for row in _games.get_children():
 		row.queue_free()
 	if party.joining:
-		_games.add_child(_label("Joining...", 22))
+		_games.add_child(_label("Connecting...", 22))
 	elif party.finder.games.is_empty():
-		_games.add_child(_label("Searching... One of you taps HOST A GAME, the others wait here.", 20))
+		_games.add_child(_label("Searching... One of you taps HOST IN WI-FI, the others wait here.", 20))
 	for address: String in party.finder.games:
 		if party.joining:
 			break
@@ -107,6 +120,26 @@ func _list_games() -> void:
 func _host() -> void:
 	party.set_player_name(_name.text)
 	party.host()
+
+
+func _host_online() -> void:
+	party.set_player_name(_name.text)
+	_status.text = ""
+	if _use_server():
+		party.host_online()
+
+
+func _join_online() -> void:
+	party.set_player_name(_name.text)
+	_status.text = ""
+	if _use_server():
+		party.join_online(_code.text)
+		_server.text = party.own_server
+
+
+## Takes over what was typed as the server.
+func _use_server() -> bool:
+	return party.set_server(_server.text)
 
 
 func _join(address: String, port := Party.PORT) -> void:
@@ -159,15 +192,28 @@ func _build() -> void:
 	_field(_name, "Name")
 	_name.max_length = Party.NAME_LENGTH
 	me.add_child(_name)
-	me.add_child(_button("HOST A GAME", _host, Color(0.2, 0.6, 0.3, 0.8)))
 	_alone.add_child(me)
+	_alone.add_child(_label("Online - friends anywhere", 24))
+	var online := _row("Code")
+	_field(_code, "ABC234")
+	online.add_child(_code)
+	online.add_child(_button("JOIN", _join_online, Color(0.2, 0.45, 0.8, 0.8)))
+	online.add_child(_button("HOST ONLINE", _host_online, Color(0.2, 0.6, 0.3, 0.8)))
+	_server_button = _button("Server", func() -> void: _server_row.visible = not _server_row.visible)
+	online.add_child(_server_button)
+	_alone.add_child(online)
+	_server_row = _row("Server")
+	_field(_server, "built in" if RelayPeer.DEFAULT_SERVER else "name.workers.dev")
+	_server_row.add_child(_server)
+	_alone.add_child(_server_row)
+	_alone.add_child(_label("Same Wi-Fi or hotspot", 24))
 	var by_address := _row("Address")
 	_field(_address, "192.168. ...")
 	by_address.add_child(_address)
 	by_address.add_child(_button("JOIN", func() -> void: _join(_address.text), Color(0.2, 0.45, 0.8, 0.8)))
+	by_address.add_child(_button("HOST IN WI-FI", _host, Color(0.2, 0.6, 0.3, 0.8)))
 	_alone.add_child(by_address)
-	_alone.add_child(_label("Games nearby", 24))
-	_games.custom_minimum_size.y = 120
+	_games.custom_minimum_size.y = 90
 	_games.add_theme_constant_override(&"separation", 8)
 	_alone.add_child(_games)
 
@@ -176,6 +222,12 @@ func _build() -> void:
 	_players.add_theme_font_size_override(&"font_size", 22)
 	_players.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_together.add_child(_players)
+	_shown_code.add_theme_font_size_override(&"font_size", 40)
+	_together.add_child(_shown_code)
+	_copy = _button("Copy the code", func() -> void:
+		DisplayServer.clipboard_set(party.invitation())
+		_status.text = "Copied. Send it to your friends.", Color(0.2, 0.45, 0.8, 0.8))
+	_together.add_child(_copy)
 	_together.add_child(_button("Leave the game", func() -> void: party.leave(), Color(0.7, 0.2, 0.2, 0.7)))
 	_status.add_theme_font_size_override(&"font_size", 20)
 	_status.modulate = Color(1, 0.8, 0.4)
