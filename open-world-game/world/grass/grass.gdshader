@@ -6,7 +6,7 @@ uniform highp sampler2D heights : filter_nearest, repeat_disable;
 uniform sampler2D normals : filter_linear, repeat_disable;
 uniform sampler2D road_mask : filter_linear, repeat_disable;
 uniform float extent = 44.0;
-uniform vec4 root_color : source_color = vec4(0.10, 0.15, 0.04, 1.0);
+uniform vec4 root_color : source_color = vec4(0.18, 0.26, 0.07, 1.0);
 uniform vec4 tip_color : source_color = vec4(0.36, 0.44, 0.16, 1.0);
 
 varying float tone;

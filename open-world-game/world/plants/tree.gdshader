@@ -1,5 +1,6 @@
 shader_type spatial;
 render_mode cull_disabled, specular_disabled;
+#include "res://world/color_space.gdshaderinc"
 // Leaves, needles and bark of near trees. Fades out where the flat pictures take over.
 
 uniform sampler2D albedo : source_color, filter_linear_mipmap, repeat_enable;
@@ -15,7 +16,7 @@ void vertex() {
 	float gust = sin(TIME * 1.1 + phase) + 0.4 * sin(TIME * 2.7 + phase * 3.0 + VERTEX.y);
 	float flutter = sin(TIME * 5.0 + COLOR.b * 40.0) * 0.03;
 	VERTEX.xz += COLOR.g * (gust * 0.05 + flutter);
-	shade = COLOR.r * mix(vec3(0.8, 0.9, 0.8), vec3(1.2, 1.08, 0.85), INSTANCE_CUSTOM.z);
+	shade = encode(COLOR.r * mix(vec3(0.8, 0.9, 0.8), vec3(1.2, 1.08, 0.85), INSTANCE_CUSTOM.z));
 }
 
 void fragment() {
@@ -34,7 +35,7 @@ void fragment() {
 	AO = shade.g;
 	AO_LIGHT_AFFECT = 0.3;
 	if (cutout) {
-		BACKLIGHT = leaf.rgb * translucency;
+		BACKLIGHT = leaf.rgb * encode(vec3(translucency));
 	}
 	ROUGHNESS = 0.8;
 }

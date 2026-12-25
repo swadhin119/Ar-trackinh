@@ -156,6 +156,23 @@ for x, z, k_ in ((-15, -4, 0), (14.5, -20, 0), (13.5, 6, 0), (-14, -27, 0), (6, 
 plants.sort(key=lambda p: (p[2] // 128, p[0] // 128))
 np.array(plants, "<f4").tofile(os.path.join(OUT, "plants.bin")); print("plants", count)
 
+# how much light reaches the ground, 2048 x 2048: hollows, trees, rocks and the house (see bake_world.gd)
+def blur(a, r):
+    for _ in range(2):
+        for ax_ in (0, 1):
+            c = np.cumsum(np.pad(a, [(r + 1, r) if k == ax_ else (0, 0) for k in (0, 1)], "edge"), ax_)
+            a = (np.take(c, range(2 * r + 1, c.shape[ax_]), ax_) - np.take(c, range(c.shape[ax_] - 2 * r - 1), ax_)) / (2 * r + 1)
+    return a
+ao = np.clip(1 - .05 * np.clip(blur(MH, 5) - MH, 0, 9) - .02 * np.clip(blur(MH, 22) - MH, 0, 18), .45, 1)
+light = np.asarray(Image.fromarray(ao.astype("f4")).resize((2048, 2048), Image.BICUBIC)).copy()
+for x, _, z, _, size, kind in plants:
+    r = size * (3.3, 2.7, 1.5)[int(kind)] * 2; u, v = (x + HALF) * 2, (z + HALF) * 2; R = int(r + 2); i, j = int(u), int(v)
+    ys, xs = np.mgrid[max(j - R, 0):min(j + R + 1, 2048), max(i - R, 0):min(i + R + 1, 2048)]
+    light[ys, xs] *= 1 - (.5, .5, .6)[int(kind)] * smooth(r, r * .25, np.hypot(xs + .5 - u, ys + .5 - v))
+g = (np.arange(2048) + .5) / 2 - HALF; GX, GZ = np.meshgrid(g, g)
+light *= .5 + .5 * smooth(-.6, 1.6, np.maximum(abs(GX) - 5.6, np.where(GZ > -11, GZ + 11, -19 - GZ)))
+Image.fromarray((np.clip(light, 0, 1) * 255).astype("u1")).save(os.path.join(HERE, "ground_shade.png"))
+
 T = np.roll(road, -1, 0) - np.roll(road, 1, 0); T /= np.hypot(*T.T)[:, None]; lamps = []
 for n, i in enumerate(range(8, len(road) - 6, 20)):
     side = 1 if n % 2 else -1; q = road[i] + side * 5.0 * np.array([-T[i, 1], T[i, 0]]); inward = road[i] - q

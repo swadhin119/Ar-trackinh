@@ -16,7 +16,7 @@ const GLOW := [Color(0, 0, 0), Color(0.5, 0.16, 0.06), Color(1, 0.46, 0.16), Col
 const CLOUD := [Color(0.05, 0.06, 0.09), Color(0.36, 0.22, 0.27), Color(1, 0.62, 0.42), Color(1, 0.9, 0.8), Color(1, 1, 1)]
 const CLOUD_SHADE := [Color(0.02, 0.026, 0.045), Color(0.13, 0.11, 0.18), Color(0.46, 0.33, 0.36), Color(0.62, 0.6, 0.63), Color(0.63, 0.69, 0.77)]
 const AMBIENT := [Color(0.16, 0.22, 0.4), Color(0.25, 0.27, 0.42), Color(0.55, 0.47, 0.5), Color(0.62, 0.66, 0.74), Color(0.64, 0.73, 0.86)]
-const AMBIENT_ENERGY := [0.75, 0.75, 0.9, 1.0, 1.05]
+const AMBIENT_ENERGY := [1.15, 1.15, 1.25, 1.15, 1.05]
 const SUNLIGHT := [Color(1, 0.4, 0.15), Color(1, 0.4, 0.15), Color(1, 0.5, 0.22), Color(1, 0.8, 0.58), Color(1, 0.95, 0.87)]
 const MOONLIGHT := Color(0.55, 0.68, 1.0)
 

@@ -25,7 +25,8 @@ func _run() -> void:
 	var lamp: Light3D = get_first_node_in_group(&"lamps")
 
 	graphics.set_preset(0)
-	_check(not sun.shadow_enabled and not lamp.shadow_enabled and not grass.visible and is_equal_approx(root.scaling_3d_scale, 0.6), "low")
+	_check(not sun.shadow_enabled and not lamp.shadow_enabled and grass.multimesh.visible_instance_count == grass.multimesh.instance_count / 4 and is_equal_approx(root.scaling_3d_scale, 0.65)
+			and get_first_node_in_group(&"blob_shadows").visible, "low")
 	graphics.set_preset(3)
 	_check(sun.shadow_enabled and lamp.shadow_enabled and grass.visible and root.msaa_3d == Viewport.MSAA_4X
 			and grass.multimesh.visible_instance_count == grass.multimesh.instance_count, "ultra")
@@ -46,10 +47,16 @@ func _run() -> void:
 	for i in 600:
 		graphics._adapt(0.1, 58.0)
 	_check(graphics.preset == 2, "auto keeps the quality while the game runs well")
-	for i in 70:
+	for i in 40:
+		graphics._adapt(0.1, 40.0)
+	_check(graphics.preset == 2 and graphics.adapted < 1.0, "auto lowers the resolution first")
+	for i in 1500:
+		graphics._adapt(0.1, 60.0)
+	_check(graphics.preset == 2 and graphics.adapted == 1.0, "auto brings the resolution back")
+	for i in 150:
 		graphics._adapt(0.1, 35.0)
-	_check(graphics.preset == 1, "auto lowers the quality when it is slow")
-	for i in 600:
+	_check(graphics.preset == 1, "auto then lowers the quality")
+	for i in 1200:
 		graphics._adapt(0.1, 20.0)
 	_check(graphics.preset == 0 and is_equal_approx(graphics.values.resolution, graphics.MIN_RESOLUTION), "auto goes down to the lowest")
 

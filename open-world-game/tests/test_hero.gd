@@ -27,7 +27,7 @@ func _run() -> void:
 	var skeleton: Skeleton3D = hero.find_children("*", "Skeleton3D", true, false)[0]
 	await _wait(1.0)
 	_check(hero.is_on_floor(), "stands on the floor")
-	_check(hero.find_children("*", "MeshInstance3D", true, false).all(
+	_check(hero.get_node(^"Model").find_children("*", "MeshInstance3D", true, false).all(
 			func(m: MeshInstance3D) -> bool: return m.mesh.surface_get_material(0).resource_path.ends_with(".tres")),
 			"every mesh uses its material file")
 

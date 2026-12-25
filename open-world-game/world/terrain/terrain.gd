@@ -15,6 +15,8 @@ var heights: PackedFloat32Array
 var height_texture: ImageTexture
 
 @export var material: ShaderMaterial
+## Cheaper look-alike for the far ground, and for all of it on weak phones.
+@export var light_material: ShaderMaterial
 
 var _levels: Array[Array] = [[], [], []]
 
@@ -25,9 +27,11 @@ func _enter_tree() -> void:
 	heights = load_floats(DIR + "heights.bin")
 	height_texture = ImageTexture.create_from_image(
 			Image.create_from_data(POINTS, POINTS, false, Image.FORMAT_RF, heights.to_byte_array()))
-	material.set_shader_parameter(&"heights", height_texture)
-	material.set_shader_parameter(&"road_distance", ImageTexture.create_from_image(
-			Image.create_from_data(1024, 1024, false, Image.FORMAT_RH, FileAccess.get_file_as_bytes(DIR + "road_distance.bin"))))
+	var road_distance := ImageTexture.create_from_image(
+			Image.create_from_data(1024, 1024, false, Image.FORMAT_RH, FileAccess.get_file_as_bytes(DIR + "road_distance.bin")))
+	for each: ShaderMaterial in [material, light_material]:
+		each.set_shader_parameter(&"heights", height_texture)
+		each.set_shader_parameter(&"road_distance", road_distance)
 	_add_collision()
 	_add_chunks()
 
@@ -59,6 +63,14 @@ func set_detail(near: float, far: float) -> void:
 		for chunk: MeshInstance3D in _levels[level]:
 			chunk.visibility_range_begin = 0.0 if level == 0 else ends[level - 1]
 			chunk.visibility_range_end = ends[level]
+
+
+## `full` is the ground close by with all its textures; `shadow_distance` is 0 without real shadows.
+func set_look(full: bool, shadow_distance: float) -> void:
+	for chunk: MeshInstance3D in _levels[0]:
+		chunk.material_override = material if full else light_material
+	for each: ShaderMaterial in [material, light_material]:
+		each.set_shader_parameter(&"shadow_distance", shadow_distance)
 
 
 func _physics_process(_delta: float) -> void:
@@ -110,7 +122,7 @@ func _add_chunks() -> void:
 			for level in 3:
 				var chunk := MeshInstance3D.new()
 				chunk.mesh = grids[level]
-				chunk.material_override = material
+				chunk.material_override = material if level == 0 else light_material
 				chunk.position = Vector3(cx * CHUNK - HALF, 0.0, cz * CHUNK - HALF)
 				chunk.custom_aabb = AABB(Vector3(0.0, low - 6.0, 0.0), Vector3(CHUNK, high - low + 12.0, CHUNK))
 				chunk.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF

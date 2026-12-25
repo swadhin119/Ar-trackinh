@@ -7,6 +7,13 @@ extends MultiMeshInstance3D
 const EXTENT := 44.0
 
 
+## Share of the tufts in use. Fewer tufts cover a smaller square, equally thick.
+func set_amount(amount: float) -> void:
+	visible = amount > 0.0
+	multimesh.visible_instance_count = int(multimesh.instance_count * amount)
+	material_override.set_shader_parameter(&"extent", EXTENT * sqrt(amount))
+
+
 func _ready() -> void:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 11
@@ -22,7 +29,6 @@ func _ready() -> void:
 	custom_aabb = AABB(Vector3(-600, -50, -600), Vector3(1200, 500, 1200))
 	var terrain: Terrain = get_tree().get_first_node_in_group(&"terrain")
 	material_override.set_shader_parameter(&"heights", terrain.height_texture)
-	material_override.set_shader_parameter(&"extent", EXTENT)
 
 
 func _tuft(rng: RandomNumberGenerator) -> ArrayMesh:

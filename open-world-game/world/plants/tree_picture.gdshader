@@ -1,5 +1,6 @@
 shader_type spatial;
 render_mode cull_disabled, world_vertex_coords, specular_disabled;
+#include "res://world/color_space.gdshaderinc"
 // Far trees: one of four baked views on an upright quad that turns towards the camera.
 
 uniform sampler2D albedo : source_color, filter_linear_mipmap, repeat_disable;
@@ -27,7 +28,7 @@ void vertex() {
 	VERTEX = origin + shown * size * SIZE * ((UV.x - 0.5) * right + (1.0 - UV.y) * vec3(0.0, 1.0, 0.0))
 			- vec3(0.0, 0.3 * size, 0.0);
 	UV = (vec2(view, INSTANCE_CUSTOM.x) + mix(vec2(0.004), vec2(0.996), UV)) * vec2(0.25, 0.5);
-	tint = mix(vec3(0.8, 0.9, 0.8), vec3(1.2, 1.08, 0.85), INSTANCE_CUSTOM.z);
+	tint = encode(mix(vec3(0.8, 0.9, 0.8), vec3(1.2, 1.08, 0.85), INSTANCE_CUSTOM.z));
 }
 
 void fragment() {
@@ -39,6 +40,6 @@ void fragment() {
 	vec3 n = texture(normals, UV).xyz * 2.0 - 1.0;
 	NORMAL = normalize((VIEW_MATRIX * vec4(n.x * right + vec3(0.0, n.y, 0.0) + n.z * back, 0.0)).xyz);
 	ALBEDO = leaf.rgb * tint;
-	BACKLIGHT = leaf.rgb * 0.06;
+	BACKLIGHT = leaf.rgb * encode(vec3(0.06));
 	ROUGHNESS = 0.9;
 }

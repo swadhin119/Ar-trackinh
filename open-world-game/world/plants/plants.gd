@@ -14,6 +14,8 @@ const TREE_LAYER := 2  # solid for characters, ignored by the camera
 const VISUAL_LAYER := 2  # lets lamps inside houses leave out the trees
 
 @export var tree_meshes: Array[Mesh] = []
+## Fewer, larger leaves: for weak phones, and to cast the shadows of the full trees.
+@export var light_tree_meshes: Array[Mesh] = []
 @export var tree_materials: Array[ShaderMaterial] = []
 @export var bark: Material
 @export var rock_mesh: Mesh
@@ -26,6 +28,9 @@ var _data: PackedFloat32Array
 ## Cell -> indices of the trees in it
 var _trees := {}
 var _near: Array[MultiMeshInstance3D] = []
+var _shadows: Array[MultiMeshInstance3D] = []
+## Per kind: the full and the light model
+var _models: Array[Array] = []
 var _rocks: Array[MultiMeshInstance3D] = []
 var _picked_at := Vector3.INF
 
@@ -41,11 +46,15 @@ func _ready() -> void:
 			group[cell] = PackedInt32Array()
 		group[cell].append(i)
 	for kind in TREE_KINDS:
-		var mesh := tree_meshes[kind].duplicate() as ArrayMesh
-		for surface in mesh.get_surface_count():
-			mesh.surface_set_material(surface, bark if mesh.surface_get_name(surface) == "bark" else tree_materials[kind])
-		_near.append(_add_many(mesh, PackedInt32Array()))
-		_near[kind].layers = 1 << (VISUAL_LAYER - 1)
+		_models.append([_prepare(tree_meshes[kind], kind), _prepare(light_tree_meshes[kind], kind)])
+		_near.append(_add_many(_models[kind][0], PackedInt32Array()))
+		_shadows.append(_add_many(_models[kind][1], PackedInt32Array()))
+		_shadows[kind].multimesh = _near[kind].multimesh.duplicate()
+		_shadows[kind].multimesh.mesh = _models[kind][1]
+		_near[kind].cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		_shadows[kind].cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY
+		for many: MultiMeshInstance3D in [_near[kind], _shadows[kind]]:
+			many.layers = 1 << (VISUAL_LAYER - 1)
 	var quad := QuadMesh.new()
 	quad.material = picture_material
 	for cell: Vector2i in _trees:
@@ -59,6 +68,21 @@ func _ready() -> void:
 		_rocks.append(many)
 	_add_collision(rocks)
 	set_near_distance(near_distance)
+
+
+func _prepare(source: Mesh, kind: int) -> ArrayMesh:
+	var mesh := source.duplicate() as ArrayMesh
+	for surface in mesh.get_surface_count():
+		mesh.surface_set_material(surface, bark if mesh.surface_get_name(surface) == "bark" else tree_materials[kind])
+	return mesh
+
+
+## `full` trees have all their leaves. Without real shadows nothing is spent on casting them.
+func set_look(full: bool, shadows: bool) -> void:
+	for kind in TREE_KINDS:
+		_near[kind].multimesh.mesh = _models[kind][0 if full else 1]
+		_shadows[kind].visible = shadows
+	_picked_at = Vector3.INF
 
 
 func set_near_distance(distance: float) -> void:
@@ -92,6 +116,9 @@ func _pick() -> void:
 					picked[int(_data[o + 5])].append(i)
 	for kind in TREE_KINDS:
 		_fill(_near[kind].multimesh, picked[kind])
+		if _shadows[kind].visible:
+			_fill(_shadows[kind].multimesh, picked[kind])
+			_shadows[kind].custom_aabb = AABB(_picked_at, Vector3.ZERO).grow(reach + 16.0)
 		_near[kind].custom_aabb = AABB(_picked_at, Vector3.ZERO).grow(reach + 16.0)
 
 

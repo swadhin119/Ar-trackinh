@@ -4,6 +4,9 @@ extends Node3D
 
 const FURNITURE_LAYER := 2  # solid for characters, ignored by the camera
 const DOOR_RANGE := 1.7
+const FURNITURE_DISTANCE := 32.0  # farther away nobody can see it through the windows
+const INSIDE_LAYER := 3  # the sun skips it while there are no real shadows
+const INSIDE := ["plaster_inside", "floor_wood", "tiles", "rug"]
 
 @onready var _model: Node3D = $Model
 ## Door node -> {center, angle when open, amount opened 0..1, collision}
@@ -22,13 +25,35 @@ var night := 0.0:
 func _ready() -> void:
 	for lamp: Node in find_children("*", "Light3D", true, false):
 		_lamps[lamp] = (lamp as Light3D).light_energy
+		(lamp as Light3D).distance_fade_enabled = true
+		(lamp as Light3D).distance_fade_begin = FURNITURE_DISTANCE
 		(lamp as Light3D).light_cull_mask &= ~(1 << (Plants.VISUAL_LAYER - 1))
 		(lamp as Light3D).shadow_caster_mask &= ~(1 << (Plants.VISUAL_LAYER - 1))
 	add_to_group(&"night_lights")
 	for body: Node in _model.find_children("Furn*", "StaticBody3D", true, false):
 		(body as StaticBody3D).collision_layer = 1 << (FURNITURE_LAYER - 1)
+	var furniture: MeshInstance3D = _model.get_node(^"Furniture")
+	furniture.visibility_range_end = FURNITURE_DISTANCE
+	furniture.layers = 1 << (INSIDE_LAYER - 1)
+	_split_inside(_model.get_node(^"House"))
 	_add_door(_model.get_node(^"FrontDoor"), 96.0)
 	_add_door(_model.get_node(^"BedroomDoor"), 96.0)
+
+
+## Moves the inner walls and floors to a mesh of their own on INSIDE_LAYER.
+func _split_inside(shell: MeshInstance3D) -> void:
+	var parts: Array[ArrayMesh] = [ArrayMesh.new(), ArrayMesh.new()]
+	for surface in shell.mesh.get_surface_count():
+		var material := shell.get_active_material(surface)
+		var part := parts[1 if material.resource_path.get_file().get_basename() in INSIDE else 0]
+		part.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, shell.mesh.surface_get_arrays(surface))
+		part.surface_set_material(part.get_surface_count() - 1, material)
+		shell.set_surface_override_material(surface, null)
+	shell.mesh = parts[0]
+	var inside := MeshInstance3D.new()
+	inside.mesh = parts[1]
+	inside.layers = 1 << (INSIDE_LAYER - 1)
+	shell.add_child(inside)
 
 
 func _add_door(door: MeshInstance3D, open_degrees: float) -> void:

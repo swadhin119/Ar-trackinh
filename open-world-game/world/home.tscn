@@ -12,6 +12,10 @@
 [ext_resource type="Script" path="res://world/sky/day_night.gd" id="day_night"]
 [ext_resource type="Script" path="res://world/terrain/terrain.gd" id="terrain_gd"]
 [ext_resource type="Material" path="res://world/terrain/terrain.tres" id="terrain"]
+[ext_resource type="Material" path="res://world/terrain/terrain_light.tres" id="terrain_light"]
+[ext_resource type="Mesh" path="res://world/plants/broadleaf_light.obj" id="broadleaf_light"]
+[ext_resource type="Mesh" path="res://world/plants/pine_light.obj" id="pine_light"]
+[ext_resource type="Script" path="res://world/merge_meshes.gd" id="merge"]
 [ext_resource type="Script" path="res://world/plants/plants.gd" id="plants_gd"]
 [ext_resource type="Mesh" path="res://world/plants/broadleaf.obj" id="broadleaf"]
 [ext_resource type="Mesh" path="res://world/plants/pine.obj" id="pine"]
@@ -47,6 +51,8 @@ ssao_enabled = true
 ssao_radius = 0.6
 glow_enabled = true
 glow_intensity = 0.25
+adjustment_enabled = true
+adjustment_saturation = 1.12
 fog_enabled = true
 fog_density = 0.0007
 fog_sky_affect = 0.0
@@ -152,10 +158,12 @@ light = NodePath("../Sun")
 [node name="Terrain" type="StaticBody3D" parent="."]
 script = ExtResource("terrain_gd")
 material = ExtResource("terrain")
+light_material = ExtResource("terrain_light")
 
 [node name="Plants" type="Node3D" parent="." groups=["plants"]]
 script = ExtResource("plants_gd")
 tree_meshes = Array[Mesh]([ExtResource("broadleaf"), ExtResource("pine")])
+light_tree_meshes = Array[Mesh]([ExtResource("broadleaf_light"), ExtResource("pine_light")])
 tree_materials = Array[ShaderMaterial]([ExtResource("leaves"), ExtResource("needles")])
 bark = ExtResource("bark")
 rock_mesh = ExtResource("rock")
@@ -182,6 +190,7 @@ script = ExtResource("grass_gd")
 position = Vector3(0, 0, -15)
 
 [node name="Garden" type="StaticBody3D" parent="."]
+script = ExtResource("merge")
 collision_layer = 2
 
 [node name="Rail00" type="MeshInstance3D" parent="Garden"]

@@ -40,45 +40,46 @@ class Obj:
         print(os.path.basename(path), sum(map(len, self.f.values())), "triangles")
 
 # ------------------------------------------------------------------ broadleaf tree
-def broadleaf():
+def broadleaf(light=False):
     o, tips = Obj(), []
     trunk = [V(0, -.3, 0)]; d = V(.05, 1, .02)
     for k in range(6): d = unit(d + V(random.uniform(-.12, .12), .1, random.uniform(-.12, .12))); trunk.append(trunk[-1] + d * 1.05)
-    o.tube("bark", trunk, [.34, .24, .2, .17, .14, .1, .05], 8)
+    o.tube("bark", trunk, [.34, .24, .2, .17, .14, .1, .05], 5 if light else 8)
     for b in range(12):
         t = 1.9 + b * .345; k = min(int(t), 5); base = trunk[k] + (trunk[k + 1] - trunk[k]) * (t - k) if t < 6 else trunk[6]
         a = b * 2.4 + random.uniform(-.3, .3); up = .25 + .075 * b; d = unit(V(math.cos(a), up, math.sin(a))); L = random.uniform(2.6, 3.4) * (1 - .045 * b)
         pts = [base]
         for s in range(3): d = unit(d + V(random.uniform(-.2, .2), .14, random.uniform(-.2, .2))); pts.append(pts[-1] + d * L / 3)
-        o.tube("bark", pts, [.1, .07, .045, .02], 5, sway=(0, .3))
+        o.tube("bark", pts, [.1, .07, .045, .02], 3, sway=(0, .3))
         for q in range(1, 4):
             for s in range(2):
                 e = unit(d + V(*rng.normal(0, .75, 3))); end = pts[q] + e * random.uniform(.6, 1.2)
-                o.tube("bark", [pts[q], end], [.03, .01], 3, sway=(.2, .4)); tips.append(end)
+                tips.append(end)
+                if not light: o.tube("bark", [pts[q], end], [.03, .01], 3, sway=(.2, .4))
         tips.append(pts[-1])
     tips.append(trunk[-1]); C = np.mean(tips, 0) - V(0, .5, 0); R = max(np.linalg.norm((t - C) / V(1, .8, 1)) for t in tips) + .5
     for t in tips:
-        for q in range(6):
-            p = t + rng.normal(0, .42, 3); out = unit(p - C); s = random.uniform(.48, .7)
+        for q in range(3 if light else 6):
+            p = t + rng.normal(0, .42, 3); out = unit(p - C); s = random.uniform(.48, .7) * (1.35 if light else 1)
             n = unit(out + rng.normal(0, .55, 3)); x = unit(np.cross(n, rng.normal(0, 1, 3))); y = np.cross(n, x)
             ids = []
             for u, v in ((-1, -1), (1, -1), (1, 1), (-1, 1)):
                 w = p + s * (u * x + v * y); depth = np.linalg.norm((w - C) / V(1, .8, 1)) / R
                 ids.append(o.add(w, (u * .5 + .5, v * .5 + .5), unit(w - C) + V(0, .25, 0), (np.clip(.25 + .8 * depth ** 1.6 + .1 * out[1], .2, 1), .7, random.random())))
             o.face("leaves", *ids)
-    o.save(os.path.join(ROOT, "plants", "broadleaf.obj"))
+    o.save(os.path.join(ROOT, "plants", "broadleaf_light.obj" if light else "broadleaf.obj"))
 
 # ------------------------------------------------------------------ pine
-def pine():
+def pine(light=False):
     o = Obj(); top = 11.5
-    o.tube("bark", [V(0, -.3, 0), V(.05, 3.5, 0), V(-.03, 7.5, .04), V(0, top, 0)], [.27, .2, .11, .02], 7)
-    levels = 21
+    o.tube("bark", [V(0, -.3, 0), V(.05, 3.5, 0), V(-.03, 7.5, .04), V(0, top, 0)], [.27, .2, .11, .02], 4 if light else 7)
+    levels = 15 if light else 21
     for k in range(levels):
         t = k / (levels - 1); y = 1.7 + (top - 1.9) * t ** .9; L = 2.7 * (1 - t) ** .85 + .42
-        count = 9 if k < 9 else 7 if k < 15 else 5
+        count = 6 if light else 9 if k < 9 else 7 if k < 15 else 5
         for b in range(count):
             a = b * 2 * math.pi / count + k * 1.1 + random.uniform(-.2, .2); l = L * random.uniform(.72, 1.15); lift = random.uniform(-.22, .22) * (1 - t)
-            d = V(math.cos(a), 0, math.sin(a)); side = V(-d[2], 0, d[0]); w = l * .36 + .1; rise = .35 * t - .05; ids = []
+            d = V(math.cos(a), 0, math.sin(a)); side = V(-d[2], 0, d[0]); w = l * (.52 if light else .36) + .1; rise = .35 * t - .05; ids = []
             for q, (f, drop) in enumerate(((0, 0), (.55, -.16), (1, -.52))):
                 m = V(0, y + lift, 0) + d * l * f + V(0, (rise * f + drop) * l, 0)
                 for s in (-1, 0, 1):
@@ -86,7 +87,7 @@ def pine():
                     ids.append(o.add(m + side * s * w + V(0, -.62 * w * abs(s), 0), (s * .5 + .5, f), n, (.28 + .72 * f ** .8, .15 + .4 * f, random.random())))
             for q in (0, 3):
                 for s in (0, 1): o.face("needles", ids[q + s], ids[q + s + 1], ids[q + s + 4], ids[q + s + 3])
-    o.save(os.path.join(ROOT, "plants", "pine.obj"))
+    o.save(os.path.join(ROOT, "plants", "pine_light.obj" if light else "pine.obj"))
 
 # ------------------------------------------------------------------ rock
 def rock():
@@ -172,4 +173,4 @@ def bark():
     rgb = V(.36, .29, .23) * (.35 + .8 * h[..., None]); Image.fromarray((np.clip(rgb, 0, 1) * 255).astype("u1")).save(os.path.join(ROOT, "plants", "textures", "bark.jpg"), quality=90)
     gx = np.roll(h, -1, 1) - np.roll(h, 1, 1); gy = np.roll(h, -1, 0) - np.roll(h, 1, 0); m = np.dstack([-3 * gx, 3 * gy, np.ones_like(h)]); m /= np.linalg.norm(m, axis=2, keepdims=True)
     Image.fromarray(((m * .5 + .5) * 255).astype("u1")).save(os.path.join(ROOT, "plants", "textures", "bark_normal.jpg"), quality=90)
-broadleaf(); pine(); rock(); lamp(); leaf_card(); needle_card(); bark()
+broadleaf(); pine(); rock(); lamp(); leaf_card(); needle_card(); bark(); random.seed(4); broadleaf(True); pine(True)

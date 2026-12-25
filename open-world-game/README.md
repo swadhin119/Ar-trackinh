@@ -33,6 +33,21 @@ pinch there to zoom, and use the RUN (toggle) and JUMP buttons.
 `tools/build_world.py` makes the land, road and plant positions; `tools/build_props.py` and
 `tools/bake_trees.gd` make the models and tree pictures. Change them and run them again to reshape the world.
 
+## Looking good on weak phones
+
+What is expensive is worked out beforehand and only shown on the phone:
+
+- `ground_map.png` holds the colour of the whole ground and, in alpha, the shade of trees, hollows and the
+  house. Low and Medium use it everywhere (`terrain_light.gdshader`), High and Ultra for the far ground.
+- Far trees are pictures. Near ones have a light model for Low and Medium, which also casts the shadows on High.
+- Only what the camera sees is drawn. Trees, grass and detailed ground appear around the camera as it moves;
+  furniture exists only within 32 m.
+- Without real shadows characters get a `BlobShadow`.
+- Auto lowers the resolution a little before it touches the preset, and raises it again when there is room.
+- The OpenGL renderer calculates in another colour space: shaders use `world/color_space.gdshaderinc`.
+
+After changing the land or plants, run `tools/build_world.py`, then `tools/bake_world.gd` (see the top of the files).
+
 ## Graphics quality
 
 SETTINGS (top right) offers Auto, Low, Medium, High, Ultra and custom values, saved per device.

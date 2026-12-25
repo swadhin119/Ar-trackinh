@@ -8,6 +8,7 @@
 [ext_resource type="Texture2D" path="res://world/terrain/textures/rock_normal.jpg" id="rock_normal"]
 [ext_resource type="Texture2D" path="res://world/terrain/textures/dirt.jpg" id="dirt"]
 [ext_resource type="Texture2D" path="res://world/terrain/textures/asphalt.jpg" id="asphalt"]
+[ext_resource type="Texture2D" path="res://world/terrain/textures/ground_map.png" id="ground_map"]
 
 [resource]
 shader = ExtResource("s")
@@ -18,3 +19,4 @@ shader_parameter/rock = ExtResource("rock")
 shader_parameter/rock_normal = ExtResource("rock_normal")
 shader_parameter/dirt = ExtResource("dirt")
 shader_parameter/asphalt = ExtResource("asphalt")
+shader_parameter/ground_map = ExtResource("ground_map")

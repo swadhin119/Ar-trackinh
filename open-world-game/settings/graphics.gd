@@ -3,7 +3,7 @@ extends Node
 ## that starts from a guess about the device and lowers the quality while the game runs too slowly.
 ##
 ## Scenes opt in through groups: "sun" (DirectionalLight3D), "lamps" (other lights),
-## "grass" (MultiMeshInstance3D in random order), "plants" (Plants) and "terrain" (Terrain).
+## "grass" (with set_amount(), like world/grass/grass.gd), "plants" (Plants) and "terrain" (Terrain).
 
 signal changed
 
@@ -17,15 +17,19 @@ const START_SECONDS := 6.0
 const PRESET_NAMES: Array[String] = ["Low", "Medium", "High", "Ultra"]
 ## One value per preset, in the same order as PRESET_NAMES.
 const PRESETS := {
-	resolution = [0.6, 0.75, 0.9, 1.0],
+	resolution = [0.65, 0.8, 0.9, 1.0],
 	shadows = [0, 1, 2, 3],
-	grass = [0.0, 0.4, 0.75, 1.0],
+	grass = [0.25, 0.4, 0.75, 1.0],
 	detail = [0, 1, 2, 3],
 	antialiasing = [0, 0, 1, 2],
 	effects = [false, false, true, true],
 }
 const CUSTOM := 4
 const MIN_RESOLUTION := 0.4
+## 3D is never drawn with more lines than this: on a small, very sharp screen nobody can tell.
+const MAX_LINES := 1080.0
+## The automatic mode first lowers the resolution to this share, unseen by most, then the preset.
+const MIN_ADAPTED := 0.7
 
 ## Directional shadow map size, filter, distance in metres, number of splits.
 const SHADOW_LEVELS := [
@@ -36,11 +40,12 @@ const SHADOW_LEVELS := [
 ]
 
 ## Distances in metres: up to where trees are real models, and where the ground gets coarser.
+## mesh_error: by how many pixels simplified models may differ.
 const DETAIL_LEVELS := [
-	{trees = 18.0, ground_near = 100.0, ground_far = 200.0},
-	{trees = 32.0, ground_near = 130.0, ground_far = 280.0},
-	{trees = 50.0, ground_near = 180.0, ground_far = 380.0},
-	{trees = 80.0, ground_near = 260.0, ground_far = 550.0},
+	{trees = 16.0, ground_near = 100.0, ground_far = 200.0, mesh_error = 4.0},
+	{trees = 32.0, ground_near = 130.0, ground_far = 280.0, mesh_error = 2.0},
+	{trees = 50.0, ground_near = 180.0, ground_far = 380.0, mesh_error = 1.0},
+	{trees = 80.0, ground_near = 260.0, ground_far = 550.0, mesh_error = 1.0},
 ]
 
 ## True: `preset` is chosen, and adjusted while playing, by the game.
@@ -51,7 +56,12 @@ var values := {}
 var fps_limit := 60
 var show_fps := false
 
+## Share of the chosen resolution in use now; below 1 only while the automatic mode needs it.
+var adapted := 1.0
+
 var _slow_time := 0.0
+var _good_time := 0.0
+var _good_needed := 12.0
 var _settle_time := 4.0
 
 
@@ -92,12 +102,15 @@ func start_succeeded() -> void:
 
 func set_auto() -> void:
 	auto = true
+	adapted = 1.0
+	_good_needed = 12.0
 	preset = guess_preset()
 	_use_preset()
 
 
 func set_preset(index: int) -> void:
 	auto = false
+	adapted = 1.0
 	preset = index
 	_use_preset()
 
@@ -105,6 +118,7 @@ func set_preset(index: int) -> void:
 ## Changes one value of PRESETS and switches to "Custom".
 func set_value(key: StringName, value: Variant) -> void:
 	auto = false
+	adapted = 1.0
 	preset = CUSTOM
 	values[key] = value
 	_commit()
@@ -153,7 +167,8 @@ func guess_preset() -> int:
 func apply() -> void:
 	Engine.max_fps = fps_limit
 	var viewport := get_viewport()
-	viewport.scaling_3d_scale = values.resolution
+	var lines := maxf(get_window().size.y, 1.0)
+	viewport.scaling_3d_scale = clampf(values.resolution * adapted * minf(1.0, MAX_LINES / lines), 0.25, 1.0)
 	viewport.msaa_3d = values.antialiasing
 
 	var shadow: Variant = SHADOW_LEVELS[values.shadows]
@@ -161,8 +176,14 @@ func apply() -> void:
 		RenderingServer.directional_shadow_atlas_set_size(shadow.size, true)
 		RenderingServer.directional_soft_shadow_filter_set_quality(shadow.filter)
 		RenderingServer.positional_soft_shadow_filter_set_quality(shadow.filter)
+	else:  # unused shadow maps would only take up memory
+		RenderingServer.directional_shadow_atlas_set_size(256, true)
+	viewport.positional_shadow_atlas_size = 2048 if values.shadows >= 2 else 0
+	for blob: Node3D in get_tree().get_nodes_in_group(&"blob_shadows"):
+		blob.visible = shadow == null
 	for sun: DirectionalLight3D in get_tree().get_nodes_in_group(&"sun"):
 		sun.shadow_enabled = shadow != null
+		sun.light_cull_mask = 0xFFFFF if shadow else 0xFFFFF & ~(1 << (House.INSIDE_LAYER - 1))
 		if shadow:
 			sun.directional_shadow_max_distance = shadow.distance
 			sun.directional_shadow_mode = shadow.mode
@@ -171,14 +192,16 @@ func apply() -> void:
 
 	for grass: MultiMeshInstance3D in get_tree().get_nodes_in_group(&"grass"):
 		if grass.multimesh:
-			grass.visible = values.grass > 0.0
-			grass.multimesh.visible_instance_count = int(grass.multimesh.instance_count * values.grass)
+			grass.set_amount(values.grass)
 
 	var detail: Dictionary = DETAIL_LEVELS[values.detail]
+	viewport.mesh_lod_threshold = detail.mesh_error
 	for plants: Plants in get_tree().get_nodes_in_group(&"plants"):
 		plants.set_near_distance(detail.trees)
+		plants.set_look(values.detail >= 2, shadow != null)
 	for terrain: Terrain in get_tree().get_nodes_in_group(&"terrain"):
 		terrain.set_detail(detail.ground_near, detail.ground_far)
+		terrain.set_look(values.detail >= 2, shadow.distance if shadow else 0.0)
 
 	var world := viewport.find_world_3d()
 	if world and world.environment:
@@ -192,25 +215,37 @@ func _process(delta: float) -> void:
 		_adapt(delta, Engine.get_frames_per_second())
 
 
-## Steps down after a few seconds below about 80 % of the target. It never steps back up:
-## with a frame limit there is no telling whether there is room, and going back and forth is worse.
+## After a few seconds below about 85 % of the target it lowers the resolution, then the preset.
+## When all is well for a while the resolution comes back; if that was too much, the next try waits longer.
 func _adapt(delta: float, fps: float) -> void:
 	_settle_time -= delta
 	if _settle_time > 0.0:  # loading, or the last change is still settling in
 		_slow_time = 0.0
+		_good_time = 0.0
 		return
 	var target := 60.0 if fps_limit == 0 else minf(fps_limit, 60.0)
-	_slow_time = _slow_time + delta if fps < target * 0.8 else maxf(_slow_time - delta, 0.0)
-	if _slow_time < 3.0:
-		return
-	_slow_time = 0.0
-	_settle_time = 3.0
-	if preset > 0:
-		preset -= 1
-		_use_preset()
-	elif values.resolution > MIN_RESOLUTION:
-		values.resolution = maxf(values.resolution - 0.1, MIN_RESOLUTION)
-		_commit()
+	_slow_time = _slow_time + delta if fps < target * 0.85 else maxf(_slow_time - delta, 0.0)
+	_good_time = _good_time + delta if fps > target * 0.95 else 0.0
+	if _slow_time >= 2.0:
+		_slow_time = 0.0
+		_good_needed = minf(_good_needed * 2.0, 300.0)
+		_settle_time = 1.0
+		if adapted > MIN_ADAPTED + 0.01:
+			adapted -= 0.1
+			apply()
+		elif preset > 0:
+			_settle_time = 3.0
+			adapted = 0.9
+			preset -= 1
+			_use_preset()
+		elif values.resolution > MIN_RESOLUTION:
+			values.resolution = maxf(values.resolution - 0.1, MIN_RESOLUTION)
+			_commit()
+	elif _good_time >= _good_needed and adapted < 1.0:
+		_good_time = 0.0
+		_settle_time = 1.0
+		adapted = minf(adapted + 0.1, 1.0)
+		apply()
 
 
 func _use_preset() -> void:
