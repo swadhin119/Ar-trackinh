@@ -57,7 +57,7 @@ func _run() -> void:
 	home.get_node(^"Traffic").count = 0
 	root.add_child(home)
 	root.get_node(^"Graphics").set_preset(0)
-	var hero: Hero = home.get_node(^"Hero")
+	var hero: CharacterBody3D = home.get_node(^"Hero")
 	var terrain: Terrain = home.get_node(^"Terrain")
 	var garage: Node = home.get_node(^"Garage")
 	await _wait(10)

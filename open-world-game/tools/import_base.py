@@ -4,7 +4,7 @@ picture of the whole yard with road, markings and the shade of all buildings pai
 Run:  pip install numpy pillow scipy meshoptimizer embreex
       python3 tools/import_base.py base.glb        then import with Godot
 
-The model's trees, rubbish, advertisements and its toy helicopter are left out. Its gate (+z) is turned to the west (-x).
+The model's trees, rubbish, advertisements and its toy helicopter are left out; its vehicles are made by tools/import_army.py. Its gate (+z) is turned to the west (-x).
 Files: base.glb with the nodes ground, big_*, small_*, wire; solid.bin: triangles to bump into (float32), in metres from
 the middle of the base (see base.gd).
 """
@@ -15,7 +15,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from import_vehicles import load, material, islands, boxes, scene_of, ball, shade, reduce_, atlas, write_glb, save_pictures, srgb, linear, IMPORT
 
 OUT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "world", "base")
-LEAVE_OUT = "Trees_Sheet|FAR_PLANE|Dry_Median|Tree_Base|Street_Props|Small_Ad_Board|X_Marker|Chopper_Chopper|^Pole_001|Gate_005"
+LEAVE_OUT = "Trees_Sheet|FAR_PLANE|Dry_Median|Tree_Base|Street_Props|Small_Ad_Board|X_Marker|Chopper_Chopper|^Pole_001|Gate_005|Gypsy|Missile_Launcher_Track|Tanker_Tanker"
 FLAT = "concreate|CITY_2_LANE|Road_markings|Chopper_landing|Construction.*Floor"
 X0, X1, Z0, Z1 = -51.0, 51.0, -54.5, 47.5; PIXELS = 2048
 turned = lambda P: np.c_[-P[:, 2], P[:, 1], P[:, 0]]        # the gate looks to -x

@@ -55,6 +55,12 @@
 [ext_resource type="Mesh" path="res://world/plants/fern_light.obj" id="fern_light"]
 [ext_resource type="Material" path="res://world/plants/fronds.tres" id="fronds"]
 [ext_resource type="Material" path="res://world/plants/jungle_picture.tres" id="jungle_picture"]
+[ext_resource type="Script" path="res://combat/combat.gd" id="combat"]
+[ext_resource type="Script" path="res://characters/hero/life.gd" id="life"]
+[ext_resource type="Script" path="res://characters/people/crowd.gd" id="crowd"]
+[ext_resource type="Script" path="res://vehicles/army/army.gd" id="army"]
+[ext_resource type="Script" path="res://ui/hud.gd" id="hud"]
+[ext_resource type="Script" path="res://ui/shop_menu.gd" id="shop"]
 
 [sub_resource type="ShaderMaterial" id="sky_mat"]
 shader = ExtResource("sky_sh")
@@ -515,6 +521,12 @@ mesh = SubResource("post")
 position = Vector3(10.0, 0.6, -1)
 mesh = SubResource("post")
 
+[node name="Combat" type="Node3D" parent="."]
+script = ExtResource("combat")
+
+[node name="Army" type="Node3D" parent="."]
+script = ExtResource("army")
+
 [node name="Hero" parent="." instance=ExtResource("hero")]
 position = Vector3(-2.05, 0.05, 1)
 
@@ -528,6 +540,27 @@ script = ExtResource("clock")
 [node name="Garage" type="Node3D" parent="." node_paths=PackedStringArray("hero")]
 script = ExtResource("garage")
 hero = NodePath("../Hero")
+
+[node name="Life" type="Node" parent="." node_paths=PackedStringArray("hero", "garage")]
+script = ExtResource("life")
+hero = NodePath("../Hero")
+garage = NodePath("../Garage")
+
+[node name="Crowd" type="Node3D" parent="." node_paths=PackedStringArray("hero", "garage", "life")]
+script = ExtResource("crowd")
+hero = NodePath("../Hero")
+garage = NodePath("../Garage")
+life = NodePath("../Life")
+
+[node name="Hud" type="CanvasLayer" parent="." node_paths=PackedStringArray("life", "garage")]
+script = ExtResource("hud")
+life = NodePath("../Life")
+garage = NodePath("../Garage")
+
+[node name="ShopMenu" type="CanvasLayer" parent="." node_paths=PackedStringArray("life", "garage")]
+script = ExtResource("shop")
+life = NodePath("../Life")
+garage = NodePath("../Garage")
 
 [node name="Traffic" type="Node3D" parent="." node_paths=PackedStringArray("hero")]
 script = ExtResource("traffic")
@@ -547,12 +580,13 @@ garage = NodePath("../Garage")
 script = ExtResource("party_menu")
 party = NodePath("../Party")
 
-[node name="MiniMap" type="CanvasLayer" parent="." node_paths=PackedStringArray("hero", "garage", "traffic", "village")]
+[node name="MiniMap" type="CanvasLayer" parent="." node_paths=PackedStringArray("hero", "garage", "traffic", "village", "crowd")]
 script = ExtResource("mini_map")
 hero = NodePath("../Hero")
 garage = NodePath("../Garage")
 traffic = NodePath("../Traffic")
 village = NodePath("../Village")
+crowd = NodePath("../Crowd")
 
 [node name="Surroundings" type="Node" parent="." node_paths=PackedStringArray("hero", "garage")]
 script = ExtResource("surroundings")

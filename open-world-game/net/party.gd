@@ -7,7 +7,7 @@ extends Node
 signal changed
 signal message(text: String)
 
-const VERSION := 4  # raise it whenever the messages below change
+const VERSION := 5  # raise it whenever the messages below change
 const PORT := 24565
 const MAX_PLAYERS := 6
 const MOMENTS_PER_SECOND := 15.0
@@ -40,6 +40,7 @@ var joining := false
 
 var _day_night: DayNight
 var _helicopter: Helicopter
+var _combat: Combat
 var _was_flying := false
 var _relay: RelayPeer  # while playing online or connecting
 var _since_moment := 0.0
@@ -65,6 +66,10 @@ func _ready() -> void:
 	process_mode = PROCESS_MODE_ALWAYS
 	_day_night = get_tree().get_first_node_in_group(&"day_night")
 	_helicopter = get_tree().get_first_node_in_group(&"helicopters")
+	_combat = get_tree().get_first_node_in_group(&"combat")
+	if _combat:
+		_combat.shown.connect(_on_shown)
+		_combat.launched.connect(_on_launched)
 	var file := ConfigFile.new()
 	file.load(SAVE_PATH)
 	player_name = clean(str(file.get_value("player", "name", "")))
@@ -428,6 +433,10 @@ func _moment_now() -> Moment:
 	moment.speed = hero.shown_speed()
 	moment.lean = hero.model.rotation.z
 	moment.state = maxi(Moment.STATES.find(hero.state()), 0)
+	moment.fallen = hero.fallen
+	moment.weapon = hero.arms.current
+	moment.aiming = hero.arms.is_raised()
+	moment.pitch = hero.view_pitch()
 	if is_instance_valid(_my_car):
 		moment.has_car = true
 		moment.car = _my_car.global_transform
@@ -444,6 +453,36 @@ func _moment(data: PackedByteArray) -> void:
 		friend.add_moment(moment)
 		if moment.flying and garage.flown and friend.peer < multiplayer.get_unique_id():
 			garage.leave()  # both got in at the same moment: the lower number flies
+
+
+## Shots, rockets and grenades of friends: everybody sees them, but they hurt only in the game of whoever fired.
+## People and enemies live in each game for themselves.
+func _on_shown(from: Vector3, to: Vector3, sound: String, by: Node3D) -> void:
+	if Session.online and by == hero:
+		_shot.rpc(from, to, hero.arms.current)
+
+
+func _on_launched(kind: String, from: Vector3, velocity: Vector3, by: Node3D, radius: float, pull: float) -> void:
+	if Session.online and by and (by == hero or by == garage.ride()):
+		_launch.rpc(kind == "grenade", from, velocity, radius, pull)
+
+
+@rpc("any_peer", "unreliable")
+func _shot(from: Vector3, to: Vector3, weapon: int) -> void:
+	var friend: Friend = friends.get(multiplayer.get_remote_sender_id())
+	if friend and Moment.is_sane(from) and Moment.is_sane(to) and weapon >= 0 and weapon < Weapon.ALL.size():
+		_combat.show_shot(from, to, Weapon.ALL[weapon].sound, friend)
+
+
+@rpc("any_peer", "reliable")
+func _launch(is_grenade: bool, from: Vector3, velocity: Vector3, radius: float, pull: float) -> void:
+	var friend: Friend = friends.get(multiplayer.get_remote_sender_id())
+	if friend == null or not Moment.is_sane(from) or not velocity.is_finite() or velocity.length() > 200.0 or not is_finite(radius + pull):
+		return
+	if is_grenade:
+		_combat.throw_grenade(from, velocity, friend, 0.0)
+	else:
+		_combat.launch("rocket", from, velocity, friend, 0.0, clampf(radius, 1.0, 9.0), clampf(pull, 0.0, 1.0))
 
 
 @rpc("any_peer", "reliable")
@@ -576,6 +615,10 @@ func _show_car(id: int) -> void:
 		return
 	var model: CarModel
 	var exact := true
+	if info.file in Army.KINDS:
+		if friend.car == null or friend.car.source.get_file().get_basename() != info.file:
+			_give_car(friend, Army.make(info.file))
+		return
 	if info.key.is_empty() and not info.flip and info.size == 1.0:
 		model = traffic.model_of(info.file)
 	if model == null:
@@ -589,6 +632,10 @@ func _show_car(id: int) -> void:
 	var car := Car.create(model)
 	if exact and info.tint >= 0 and info.tint < Traffic.COLORS.size():
 		car.paint(Traffic.COLORS[info.tint])
+	_give_car(friend, car)
+
+
+func _give_car(friend: Friend, car: Car) -> void:
 	friend.set_car(car)
 	car.night = _day_night.night_amount()
 	for blob: Node3D in car.find_children("*", "BlobShadow", true, false):

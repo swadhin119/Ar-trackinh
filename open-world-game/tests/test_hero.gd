@@ -28,7 +28,7 @@ func _run() -> void:
 	await _wait(1.0)
 	_check(hero.is_on_floor(), "stands on the floor")
 	_check(hero.get_node(^"Model").find_children("*", "MeshInstance3D", true, false).all(
-			func(m: MeshInstance3D) -> bool: return m.mesh.surface_get_material(0).resource_path.ends_with(".tres")),
+			func(m: MeshInstance3D) -> bool: return m.mesh == null or m.mesh.surface_get_material(0).resource_path.ends_with(".tres")),
 			"every mesh uses its material file")
 
 	# Camera looks along -Z, so forward is -Z.

@@ -79,7 +79,7 @@ func _run() -> void:
 	for frame in 2400:
 		await physics_frame
 		for ride in traffic.rides:
-			var car: Car = ride.car
+			var car = ride.car
 			var place := Road.locate(car.global_position)
 			off = maxf(off, absf(place.y + Road.LANE * ride.way))
 			high = maxf(high, absf(car.global_position.y - terrain.height_at(car.global_position.x, car.global_position.z)))
@@ -111,9 +111,9 @@ func _run() -> void:
 	await _wait(240)
 	_check(ride.speed < 0.1 and garage.car_in_reach() == ride.car, "it waits while the hero stands at the door")
 	garage.use()
-	var taken: Car = ride.car
+	var taken = ride.car
 	_check(garage.driven == taken and not taken.autopilot and root.get_camera_3d() == taken._camera, "the hero takes the car")
-	var from := taken.global_position
+	var from: Vector3 = taken.global_position
 	Input.action_press(&"move_forward")
 	await _wait(150)
 	Input.action_release(&"move_forward")
@@ -129,7 +129,7 @@ func _run() -> void:
 	await _until(func() -> bool: return traffic.rides.size() == 1, 600)
 
 	# A car parked in the lane.
-	var parked: Car = garage.cars.values()[0]
+	var parked = garage.cars.values()[0]
 	var ahead := Road.heading(spot)
 	parked.place(Road.at(spot, -Road.LANE), atan2(ahead.x, ahead.z))
 	ride = _single(spot, 50.0)

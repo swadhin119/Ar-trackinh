@@ -26,6 +26,9 @@ const MARKER_COLOR := Color(1.0, 0.25, 0.75)
 @export var garage: Garage
 @export var traffic: Traffic
 @export var village: Village
+@export var crowd: Crowd
+
+const BANDIT_COLOR := Color(0.9, 0.2, 0.15)
 
 ## Names on the map of the whole world.
 const NAMES: Dictionary[String, Array] = {
@@ -105,9 +108,9 @@ func _ready() -> void:
 	_big.add_child(_switch)
 	var legend := _legend
 	legend.position = Vector2(24, 60)
-	legend.add_theme_constant_override(&"separation", 10)
+	legend.add_theme_constant_override(&"separation", 6)
 	_big.add_child(legend)
-	for entry: Array in [["You", ME], ["Your house", HOME_COLOR], ["Houses", HOUSE_COLOR], ["Shops", SHOP_COLOR], ["Kata Nagar", CITY_COLOR], ["Military base, helicopter", BASE_COLOR], ["Your cars", CAR_COLOR],
+	for entry: Array in [["You", ME], ["Your house", HOME_COLOR], ["Houses", HOUSE_COLOR], ["Shops (weapons, first aid)", SHOP_COLOR], ["Bandits", BANDIT_COLOR], ["Kata Nagar", CITY_COLOR], ["Military base, helicopter", BASE_COLOR], ["Your cars", CAR_COLOR],
 			["Traffic", TRAFFIC_COLOR], ["Marker", MARKER_COLOR], ["\nTap the map to\nset the marker.\nTap it again to\nremove it.", Color.WHITE]]:
 		var label := Label.new()
 		label.text = entry[0] if entry[1] == Color.WHITE and entry[0] != "You" else "●  " + entry[0]
@@ -275,6 +278,15 @@ func _draw_marks(view: Control, picture: ColorRect) -> void:
 		_text(view, spot.call(Road.flat(MilitaryBase.middle()) + Vector2(4, -62)), "MILITARY BASE", 18, BASE_COLOR)
 		_text(view, spot.call(Vector2(-405, 175)), "GHAT ROAD", 18, Color.WHITE)
 		_text(view, spot.call(Vector2(-60, -92)), "RIVER", 16, Color(0.8, 0.92, 1.0))
+	# Hideouts that are not cleared: always on the large map, on the small one when they are near.
+	if crowd:
+		for post in crowd.posts:
+			var place := Road.flat(post.at)
+			if post.bandits and post.back <= 0.0 and (inside.call(place) if small else true):
+				var at: Vector2 = spot.call(place)
+				_dot(view, at, 6.0, BANDIT_COLOR)
+				for way: Vector2 in [Vector2(3, 3), Vector2(3, -3)]:
+					view.draw_line(at - way, at + way, Color.WHITE, 2.0, true)
 	if marker.is_finite():
 		var at: Vector2 = pinned.call(marker)
 		_dot(view, at, 7.0, MARKER_COLOR)

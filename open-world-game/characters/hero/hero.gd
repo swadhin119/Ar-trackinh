@@ -28,10 +28,14 @@ const GAITS := {
 
 ## A friend's character: shown by pose(), without input, camera and collisions.
 var puppet := false
+## Lying on the ground, see Life.
+var fallen := false
+var arms := HeroArms.new()
 
 @onready var model: Node3D = $Model
 @onready var camera_pivot: Node3D = $CameraPivot
 @onready var spring_arm: SpringArm3D = $CameraPivot/SpringArm3D
+@onready var _skeleton: Node3D = model.find_children("*", "Skeleton3D", true, false)[0]
 
 var _anim := AnimationTree.new()
 var _state := &"ground"
@@ -40,6 +44,7 @@ var _yaw := 0.0
 var _pitch := -0.12
 var _zoom := 2.8
 var _lean := 0.0
+var _backwards := false
 var _blink_wait := 2.0
 var _faces: Array[MeshInstance3D] = []
 var _gravity: float = ProjectSettings.get_setting("physics/3d/default_gravity")
@@ -62,6 +67,8 @@ func _ready() -> void:
 		if mesh.find_blend_shape_by_name(&"blink_L") >= 0:
 			_faces.append(mesh)
 	_build_animation_tree()
+	arms.name = "Arms"
+	add_child(arms)
 	if not puppet and DisplayServer.get_name() != "headless" and not DisplayServer.is_touchscreen_available():
 		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 
@@ -95,6 +102,38 @@ func zoom(factor: float) -> void:
 ## Direction of the view around y; 0 looks along -Z.
 func view_yaw() -> float:
 	return _yaw
+
+
+func view_pitch() -> float:
+	return _pitch
+
+
+## Where the camera is and how it looks, without the smoothing between two physics steps.
+func view_basis() -> Basis:
+	return Basis.from_euler(Vector3(_pitch, _yaw, 0.0))
+
+
+func eye() -> Vector3:
+	return ($CameraPivot/SpringArm3D/Camera3D as Camera3D).global_position
+
+
+## Turns the body at once.
+func face(direction: Vector3) -> void:
+	model.rotation.y = atan2(direction.x, direction.z)
+
+
+## All strength is gone.
+func fall_down() -> void:
+	fallen = true
+	velocity = Vector3.ZERO
+	_travel(&"die")
+
+
+## Back on his feet, somewhere else.
+func get_up(where: Vector3) -> void:
+	fallen = false
+	_travel(&"ground")
+	stand_up(where, _yaw)
 
 
 ## Disappears into a car or the helicopter, which takes over camera and controls and carries the hero along.
@@ -175,18 +214,28 @@ func _process(delta: float) -> void:
 	if puppet:
 		_blink(delta)
 		return
-	look(Input.get_vector(&"look_left", &"look_right", &"look_up", &"look_down") * stick_sensitivity * delta)
+	var camera: Camera3D = $CameraPivot/SpringArm3D/Camera3D
+	look(Input.get_vector(&"look_left", &"look_right", &"look_up", &"look_down") * stick_sensitivity * delta * camera.fov / 60.0)
 	camera_pivot.rotation = Vector3(_pitch, _yaw, 0.0)
-	spring_arm.spring_length = lerpf(spring_arm.spring_length, _zoom, 1.0 - exp(-10.0 * delta))
+	# Over the shoulder while he aims, through the telescope if there is one.
+	var close := arms.aiming and not fallen
+	spring_arm.spring_length = lerpf(spring_arm.spring_length, (0.0 if arms.scoped else minf(_zoom, 1.5)) if close else _zoom, 1.0 - exp(-10.0 * delta))
+	spring_arm.position.x = lerpf(spring_arm.position.x, (0.0 if arms.scoped else 0.5) if close else 0.35, 1.0 - exp(-10.0 * delta))
+	var fov: float = (arms.weapon().zoom if arms.scoped or arms.weapon().zoom > 30.0 else 48.0) if close else 60.0
+	if absf(camera.fov - fov) > 0.05:
+		camera.fov = lerpf(camera.fov, fov, 1.0 - exp(-12.0 * delta))
+	_skeleton.visible = not arms.scoped or fallen
 	_blink(delta)
 
 
 func _physics_process(delta: float) -> void:
-	var input := Vector2.ZERO if Session.reading else Input.get_vector(&"move_left", &"move_right", &"move_forward", &"move_back")
+	var input := Vector2.ZERO if Session.reading or fallen else Input.get_vector(&"move_left", &"move_right", &"move_forward", &"move_back")
 	var direction := Vector3(input.x, 0.0, input.y).rotated(Vector3.UP, _yaw)
 	var top_speed := jog_speed
 	if Input.is_action_pressed(&"walk"):
 		top_speed = walk_speed
+	elif arms.is_raised():
+		top_speed = jog_speed * (0.55 if arms.aiming else 0.85)
 	elif Input.is_action_pressed(&"sprint"):
 		top_speed = sprint_speed
 
@@ -197,7 +246,7 @@ func _physics_process(delta: float) -> void:
 	velocity.z = flat.z
 	if not on_floor:
 		velocity.y -= _gravity * delta
-	elif Input.is_action_just_pressed(&"jump") and not Session.reading:
+	elif Input.is_action_just_pressed(&"jump") and not Session.reading and not fallen:
 		velocity.y = sqrt(2.0 * _gravity * jump_height)
 	var fall_speed := -velocity.y
 	move_and_slide()
@@ -209,7 +258,17 @@ func _physics_process(delta: float) -> void:
 ## Faces the movement direction and leans into the turn.
 func _turn(direction: Vector3, delta: float) -> void:
 	var turned := 0.0
-	if direction.length_squared() > 0.01:
+	_backwards = false
+	if arms.is_raised():
+		# The legs go where he walks, forwards or backwards, but never turn far away from what he aims at.
+		var ahead := _yaw + PI
+		var wanted := ahead
+		if direction.length_squared() > 0.01:
+			var off := angle_difference(ahead, atan2(direction.x, direction.z))
+			_backwards = absf(off) > 1.75
+			wanted += clampf(off if not _backwards else angle_difference(PI, off), -0.95, 0.95)
+		model.rotation.y = lerp_angle(model.rotation.y, wanted, 1.0 - exp(-14.0 * delta))
+	elif direction.length_squared() > 0.01:
 		var before := model.rotation.y
 		model.rotation.y = lerp_angle(before, atan2(direction.x, direction.z), 1.0 - exp(-turn_speed * delta))
 		turned = angle_difference(before, model.rotation.y) / delta
@@ -222,7 +281,9 @@ func _animate(delta: float, fall_speed: float) -> void:
 	# get_real_velocity() so that running into a wall does not animate as running.
 	var real := get_real_velocity()
 	var speed := Vector2(real.x, real.z).length()
-	_show_gait(speed, delta)
+	_show_gait(speed, delta, _backwards)
+	if fallen:
+		return
 
 	_land_time = maxf(_land_time - delta, 0.0)
 	if is_on_floor():
@@ -238,9 +299,9 @@ func _animate(delta: float, fall_speed: float) -> void:
 		_travel(&"fall")
 
 
-func _show_gait(speed: float, delta: float) -> void:
+func _show_gait(speed: float, delta: float, backwards := false) -> void:
 	_anim.set(&"parameters/gait/blend_position", speed)
-	_anim.set(&"parameters/rate/scale", maxf(speed, 0.6) / _stride_at(speed))
+	_anim.set(&"parameters/rate/scale", maxf(speed, 0.6) / _stride_at(speed) * (-1.0 if backwards else 1.0))
 	var moving: float = _anim.get(&"parameters/moving/blend_amount")
 	_anim.set(&"parameters/moving/blend_amount",
 			move_toward(moving, smoothstep(0.1, 1.1, speed), 6.0 * delta))
@@ -261,7 +322,7 @@ func _stride_at(speed: float) -> float:
 	return remap(minf(speed, sprint.speed), jog.speed, sprint.speed, jog.stride, sprint.stride)
 
 
-## gait (walk/jog/sprint by speed) -> rate -> blended with idle -> state (ground/jump/fall/land).
+## gait (walk/jog/sprint by speed) -> rate -> blended with idle -> state (ground/jump/fall/land/die).
 ## All gait clips are one second long and start on the same foot, so they blend in step.
 func _build_animation_tree() -> void:
 	var tree := AnimationNodeBlendTree.new()
@@ -281,9 +342,9 @@ func _build_animation_tree() -> void:
 	var state := AnimationNodeTransition.new()
 	state.xfade_time = 0.16
 	# Not add_input(): that leaves the node without an initial state, and nothing would play.
-	state.input_count = 4
-	for i in 4:
-		state.set_input_name(i, ["ground", "jump", "fall", "land"][i])
+	state.input_count = 5
+	for i in 5:
+		state.set_input_name(i, ["ground", "jump", "fall", "land", "die"][i])
 	state.set_input_reset(0, false)
 
 	tree.add_node(&"gait", gait)
@@ -304,7 +365,7 @@ func _build_animation_tree() -> void:
 	tree.connect_node(&"moving", 1, &"rate")
 	tree.connect_node(&"state", 0, &"moving")
 	var index := 1
-	for anim: StringName in [&"jump", &"fall", &"land"]:
+	for anim: StringName in [&"jump", &"fall", &"land", &"die"]:
 		var clip_name := StringName(anim + "_clip")
 		tree.add_node(clip_name, clip.call(anim))
 		tree.connect_node(&"state", index, clip_name)

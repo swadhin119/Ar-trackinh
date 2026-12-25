@@ -1,18 +1,19 @@
 extends SceneTree
 ## Makes the game's own cars ready beforehand, so that phones need not: cars/*.glb become cars/*.res.
-## Run after tools/import_vehicles.py and an import:  godot --headless --path . -s tools/bake_cars.gd
+## Run after tools/import_vehicles.py and an import:  godot --headless --path . -s tools/bake_cars.gd [-- name ...]
 
 
 var _colored: Image
 
 
 func _initialize() -> void:
+	var only := OS.get_cmdline_user_args()
 	for file in DirAccess.get_files_at("res://cars"):
-		if file.get_extension() != "glb":
+		if file.get_extension() != "glb" or not only.is_empty() and file.get_basename() not in only:
 			continue
 		var root: Node = load("res://cars/" + file).instantiate()
 		var builder := CarBuilder.new()
-		var model := builder.build(root)
+		var model := builder.build(root, false, 1.488 if file.begins_with("scania") else 1.0)  # as Garage.LARGER, which cannot be named here
 		root.free()
 		if model == null:
 			printerr(file, ": ", builder.error)

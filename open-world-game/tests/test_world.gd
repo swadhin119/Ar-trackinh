@@ -27,7 +27,7 @@ func _run() -> void:
 	await _wait(5)
 	var terrain: Terrain = home.get_node(^"Terrain")
 	var plants: Plants = home.get_node(^"Plants")
-	var hero: Hero = home.get_node(^"Hero")
+	var hero: CharacterBody3D = home.get_node(^"Hero")
 	var day: DayNight = home.get_node(^"DayNight")
 	var space := terrain.get_world_3d().direct_space_state
 

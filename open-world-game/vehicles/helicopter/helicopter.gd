@@ -30,7 +30,12 @@ const VISIBLE_DISTANCE := 480.0
 const SHOWN_SPIN := 19.0  # radians per second; faster ones look as if they stood still
 const BODY := AABB(Vector3(-1.15, 0.45, -3.4), Vector3(2.3, 2.7, 10.0))
 
+const ROCKETS := 14
+const RELOAD := 9.0
+
 var driver: Hero
+var rockets := ROCKETS
+var reload_left := 0.0
 ## Flown by a friend on his own device, moved by follow().
 var puppet := false
 ## Metres per second along its nose.
@@ -71,6 +76,7 @@ var _pitch := -0.22
 var _zoom := 1.0
 var _look_time := 10.0
 var _shake := 0.0
+var _rocket_cool := 0.0
 
 
 func _ready() -> void:
@@ -289,6 +295,11 @@ func _heading() -> float:
 func _physics_process(delta: float) -> void:
 	if puppet:
 		return
+	_rocket_cool = maxf(_rocket_cool - delta, 0.0)
+	if reload_left > 0.0:
+		reload_left -= delta
+		if reload_left <= 0.0:
+			rockets = ROCKETS
 	rotor = move_toward(rotor, 1.0 if driver and not broken else 0.0, delta / (SPIN_UP if driver and not broken else (SPIN_DOWN if height < 1.0 else 3.5 * SPIN_DOWN)))
 	if freeze:
 		return
@@ -301,6 +312,25 @@ func _physics_process(delta: float) -> void:
 	_recover(delta)
 	if driver:
 		driver.global_position = global_position
+
+
+func ammo_text() -> String:
+	return "ROCKETS  loading" if rockets == 0 else "ROCKETS  %d" % rockets
+
+
+## One rocket, left and right in turn, to what is in the middle of the screen.
+func fire() -> void:
+	if rockets == 0 or _rocket_cool > 0.0 or broken:
+		return
+	rockets -= 1
+	_rocket_cool = 0.3
+	if rockets == 0:
+		reload_left = RELOAD
+	var combat: Combat = get_tree().get_first_node_in_group(&"combat")
+	var from := global_transform * Vector3(2.4 if rockets % 2 else -2.4, 1.1, 1.6)
+	var target := Car.sight(self, _camera, 400.0)
+	combat.launch("rocket", from, (target - from).normalized() * 110.0, self, 220.0, 7.0, 0.0)
+	combat.play("explosion", from, -5.0, 2.0)
 
 
 func _measure_height() -> void:

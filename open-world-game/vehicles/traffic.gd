@@ -166,7 +166,7 @@ func _keep_up() -> void:
 	for i in range(rides.size() - 1, -1, -1):
 		var ride := rides[i]
 		var away := _distance(ride.car.global_position)
-		var useless := away > FAR or rides.size() > most and (away > 60.0 or count == 0)
+		var useless := away > FAR or ride.car.is_wrecked and ride.loose > 20.0 and away > 50.0 or rides.size() > most and (away > 60.0 or count == 0)
 		if useless and ride.car.driver == null:
 			rides.remove_at(i)
 			ride.car.queue_free()
@@ -431,7 +431,7 @@ func _rest(ride: Ride, delta: float) -> void:
 		ride.loose = -INF  # it belongs to the player now
 		return
 	ride.loose += delta
-	if ride.loose < 5.0 or car.linear_velocity.length() > 0.3 or car.global_basis.y.y < 0.95:
+	if car.is_wrecked or ride.loose < 5.0 or car.linear_velocity.length() > 0.3 or car.global_basis.y.y < 0.95:
 		return
 	var place := Road.locate(car.global_position)
 	if absf(place.y) > 4.0 or car.global_basis.z.dot(Road.heading(place.x)) * ride.way < 0.6 or _distance(car.global_position) < 3.5:

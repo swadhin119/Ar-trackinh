@@ -104,7 +104,8 @@ func _physics_process(delta: float) -> void:
 	if a.place.distance_to(b.place) > JUMP:
 		t = 1.0
 	var before := hero.global_position
-	hero.pose(a.place.lerp(b.place, t), lerp_angle(a.yaw, b.yaw, minf(t, 1.0)), lerpf(a.speed, b.speed, minf(t, 1.0)), b.lean, Moment.STATES[b.state], delta)
+	hero.pose(a.place.lerp(b.place, t), lerp_angle(a.yaw, b.yaw, minf(t, 1.0)), lerpf(a.speed, b.speed, minf(t, 1.0)), b.lean, &"die" if b.fallen else Moment.STATES[b.state], delta)
+	hero.arms.show_as(b.weapon if not b.fallen else -1, b.aiming, clampf(b.pitch, -1.2, 1.2), delta)
 	if before.distance_to(hero.global_position) > JUMP:
 		hero.reset_physics_interpolation()
 	if car:

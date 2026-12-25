@@ -6,7 +6,7 @@ var _failures := 0
 const SAVE_PATH := "user://cars.cfg"
 
 var garage: Node3D  # Garage; naming the class here would load it before the autoloads exist
-var hero: Hero
+var hero: CharacterBody3D  # Hero; naming the class would load it before the autoloads exist
 
 
 func _initialize() -> void:

@@ -3,7 +3,7 @@ extends SceneTree
 ## Run: godot --headless --path . --fixed-fps 60 -s tests/test_home.gd
 
 var _failures := 0
-var hero: Hero
+var hero: CharacterBody3D  # Hero; naming the class would load it before the autoloads exist
 var pad: Control  # TouchControls; naming the class would load it before the autoloads exist
 
 

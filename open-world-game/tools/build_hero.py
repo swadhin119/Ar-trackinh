@@ -7,16 +7,19 @@ Inputs (not in this repo, see ../CREDITS.md for where they come from):
 
 Run:  pip install bpy pillow numpy
       python3 tools/build_hero.py --mh ... --data ... --cmu ...
+With  --person NAME  it makes one of the people of tools/people.py instead: characters/people/NAME.glb and .png.
 
 MakeHuman and BVH space are both Y up, facing +Z, character's left = +X. All maths
 happens there, in metres; conversion to Blender's Z up is done when creating objects.
 """
-import argparse, json, os, re, struct, subprocess, zlib
+import argparse, json, os, re, struct, subprocess, sys, zlib
 import numpy as np
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 ap = argparse.ArgumentParser()
 for a in ("mh", "data", "cmu"):
     ap.add_argument("--" + a, required=True)
+ap.add_argument("--person", help="one of tools/people.py instead of the hero")
 args = ap.parse_args()
 HERE = os.path.dirname(os.path.abspath(__file__))
 OUT = os.path.join(HERE, "..", "characters", "hero")
@@ -50,6 +53,11 @@ PARTS = [  # pack, mesh name, material name, textures copied as <name>[_normal]
     ("teeth_teeth_base", "Teeth", "teeth"),
     ("tongue_tongue01", "Tongue", "tongue"),
 ]
+PERSON = args.person
+if PERSON:
+    from people import PEOPLE, TAN
+    SHAPE, SKIN, OUTFIT, SHOES, HAIR, HAIR_COLOR, CLOTH = PEOPLE[PERSON]; EXPRESSIONS = {}; OUT = os.path.join(HERE, "..", "characters", "people"); os.makedirs(OUT, exist_ok=True)
+    PARTS = [("outfit_" + OUTFIT, "Outfit", "outfit"), ("shoes_" + SHOES, "Shoes", "shoes"), (HAIR, "Hair", "hair"), ("eyes_low-poly", "Eyes", "eyes"), ("eyebrows_eyebrow010", "Eyebrows", "eyebrows")]
 
 # ---------------------------------------------------------------- loading
 DT = {"Uint32Array": "u4", "Uint16Array": "u2", "Uint8Array": "u1", "Float32Array": "f4",
@@ -124,14 +132,14 @@ bone("Chest", "Spine", "spine04", "spine03", ["spine04", "spine03"])
 bone("UpperChest", "Chest", "spine02", "spine01", ["spine02", "spine01"])
 bone("Neck", "UpperChest", "neck01", "neck03", ["neck01", "neck02", "neck03"])
 bone("Head", "Neck", "head", "head", ["head"])
-bone("Jaw", "Head", "jaw", "jaw", ["jaw"])
+if not PERSON: bone("Jaw", "Head", "jaw", "jaw", ["jaw"])
 for s, S in (("L", "Left"), ("R", "Right")):
-    bone(S + "Eye", "Head", "eye." + s, "eye." + s, ["eye." + s])
+    if not PERSON: bone(S + "Eye", "Head", "eye." + s, "eye." + s, ["eye." + s])
     bone(S + "Shoulder", "UpperChest", "clavicle." + s, "clavicle." + s, ["clavicle." + s, "shoulder01." + s])
     bone(S + "UpperArm", S + "Shoulder", "upperarm01." + s, "upperarm02." + s, ["upperarm01." + s, "upperarm02." + s])
     bone(S + "LowerArm", S + "UpperArm", "lowerarm01." + s, "lowerarm02." + s, ["lowerarm01." + s, "lowerarm02." + s])
     bone(S + "Hand", S + "LowerArm", "wrist." + s, "wrist." + s, ["wrist." + s] + [f"metacarpal{i}.{s}" for i in range(1, 5)])
-    for i, f in enumerate(("Thumb", "Index", "Middle", "Ring", "Little"), 1):
+    for i, f in enumerate(() if PERSON else ("Thumb", "Index", "Middle", "Ring", "Little"), 1):
         par = S + "Hand"
         for j, seg in enumerate(("Metacarpal", "Proximal", "Distal") if i == 1 else ("Proximal", "Intermediate", "Distal"), 1):
             b = f"finger{i}-{j}.{s}"
@@ -142,7 +150,7 @@ for s, S in (("L", "Left"), ("R", "Right")):
     bone(S + "Toes", S + "Foot", "toe3-1." + s, "toe3-3." + s, [])
 NAMES = list(BONES); BI = {n: i for i, n in enumerate(NAMES)}
 for n in ("LeftHand", "RightHand"):  # point hands at the middle finger rather than the wrist stub
-    p, h, t, src = BONES[n]; BONES[n] = (p, h, BONES[n[:-4] + "MiddleProximal"][1], src)
+    p, h, t, src = BONES[n]; BONES[n] = (p, h, BONES[n[:-4] + "MiddleProximal"][1] if not PERSON else head("finger3-1." + n[0]), src)
 for n in ("LeftFoot", "RightFoot"):
     p, h, t, src = BONES[n]; BONES[n] = (p, h, BONES[n[:-4] + "Toes"][1], src)
 
@@ -150,7 +158,7 @@ src2bone = {s: n for n, v in BONES.items() for s in v[3]}
 def owner(b):
     m = re.match(r"toe\d-\d\.([LR])", b)
     if m: return ("Left" if m[1] == "L" else "Right") + "Toes"
-    if b.startswith("tongue") or b == "special04": return "Jaw"
+    if b.startswith("tongue") or b == "special04": return "Head" if PERSON else "Jaw"
     while b not in src2bone: b = rig["bones"][b]["parent"]
     return src2bone[b]
 # lower-lip/chin helper bones hang off the jaw, upper face ones off the head
@@ -314,26 +322,32 @@ D, h, _, dur = cut_loop(D, h, 600, 900, blend=.25)
 f = D["Hips"][:, :, 2].mean(0); Y = rot("Y", np.array(-np.arctan2(f[0], f[2])))   # the actor turns around while waiting
 D, h = {b: Y @ d for b, d in D.items()}, h @ Y.T
 D, h = resample(D, h, round(dur * 30), True); CLIPS["idle"] = (*stand(D, plant(D, h, True)), dur)
-for name, clip, lo, hi in (("walk", "35_01", 100, 160), ("jog", "35_17", 70, 100), ("sprint", "16_46", 60, 90)):
+for name, clip, lo, hi in (("walk", "35_01", 100, 160), ("jog", "35_17", 70, 100), ("sprint", "16_46", 60, 90))[:2 if PERSON else 3]:
     print(name); D, h = retarget(clip); D, h, speed, dur = cut_loop(D, h, lo, hi)
     # start each cycle when the left foot is furthest forward, so gaits blend in phase
     pos, _ = fk(D, h); s = int(np.argmax(pos["LeftFoot"][:, 2] - pos["RightFoot"][:, 2]))
     D = {b: np.roll(d, -s, 0) for b, d in D.items()}; h = np.roll(h, -s, 0)
     D, h = resample(D, h, 30, True)          # every gait cycle is exactly one second; the game sets the rate
     CLIPS[name] = (D, plant(D, h), 1.0); INFO[name] = dict(speed=round(float(speed), 3), stride=round(float(speed * dur), 3))
-print("jump"); D, h = retarget("16_01")
-low = sole(D, h).min(0); low -= np.percentile(low, 10); top = int(np.argmax(low))
-up = top - int(np.argmax(low[top::-1] < .03)); down = top + int(np.argmax(low[top:] < .03))
-print("   takeoff", up, "apex", top, "landing", down, "of", len(h), "height", low[top])
-def piece(a, b, air):
-    d = {k: v[a:b] for k, v in D.items()}; q = h[a:b].copy(); q[:, [0, 2]] = HIP0[[0, 2]]
-    if air: q[:, 1] = HIP0[1]                # physics moves the body in the air
-    else: q[:, 1] -= sole(d, q).min(0)
-    n = max(2, round((b - a) / 4)); d, q = resample(d, q, n, False); return d, q, n / 30
-CLIPS["jump"] = piece(up - 6, top, True)
-CLIPS["fall"] = tuple([{k: np.repeat(v[top:top + 1], 2, 0) for k, v in D.items()}, np.repeat(HIP0[None], 2, 0), 1 / 15])
-CLIPS["land"] = piece(down, min(down + 70, len(h)), False)
-json.dump(INFO, open(os.path.join(OUT, "gaits.json"), "w"), indent=1); print(INFO)
+if not PERSON:
+    print("jump"); D, h = retarget("16_01")
+    low = sole(D, h).min(0); low -= np.percentile(low, 10); top = int(np.argmax(low))
+    up = top - int(np.argmax(low[top::-1] < .03)); down = top + int(np.argmax(low[top:] < .03))
+    print("   takeoff", up, "apex", top, "landing", down, "of", len(h), "height", low[top])
+    def piece(a, b, air):
+        d = {k: v[a:b] for k, v in D.items()}; q = h[a:b].copy(); q[:, [0, 2]] = HIP0[[0, 2]]
+        if air: q[:, 1] = HIP0[1]                # physics moves the body in the air
+        else: q[:, 1] -= sole(d, q).min(0)
+        n = max(2, round((b - a) / 4)); d, q = resample(d, q, n, False); return d, q, n / 30
+    CLIPS["jump"] = piece(up - 6, top, True)
+    CLIPS["fall"] = tuple([{k: np.repeat(v[top:top + 1], 2, 0) for k, v in D.items()}, np.repeat(HIP0[None], 2, 0), 1 / 15])
+    CLIPS["land"] = piece(down, min(down + 70, len(h)), False)
+print("die"); D, h = retarget("139_18")           # somebody gets up from the ground: backwards and quicker, he falls
+t = np.linspace(0, 1, 36); i = np.interp(t, [0, .3, .62, .8, 1], [846, 560, 330, 150, 60]).astype(int)
+D = {b: d[i] for b, d in D.items()}; h = h[i]; f = D["Hips"][0][:, 2]; Y = rot("Y", np.array(-np.arctan2(f[0], f[2]))); D = {b: Y @ d for b, d in D.items()}; h = h @ Y.T; h[:, [0, 2]] += HIP0[[0, 2]] - h[0, [0, 2]]
+low = sole(D, h).min(0); h[:, 1] -= np.where(t < .3, low, np.interp(t, [.3, .6], [low[t < .3][-1], np.percentile(low, 5)])); CLIPS["die"] = (D, h, 1.2)
+if not PERSON: json.dump(INFO, open(os.path.join(OUT, "gaits.json"), "w"), indent=1)
+print(INFO)
 
 # ---------------------------------------------------------------- Blender scene
 import bpy
@@ -375,18 +389,62 @@ for (m, a), mesh, _ in parts:
     if "deleteVerts" in a: hidden[a["deleteVerts"]] = True
 keep = [i for i, f in enumerate(faces) if not hidden[f].all()]
 used = np.unique(np.concatenate([faces[i] for i in keep])); remap = np.full(len(BASE), -1); remap[used] = np.arange(len(used))
-make("Body", "skin", body[used], [remap[faces[i]].tolist() for i in keep], [faceuv[i] for i in keep], uvs,
-     norm4(W[used]), {k: (body + d)[used] for k, d in expr.items()})
-for ((m, a), mesh, mat), co in zip(parts, fitted):
-    ends = np.cumsum(a["faceSizes"].astype(int))[:-1]
-    fs = [f.tolist() for f in np.split(a["faceVerts"].astype(int), ends)]; fu = np.split(a["faceUVs"].astype(int), ends)
-    r = a["refs"].reshape(-1, 3); w = (W[r] * np.clip(a["weights"].reshape(-1, 3, 1), 0, None)).sum(1)
-    if mesh == "Hair": w = np.zeros_like(w); w[:, BI["Head"]] = 1
-    keys = {k: fit(m, a, body + d) for k, d in expr.items()} if mesh in ("Eyebrows", "Eyelashes", "Teeth", "Tongue") else None
-    make(mesh, mat, co, fs, fu, a["uvs"].reshape(-1, 2), norm4(w), keys)
+if PERSON:                                  # everything in one mesh of few triangles, with one picture
+    from PIL import Image
+    from import_vehicles import reduce_, shade
+    from scipy.spatial import cKDTree
+    T = os.path.join(args.data, "textures"); pic = lambda f, w, h: np.asarray(Image.open(os.path.join(T, f)).convert("RGBA").resize((w, h), Image.LANCZOS)).astype(float) / 255
+    tiles = {"skin": (0, 0, 512, 512), "outfit": (512, 0, 512, 512), "shoes": (1024, 0, 256, 256), "hair": (1024, 256, 256, 256), "eyes": (1280, 0, 128, 128), "eyebrows": (1280, 128, 128, 64)}; sheet = np.zeros((512, 1408, 4)); sheet[..., 3] = 1
+    budget = {"skin": 1000, "outfit": 1050, "shoes": 160, "hair": 520 if HAIR[:3] == "hat" else 760, "eyes": 40, "eyebrows": 30}; got = []
+    def add(mat, co, fs, fuv, uv, w, most=0):
+        x, y, tw, th = tiles[mat]; tri = [(f[0], f[i], f[i + 1]) for f in fs for i in range(1, len(f) - 1)]; tuv = [(f[0], f[i], f[i + 1]) for f in fuv for i in range(1, len(f) - 1)]; F = np.array(tri); P = M(co); n = np.cross(P[F[:, 1]] - P[F[:, 0]], P[F[:, 2]] - P[F[:, 0]]); N = np.zeros_like(P); [np.add.at(N, F[:, c], n) for c in range(3)]; N /= np.maximum(np.linalg.norm(N, axis=1, keepdims=True), 1e-9)
+        U = uv[np.array(tuv)].reshape(-1, 2); k = np.arange(len(F) * 3).reshape(-1, 3); p, nn, u, f = reduce_(P[F].reshape(-1, 3), N[F].reshape(-1, 3), U, np.zeros(len(U)), k, most or budget[mat], .002, .006 if most > 1000 else .02 if mat != "hair" else .03, .8 if most > 1000 else .35) if len(F) > (most or budget[mat]) * 1.2 else (P[F].reshape(-1, 3), N[F].reshape(-1, 3), U, k)
+        u = u % 1.0001; near = cKDTree(P).query(p)[1]; got.append((p, nn, np.c_[(x + 1 + u[:, 0] * (tw - 2)) / 1408, 1 - (y + 1 + (1 - u[:, 1]) * (th - 2)) / 512], f, norm4(w)[near], mat in ("hair", "eyebrows") and HAIR[:3] != "hat" or mat == "eyebrows")); print("   ", mat, len(F), "->", len(f))
+    def put(mat, a): x, y, w, h = tiles[mat]; sheet[y:y + h, x:x + w] = a
+    face = [W[faces[i]][:, [BI["Head"], BI["Neck"]]].sum() > 2 for i in keep]                   # the face gets most of it
+    for q in (True, False): k = [i for i, f in zip(keep, face) if f == q]; add("skin", body, [faces[i] for i in k], [faceuv[i] for i in k], uvs, W, 1150 if q else 620)
+    put("skin", pic("skin_%s.jpg" % SKIN, 512, 512) * [*TAN[PERSON], 1])
+    for ((m, a), mesh, mat), co in zip(parts, fitted):
+        ends = np.cumsum(a["faceSizes"].astype(int))[:-1]; r = a["refs"].reshape(-1, 3); w = (W[r] * np.clip(a["weights"].reshape(-1, 3, 1), 0, None)).sum(1)
+        if mat == "hair": w = np.zeros_like(w); w[:, BI["Head"]] = 1
+        add(mat, co, np.split(a["faceVerts"].astype(int), ends), np.split(a["faceUVs"].astype(int), ends), a["uvs"].reshape(-1, 2), w)
+        src = {"eyes": "eyes_brown.png", "eyebrows": "eyebrows_eyebrow010.png"}.get(mat) or m["material"]["diffuse"]; q = pic(src, *tiles[mat][2:])
+        if mat == "hair" and HAIR[:3] != "hat": g = q[..., :3].mean(2, keepdims=True); g = g / max(np.average(g, weights=q[..., 3:] + 1e-6), .02); q = np.dstack([(np.array(HAIR_COLOR) * (.35 + .65 * g)).clip(0, 1), q[..., 3:]])
+        if mat == "outfit" and CLOTH == "camouflage":
+            r_ = np.random.default_rng(4); z = [np.asarray(Image.fromarray(r_.random((k, k)).astype("f4")).resize((512, 512), Image.BICUBIC)) for k in (40, 34, 60)]; c = np.full((512, 512, 3), (.36, .37, .22)); c[z[0] > .58] = (.2, .25, .13); c[z[1] > .63] = (.27, .19, .12); c[z[2] > .78] = (.08, .08, .07); g = q[..., :3].mean(2, keepdims=True); q = np.dstack([(c * (.45 + .75 * g / g.mean())).clip(0, 1), q[..., 3:]])
+        elif mat == "outfit" and CLOTH == "khaki": g = q[..., :3].mean(2, keepdims=True); q = np.dstack([(np.array((.5, .42, .27)) * (.5 + g) * (.35 + .65 * np.clip(g * 2, 0, 1))).clip(0, 1), q[..., 3:]])
+        elif mat == "outfit": q = np.dstack([(q[..., :3] * np.array(CLOTH)).clip(0, 1), q[..., 3:]])
+        if mat not in ("hair", "eyebrows") or HAIR[:3] == "hat" and mat == "hair": q[..., 3] = 1
+        put(mat, q)
+    # hair gets its own colour where it is clear, so that no light rim shows
+    x, y, w, h = tiles["hair"]; q = sheet[y:y + h, x:x + w]; q[q[..., 3] < .3, :3] = q[q[..., 3] > .5, :3].mean(0)
+    x, y, w, h = tiles["eyebrows"]; sheet[y:y + h, x:x + w, :3] = np.array(HAIR_COLOR if HAIR[:3] != "hat" else (.12, .09, .07)) * .9
+    P = np.concatenate([g[0] for g in got]); o = np.cumsum([0] + [len(g[0]) for g in got]); allF = np.concatenate([g[3] + k for g, k in zip(got, o)]); me = None
+    for cut in (False, True):
+        q = [g for g in got if g[5] == cut]; k = np.cumsum([0] + [len(g[0]) for g in q]); p, nn, u, w = [np.concatenate([g[i] for g in q]) for i in (0, 1, 2, 4)]; f = np.concatenate([g[3] + a for g, a in zip(q, k)]); name = "Hair" if cut else "Body"
+        me = bpy.data.meshes.new(name); me.from_pydata((p @ C.T).tolist(), [], f.tolist()); lay = me.uv_layers.new(name="UVMap"); lay.data.foreach_set("uv", u[f.ravel()].astype("f4").ravel()); me.polygons.foreach_set("use_smooth", [True] * len(f)); me.normals_split_custom_set((nn[f.ravel()] @ C.T).tolist())
+        me.materials.append(bpy.data.materials.new("cut" if cut else "full")); ob = bpy.data.objects.new(name, me); scene.collection.objects.link(ob); ob.parent = arm
+        for i, n in enumerate(NAMES):
+            nz = np.nonzero(w[:, i])[0]
+            if len(nz):
+                g = ob.vertex_groups.new(name=n)
+                for v in nz: g.add([int(v)], float(w[v, i]), "REPLACE")
+        ob.modifiers.new("Armature", "ARMATURE").object = arm
+    Image.fromarray((sheet * 255).round().clip(0, 255).astype("u1")).save(os.path.join(OUT, PERSON + ".png"), optimize=True)
+    from import_vehicles import IMPORT; open(os.path.join(OUT, PERSON + ".png.import"), "w").write(IMPORT.replace("fix_alpha_border=false", "fix_alpha_border=true"))
+else:
+    make("Body", "skin", body[used], [remap[faces[i]].tolist() for i in keep], [faceuv[i] for i in keep], uvs,
+         norm4(W[used]), {k: (body + d)[used] for k, d in expr.items()})
+    for ((m, a), mesh, mat), co in zip(parts, fitted):
+        ends = np.cumsum(a["faceSizes"].astype(int))[:-1]
+        fs = [f.tolist() for f in np.split(a["faceVerts"].astype(int), ends)]; fu = np.split(a["faceUVs"].astype(int), ends)
+        r = a["refs"].reshape(-1, 3); w = (W[r] * np.clip(a["weights"].reshape(-1, 3, 1), 0, None)).sum(1)
+        if mesh == "Hair": w = np.zeros_like(w); w[:, BI["Head"]] = 1
+        keys = {k: fit(m, a, body + d) for k, d in expr.items()} if mesh in ("Eyebrows", "Eyelashes", "Teeth", "Tongue") else None
+        make(mesh, mat, co, fs, fu, a["uvs"].reshape(-1, 2), norm4(w), keys)
 
 REST = {n: np.array(arm.data.bones[n].matrix_local.to_3x3()) for n in NAMES}
-CURL = {"idle": 14, "walk": 16, "jog": 38, "sprint": 25, "jump": 12, "fall": 8, "land": 12}
+CURL = {"idle": 14, "walk": 16, "jog": 38, "sprint": 25, "jump": 12, "fall": 8, "land": 12, "die": 20}
 FLEX = {}    # axis that bends each finger towards the palm
 for b in NAMES:
     if not re.search("(Index|Middle|Ring|Little)", b): continue
@@ -414,12 +472,13 @@ for name, (D, hips, dur) in CLIPS.items():
     tr = arm.animation_data.nla_tracks.new(); tr.name = name; tr.strips.new(name, 0, act); tr.mute = True
 arm.animation_data.action = None
 for pb in arm.pose.bones: pb.matrix_basis = Matrix()
-bpy.ops.export_scene.gltf(filepath=os.path.join(OUT, "hero.glb"), export_format="GLB", export_animation_mode="NLA_TRACKS",
-                          export_materials="EXPORT", export_tangents=True, export_morph=True, export_morph_normal=True,
+bpy.ops.export_scene.gltf(filepath=os.path.join(OUT, (PERSON or "hero") + ".glb"), export_format="GLB", export_animation_mode="NLA_TRACKS",
+                          export_materials="EXPORT", export_tangents=not PERSON, export_morph=True, export_morph_normal=True,
                           export_optimize_animation_size=False, export_yup=True, export_def_bones=False)
 top = max(f[:, 1].max() for f in fitted)
 print("height without hair", M(body[used])[:, 1].max(), "tris", sum(len(o.data.loop_triangles) or sum(len(p.vertices) - 2 for p in o.data.polygons) for o in scene.objects if o.type == "MESH"))
 
+if PERSON: sys.exit()
 # ---------------------------------------------------------------- textures
 from PIL import Image, ImageFilter
 T = os.path.join(args.data, "textures"); TO = os.path.join(OUT, "textures")

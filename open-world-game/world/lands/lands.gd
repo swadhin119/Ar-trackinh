@@ -125,6 +125,9 @@ func _planes() -> Array[Array]:
 
 
 func height_at(x: float, z: float) -> float:
+	# The airport is a slab of concrete with the ground sunk below it.
+	if x > 870.0 and x < 1770.0 and z > 404.0 and z < 743.0:
+		return AIRPORT.y
 	var u := clampf((x - CORNER.x) / STEP, 0.0, COLUMNS - 1.001)
 	var v := clampf((z - CORNER.y) / STEP, 0.0, ROWS - 1.001)
 	var i := int(u) + int(v) * COLUMNS

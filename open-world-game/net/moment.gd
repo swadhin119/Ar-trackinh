@@ -4,7 +4,7 @@ extends RefCounted
 ## packing that other messages use too. Everything read here comes from another device: check it.
 
 const STATES: Array[StringName] = [&"ground", &"jump", &"fall", &"land"]
-const SIZE := 23
+const SIZE := 26
 const CAR_SIZE := 24
 const HELICOPTER_SIZE := 24
 
@@ -17,6 +17,11 @@ var speed := 0.0
 var lean := 0.0
 var state := 0
 var flying := false
+var fallen := false
+## Index of the weapon in his hands or -1, whether he aims it, and how high.
+var weapon := -1
+var aiming := false
+var pitch := 0.0
 var car := Transform3D.IDENTITY
 var car_speed := 0.0
 var steer := 0.0
@@ -27,10 +32,12 @@ var rotor := 0.0
 func pack() -> PackedByteArray:
 	var out := StreamPeerBuffer.new()
 	out.put_u32(int(time * 1000.0) & 0xFFFFFFFF)
-	out.put_u8(int(driving) | int(has_car) << 1 | state << 2 | int(flying) << 4)
+	out.put_u8(int(driving) | int(has_car) << 1 | state << 2 | int(flying) << 4 | int(fallen) << 5)
 	_put_vector(out, place)
 	for value: float in [yaw, speed, lean]:
 		out.put_half(value)
+	out.put_u8(weapon + 1 | int(aiming) << 4)
+	out.put_half(pitch)
 	if has_car:
 		put_transform(out, car)
 		out.put_half(car_speed)
@@ -55,12 +62,17 @@ static func unpack(data: PackedByteArray) -> Moment:
 	moment.has_car = flags & 2 != 0
 	moment.state = flags >> 2 & 3
 	moment.flying = flags & 16 != 0
+	moment.fallen = flags & 32 != 0
 	if data.size() != SIZE + int(moment.has_car) * CAR_SIZE + int(moment.flying) * HELICOPTER_SIZE:
 		return null
 	moment.place = _get_vector(from)
 	moment.yaw = from.get_half()
 	moment.speed = from.get_half()
 	moment.lean = from.get_half()
+	var hands := from.get_u8()
+	moment.weapon = mini((hands & 15) - 1, Weapon.ALL.size() - 1)
+	moment.aiming = hands & 16 != 0
+	moment.pitch = from.get_half()
 	if moment.has_car:
 		moment.car = take_transform(from)
 		moment.car_speed = from.get_half()
@@ -69,7 +81,7 @@ static func unpack(data: PackedByteArray) -> Moment:
 		moment.helicopter = take_transform(from)
 		moment.rotor = from.get_half()
 	var sane := is_sane(moment.place) and is_sane(moment.helicopter.origin) and is_finite(moment.rotor) and is_sane(moment.car.origin) \
-			and is_finite(moment.yaw + moment.speed + moment.lean + moment.car_speed + moment.steer)
+			and is_finite(moment.pitch + moment.yaw + moment.speed + moment.lean + moment.car_speed + moment.steer)
 	return moment if sane else null
 
 

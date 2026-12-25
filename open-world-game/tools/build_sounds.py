@@ -115,3 +115,21 @@ t = time(2.0); chop = np.zeros(len(t))
 for k in range(28): add_round(chop, burst(.13, .022, (70, .7, 1), (190, .8, .7), (520, .8, .35)) * (1 + .12 * np.sin(TAU * k / 7)), k / 14, 1.)
 whine = sum(a * np.sin(TAU * f * t) for f, a in ((610, .5), (1220, .3), (1835, .2))) * .05 + noise(len(t), (2400, .8, .12), (120, .8, .3)) * .35
 save("rotor", np.tanh(chop / np.abs(chop).max() * 2.2) + whine, .7, True)
+
+# ------------------------------------------------------------------ weapons
+def shot(seconds, crack, body, tail):
+    """A sharp crack, the thump of the gas and what comes back from the hills."""
+    t = time(seconds); out = np.zeros(len(t)); add(out, burst(.05, .004, (3200, 1.2, 1)), 0, crack); add(out, burst(.2, .022, (520, 1., 1), (1500, .9, .6)), .001, body); add(out, burst(seconds - .02, tail, (420, 1.1, 1), (1100, .9, .35)), .012, .32); return np.tanh(out / np.abs(out).max() * 3.2)
+save("shot_pistol", shot(.55, .9, 1., .09), .75)
+save("shot_smg", shot(.4, 1., .8, .06), .65)
+save("shot_rifle", shot(.75, 1.2, 1., .13), .8)
+save("shot_sniper", shot(1.5, 1.3, 1.2, .3), .9)
+s = time(2.6); out = burst(2.6, .5, (90, 1., 1), (260, 1., .8), (700, 1.1, .45)); add(out, burst(.4, .05, (400, 1.4, 1), (1800, 1.2, .5)), 0, 1.3)
+for _ in range(45): add(out, burst(.1, .012, (rng.uniform(600, 2600), .5, 1)), rng.uniform(.25, 1.7), rng.uniform(.02, .12))
+save("explosion", np.tanh(out * 2.4), .95)
+s = time(1.1); out = np.zeros(len(s))
+for at, f, a in ((.02, 1900, .7), (.09, 1300, .5), (.55, 1500, .8), (.63, 2300, .5), (.93, 1100, 1.), (.98, 2600, .5)): add(out, burst(.09, .009, (f, .5, 1)) + struck(.09, [(f * 1.3, .012, .35)]), at, a)
+save("reload", out, .45)
+save("empty", burst(.05, .005, (2400, .5, 1)) + struck(.05, [(1900, .007, .5)]), .35)
+save("hit", burst(.16, .02, (300, .8, 1), (900, .8, .5)), .6)
+s = time(.55); save("money", (np.sin(TAU * 1319 * s) * np.exp(-s / .09) + np.where(s > .09, np.sin(TAU * 1976 * s) * np.exp(-(s - .09) / .16), 0)), .4)

@@ -17,6 +17,8 @@ const MAX_OUT := 3  # cars standing in the world at once
 const ROAD_DISTANCE := 45.0  # so close to the road, cars are delivered there and not between fences
 const SHOULDER := 5.0  # from the middle of the road to a parked car, clear of the traffic
 const ENTER_DISTANCE := 1.9
+## CarBuilder guesses the size by the wheels, which is wrong for large vehicles.
+const LARGER := {"scania_touring": 1.488}
 const SIZES := [0.6, 0.7, 0.8, 0.9, 1.0, 1.1, 1.2, 1.35, 1.5, 1.75, 2.0]
 ## Compression that Godot cannot read.
 const UNREADABLE := ["KHR_draco_mesh_compression", "EXT_meshopt_compression", "KHR_meshopt_compression", "KHR_texture_basisu"]
@@ -205,6 +207,8 @@ func bring(path: String) -> void:
 	_set_value(path, "used", int(Time.get_unix_time_from_system()))
 	_set_value(path, "broken", false)
 	_spots.erase(path)
+	if cars.has(path) and cars[path].is_wrecked:
+		_put_away(path)
 	if cars.has(path):
 		if driven == cars[path]:
 			return
@@ -264,7 +268,7 @@ func _process(_delta: float) -> void:
 
 ## Runs in the thread.
 func _build(path: String, flip: bool, size: float, texture_size: int) -> String:
-	var read := read_model(path, flip, size, texture_size)
+	var read := read_model(path, flip, size * LARGER.get(path.get_file().get_basename(), 1.0), texture_size)
 	_result = read.model
 	_error = read.error
 	return path
@@ -289,7 +293,7 @@ static func read_model(path: String, flip: bool, size: float, texture_size: int)
 	if root is Node3D:
 		var builder := CarBuilder.new()
 		builder.max_texture = texture_size
-		result.model = builder.build(root, flip, size)
+		result.model = builder.build(root, flip, size * LARGER.get(path.get_file().get_basename(), 1.0))
 		result.error = builder.error
 	if root:
 		root.free()
@@ -412,7 +416,7 @@ func _physics_process(_delta: float) -> void:
 		return
 	var closest := ENTER_DISTANCE
 	for car: Car in get_tree().get_nodes_in_group(&"cars"):  # those in the traffic too, once they stand
-		if car.puppet or car.autopilot and car.speed > 0.8:
+		if car.puppet or car.is_wrecked or car.autopilot and car.speed > 0.8:
 			continue
 		# Distance to the outline of the car, not to its middle.
 		var local := car.global_transform.affine_inverse() * hero.global_position

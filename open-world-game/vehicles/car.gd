@@ -24,6 +24,7 @@ const SHOWN_SPIN := 11.0
 const SHOWN_STEER := 0.5  # at speed the real angle is too small to see
 
 static var _shadow_material: StandardMaterial3D
+static var _burnt: StandardMaterial3D
 
 var model: CarModel
 var driver: Hero
@@ -40,6 +41,10 @@ var tint := -1
 var speed := 0.0
 ## 0 by day, 1 at night.
 var night := 0.0
+## What it can still take from shots and explosions, see hurt().
+var health := 200.0
+## Burnt out: nobody can use it any more.
+var is_wrecked := false
 
 var _wheels: Array[VehicleWheel3D] = []
 var _steer := 0.0
@@ -67,6 +72,9 @@ var _lamps := {&"front": [], &"rear": []}  # the meshes
 var drive := Drivetrain.new()
 ## 0 to 1: how much the tyres slide, for the sound.
 var sliding := 0.0
+## Metres the camera is higher than over other cars, and how far down it looks by itself.
+var camera_lift := 0.0
+var rest_pitch := -0.2
 var paved := true
 
 var _grip := GRIP
@@ -106,6 +114,7 @@ func _build() -> void:
 	collision_layer = 1 << (LAYER - 1)
 	collision_mask = 3
 	mass = clampf(model.size.x * model.size.y * model.size.z * 120.0, 700.0, 9000.0)
+	health = clampf(mass * 0.16, 160.0, 1500.0)
 	center_of_mass_mode = CENTER_OF_MASS_MODE_CUSTOM
 	center_of_mass = Vector3(0.0, model.wheel_radii[0] * 0.9, _axle_middle() + 0.06 * (model.wheel_positions[0].z - model.wheel_positions[-1].z))
 	angular_damp = 0.25
@@ -281,6 +290,7 @@ func enter(hero: Hero) -> void:
 	hero.sit_in(self)
 	_wake()
 	_yaw = global_rotation.y + PI
+	_pitch = rest_pitch
 	_look_time = 10.0
 	_place_camera(1.0)
 	_camera.make_current()
@@ -434,6 +444,53 @@ func _free_spot() -> Vector3:
 	return global_position + Vector3.UP * (model.size.y + 0.3)
 
 
+# ---------------------------------------------------------------- shots and explosions
+
+## Damage by `by`; `push`: the direction an explosion throws it.
+func hurt(amount: float, by: Node3D = null, push := Vector3.ZERO) -> void:
+	if puppet or is_wrecked or amount <= 0.0:
+		return
+	health -= amount
+	if autopilot and (push or health <= 0.0):
+		release(speed)
+	if push:
+		_wake()
+		apply_central_impulse((push + Vector3.UP * 0.8) * minf(amount * 22.0, mass * 5.0))
+		apply_torque_impulse(Vector3(randfn(0.0, 1.0), randfn(0.0, 0.5), randfn(0.0, 1.0)) * minf(amount * 12.0, mass * 2.0))
+	if health <= 0.0:
+		is_wrecked = true
+		_burn.call_deferred(by)
+
+
+func _burn(by: Node3D) -> void:
+	var inside := driver
+	if inside:
+		(get_tree().get_first_node_in_group(&"garage") as Garage).leave()
+	_engine.stop()
+	if _burnt == null:
+		_burnt = StandardMaterial3D.new()
+		_burnt.albedo_color = Color(0.035, 0.032, 0.03)
+		_burnt.roughness = 0.95
+	for part: MeshInstance3D in find_children("*", "MeshInstance3D", true, false):
+		if part.cast_shadow != GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY and not part is BlobShadow and part not in _lamps.front and part not in _lamps.rear:
+			part.material_override = _burnt
+	_shine(&"front", Color.BLACK)
+	_shine(&"rear", Color.BLACK)
+	_wake()
+	apply_central_impulse(Vector3.UP * mass * 3.5)
+	var combat: Combat = get_tree().get_first_node_in_group(&"combat")
+	if combat:
+		combat.explode(global_position + Vector3.UP * 0.6, 6.0, 90.0, by if is_instance_valid(by) else null)
+
+
+## What is in the middle of the screen of whoever drives.
+static func sight(own: CollisionObject3D, camera: Camera3D, reach: float) -> Vector3:
+	var from := camera.global_position
+	var to := from - camera.global_basis.z * reach
+	var hit := own.get_world_3d().direct_space_state.intersect_ray(PhysicsRayQueryParameters3D.create(from, to, 3, [own.get_rid()]))
+	return hit.position if hit else to
+
+
 # ---------------------------------------------------------------- driving
 
 func _physics_process(delta: float) -> void:
@@ -468,6 +525,8 @@ func _physics_process(delta: float) -> void:
 	if driver:
 		driver.global_position = global_position
 
+	if is_wrecked:
+		return
 	var braking := driver != null and (_brake > 0.2 or handbrake)
 	var lamps := (0.15 if driver == null else 1.0) * night
 	_shine(&"front", Color(1.0, 0.92, 0.75) * (lamps if driver else 0.0))
@@ -634,8 +693,8 @@ func _place_camera(delta: float) -> void:
 		if speed > 6.0:
 			behind += clampf(atan2(linear_velocity.dot(here.basis.x), speed), -0.6, 0.6) * 0.5
 		_yaw = lerp_angle(_yaw, behind, 1.0 - exp(-minf(absf(speed), 8.0) * 0.45 * delta))
-		_pitch = lerpf(_pitch, -0.2, 1.0 - exp(-1.5 * delta))
-	_pivot.global_position = here.origin + Vector3.UP * (model.size.y * 0.85 + 0.25)
+		_pitch = lerpf(_pitch, rest_pitch, 1.0 - exp(-1.5 * delta))
+	_pivot.global_position = here.origin + Vector3.UP * (model.size.y * 0.85 + 0.25 + camera_lift)
 	_shake = move_toward(_shake, 0.0, delta * 2.2)
 	var shaken := _shake * _shake * 0.07
 	_pivot.rotation = Vector3(_pitch + randf_range(-shaken, shaken), _yaw + randf_range(-shaken, shaken), 0.0)

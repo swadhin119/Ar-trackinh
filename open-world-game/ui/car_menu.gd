@@ -25,6 +25,9 @@ func _ready() -> void:
 	garage.message.connect(_say)
 	for helicopter: Helicopter in get_tree().get_nodes_in_group(&"helicopters"):
 		helicopter.message.connect(_say)
+	var life: Life = get_tree().get_first_node_in_group(&"life")
+	if life:
+		life.message.connect(_say)
 	var party: Party = get_tree().get_first_node_in_group(&"party")
 	if party:
 		party.message.connect(_say)

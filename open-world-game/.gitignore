@@ -3,3 +3,4 @@ build/
 __pycache__/
 # Its licence does not allow passing the model on by itself, see CREDITS.md. The game works without it.
 cars/dodge_charger_ev*
+cars/scania_touring*

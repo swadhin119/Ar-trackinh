@@ -3,7 +3,7 @@ extends Control
 ## On-screen controls, shown only on touchscreens.
 ## Left side: floating joystick. Right side: drag to look, pinch to zoom. Buttons: jump and run.
 ## In a car: a steering wheel that is turned with the thumb, GAS and BRAKE (then reverse), DRIFT
-## (handbrake), HORN and OUT. In the helicopter: joystick leans it, UP, DOWN, TURN and OUT.
+## (handbrake), HORN and OUT. With a weapon: FIRE (dragging the finger on it also looks around), AIM, RELOAD, BOMB. In the helicopter: joystick leans it, UP, DOWN, TURN and OUT.
 ## It presses the same input actions as the keyboard and gamepad, so the hero needs no touch code
 ## apart from look() and zoom().
 
@@ -30,6 +30,11 @@ var _running := false
 var _was_reading := false
 ## What the buttons were last drawn for: "walk", "near" (a car or helicopter), "car" or "fly".
 var _mode := "walk"
+var _arms: HeroArms
+var _shop: ShopMenu
+## A ride that can shoot, a weapon in his hands, a shop close by.
+var _extra := [false, false, false]
+var _aiming := false
 
 
 func _ready() -> void:
@@ -48,6 +53,16 @@ func _process(delta: float) -> void:
 		garage = get_tree().get_first_node_in_group(&"garage")
 	if garage:
 		mode = "car" if garage.driven else ("fly" if garage.flown else ("near" if garage.car_in_reach() or garage.helicopter_in_reach() else "walk"))
+	if _arms == null and hero:
+		_arms = hero.arms
+		_shop = get_tree().get_first_node_in_group(&"shop_menu")
+	var ride := garage.ride() if garage else null
+	var extra := [ride != null and ride.has_method(&"fire"), _arms != null and _arms.current >= 0, _shop != null and _shop.is_near()]
+	if extra != _extra:
+		_extra = extra
+		if _aiming and not extra[1]:
+			_set_aiming(false)
+		queue_redraw()
 	if mode != _mode:
 		if mode in ["car", "fly"] or _mode in ["car", "fly"]:
 			_release_all()
@@ -60,27 +75,42 @@ func _process(delta: float) -> void:
 ## Buttons on the screen now: name -> {at, radius}
 func _buttons() -> Dictionary:
 	if _mode == "car":
-		return {
+		return _with_fire(Vector2(330, 370), {
 			&"GAS": {at = size - Vector2(125, 150), radius = 78.0},
 			&"BRAKE": {at = size - Vector2(295, 105), radius = 64.0},
 			&"HORN": {at = size - Vector2(90, 305), radius = 44.0},
 			&"OUT": {at = size - Vector2(205, 300), radius = 44.0},
 			&"DRIFT": {at = size - Vector2(345, 245), radius = 50.0},
-		}
+		})
 	if _mode == "fly":
-		return {
+		return _with_fire(Vector2(400, 275), {
 			&"UP": {at = size - Vector2(125, 265), radius = 70.0},
 			&"DOWN": {at = size - Vector2(125, 100), radius = 70.0},
 			&"TURN L": {at = size - Vector2(390, 130), radius = 58.0},
 			&"TURN R": {at = size - Vector2(258, 130), radius = 58.0},
 			&"OUT": {at = size - Vector2(255, 270), radius = 44.0},
-		}
+		})
 	var buttons := {
 		&"JUMP": {at = _jump_position(), radius = BUTTON_RADIUS},
 		&"RUN": {at = _run_position(), radius = BUTTON_RADIUS},
 	}
+	buttons[&"GUN"] = {at = size - Vector2(345, 310), radius = 42.0}
+	if _extra[1]:
+		buttons[&"FIRE"] = {at = size - Vector2(110, 262), radius = 68.0}
+		buttons[&"AIM"] = {at = size - Vector2(262, 222), radius = 48.0}
+		buttons[&"RELOAD"] = {at = size - Vector2(235, 335), radius = 42.0}
+		buttons[&"BOMB"] = {at = size - Vector2(110, 385), radius = 42.0}
+	if _extra[2]:
+		buttons[&"SHOP"] = {at = size - Vector2(510, 110), radius = 46.0}
 	if _mode == "near":
-		buttons[&"FLY" if garage.helicopter_in_reach() else &"DRIVE"] = {at = size - Vector2(215, 245), radius = 66.0}
+		buttons[&"FLY" if garage.helicopter_in_reach() else &"DRIVE"] = {at = size - (Vector2(400, 150) if _extra[1] else Vector2(215, 245)), radius = 60.0 if _extra[1] else 66.0}
+	return buttons
+
+
+## The tank, the rocket truck and the helicopter can shoot.
+func _with_fire(at: Vector2, buttons: Dictionary) -> Dictionary:
+	if _extra[0]:
+		buttons[&"FIRE"] = {at = size - at, radius = 58.0}
 	return buttons
 
 
@@ -122,6 +152,8 @@ func _touch_down(finger: int, pos: Vector2) -> void:
 	for name: StringName in buttons:
 		if pos.distance_to(buttons[name].at) < buttons[name].radius * 1.18:
 			_press(name, finger)
+			if name == &"FIRE":
+				_look_fingers[finger] = pos
 			return
 	if pos.x < size.x * 0.42 and _stick_finger < 0:
 		_stick_finger = finger
@@ -138,6 +170,18 @@ func _press(name: StringName, finger: int) -> void:
 			_set_running(not _running)
 		&"DRIVE", &"FLY", &"OUT":
 			garage.use()
+		&"GUN":
+			if _arms.is_free():
+				_arms.next()
+		&"AIM":
+			_set_aiming(not _aiming)
+		&"RELOAD":
+			_arms.reload()
+		&"BOMB":
+			if _arms.is_free():
+				_arms.throw_grenade()
+		&"SHOP":
+			_shop.open()
 		_:
 			_held[name] = finger
 			Input.action_press(_action(name))
@@ -149,7 +193,7 @@ func _press(name: StringName, finger: int) -> void:
 
 
 func _action(name: StringName) -> StringName:
-	return {&"JUMP": &"jump", &"GAS": &"move_forward", &"BRAKE": &"move_back", &"HORN": &"horn", &"DRIFT": &"jump",
+	return {&"FIRE": &"fire", &"JUMP": &"jump", &"GAS": &"move_forward", &"BRAKE": &"move_back", &"HORN": &"horn", &"DRIFT": &"jump",
 			&"UP": &"jump", &"DOWN": &"sprint", &"TURN L": &"fly_left", &"TURN R": &"fly_right"}[name]
 
 
@@ -235,6 +279,14 @@ func _set_running(on: bool) -> void:
 		Input.action_release(&"sprint")
 
 
+func _set_aiming(on: bool) -> void:
+	_aiming = on
+	if on:
+		Input.action_press(&"aim")
+	else:
+		Input.action_release(&"aim")
+
+
 func _release_all() -> void:
 	for finger: int in [_stick_finger] + _held.values():
 		if finger >= 0:
@@ -244,6 +296,8 @@ func _release_all() -> void:
 		_turn_wheel(0.0)
 	if _running:
 		_set_running(false)
+	if _aiming:
+		_set_aiming(false)
 	queue_redraw()
 
 
@@ -254,7 +308,7 @@ func _draw() -> void:
 		_draw_stick()
 	var buttons := _buttons()
 	for name: StringName in buttons:
-		_button(buttons[name].at, buttons[name].radius, name, _held.has(name) or name == &"RUN" and _running)
+		_button(buttons[name].at, buttons[name].radius, name, _held.has(name) or name == &"RUN" and _running or name == &"AIM" and _aiming)
 
 
 func _draw_wheel() -> void:
@@ -284,5 +338,6 @@ func _button(center: Vector2, radius: float, text: String, on: bool) -> void:
 	draw_circle(center, radius, Color(1, 1, 1, 0.4 if on else 0.12))
 	draw_arc(center, radius, 0, TAU, 48, Color(1, 1, 1, 0.5), 3.0, true)
 	var font := get_theme_default_font()
-	var width := font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, 22).x
-	draw_string(font, center + Vector2(-width / 2.0, 8), text, HORIZONTAL_ALIGNMENT_LEFT, -1, 22, Color(1, 1, 1, 0.9))
+	var letters := 22 if radius > 43.0 else 18
+	var width := font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, letters).x
+	draw_string(font, center + Vector2(-width / 2.0, 8), text, HORIZONTAL_ALIGNMENT_LEFT, -1, letters, Color(1, 1, 1, 0.9))

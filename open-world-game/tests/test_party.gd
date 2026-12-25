@@ -104,7 +104,7 @@ func _guest(report: String) -> void:
 	tell.call("parked", garage.driven.global_position)
 	garage.leave()
 	# In the helicopter.
-	var heli: Helicopter = get_first_node_in_group(&"helicopters")
+	var heli: RigidBody3D = get_first_node_in_group(&"helicopters")
 	garage.fly(heli)
 	heli.rotor = 1.0
 	Input.action_press(&"jump")
@@ -161,7 +161,12 @@ func _host() -> void:
 	moment.has_car = true
 	moment.car.origin = Vector3(12.0, 3.0, -7.0)
 	moment.car.basis = Basis(Vector3.UP, 2.0)
+	moment.weapon = 3
+	moment.aiming = true
+	moment.pitch = 0.4
+	moment.fallen = true
 	var back := Moment.unpack(moment.pack())
+	_check(back.weapon == 3 and back.aiming and back.fallen and absf(back.pitch - 0.4) < 0.01, "the weapon in his hands is sent along")
 	_check(back != null and back.car.is_equal_approx(moment.car) or back.car.origin.distance_to(moment.car.origin) < 0.01, "a moment survives packing")
 	moment.flying = true
 	moment.helicopter.origin = Vector3(300.0, 60.0, 5.0)
@@ -241,7 +246,7 @@ func _host() -> void:
 	await _until(func() -> bool: return friend.car.global_position.distance_to(parked) < 0.3 and not friend.driving, 3.0)
 	_check(friend.car.global_position.distance_to(parked) < 0.3 and not friend.driving, "his car stays where he left it (%.2f m, driving %s)" % [friend.car.global_position.distance_to(parked), friend.driving])
 	_check(garage.car_in_reach() != friend.car, "nobody else can take it")
-	var heli: Helicopter = get_first_node_in_group(&"helicopters")
+	var heli: RigidBody3D = get_first_node_in_group(&"helicopters")
 	_check(await _until(func() -> bool: return told.call("flying") == true and friend.flying and heli.global_position.y > MilitaryBase.helipad().y + 8.0, 20.0), "he is seen flying the helicopter (%.0f m up)" % (heli.global_position.y - MilitaryBase.helipad().y))
 	_check(heli.puppet and heli.rotor > 0.9 and not friend.hero.visible, "with its rotor turning")
 	go.call(6)

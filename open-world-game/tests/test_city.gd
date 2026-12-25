@@ -38,7 +38,7 @@ func _run() -> void:
 	var graphics: Node = root.get_node(^"Graphics")
 	graphics.set_preset(1)
 	var city: City = home.get_node(^"City")
-	var hero: Hero = home.get_node(^"Hero")
+	var hero: CharacterBody3D = home.get_node(^"Hero")
 	var terrain: Terrain = home.get_node(^"Terrain")
 	var day: DayNight = home.get_node(^"DayNight")
 	var plants: Plants = home.get_node(^"Plants")

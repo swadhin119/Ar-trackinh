@@ -34,8 +34,8 @@ func _run() -> void:
 	home.get_node(^"Traffic").count = 0
 	root.add_child(home)
 	var garage: Node3D = home.get_node(^"Garage")
-	var hero: Hero = get_first_node_in_group(&"player")
-	var heli: Helicopter = get_first_node_in_group(&"helicopters")
+	var hero: CharacterBody3D = get_first_node_in_group(&"player")
+	var heli: RigidBody3D = get_first_node_in_group(&"helicopters")
 	var said := []
 	garage.message.connect(func(text: String) -> void: said.append(text))
 	heli.message.connect(func(text: String) -> void: said.append(text))
@@ -101,18 +101,18 @@ func _run() -> void:
 	_check(await _until(func() -> bool: return Vector2(heli.linear_velocity.x, heli.linear_velocity.z).length() < 1.5, 900), "stops by itself when the stick is let go")
 	_check(heli.global_basis.y.y > 0.98, "and is level again")
 	# The end of the world.
-	heli.place(Transform3D(Basis(Vector3.UP, PI / 2.0), Vector3(430.0, 200.0, -300.0)))
+	heli.place(Transform3D(Basis(Vector3.UP, PI / 2.0), Vector3(3440.0, 200.0, -300.0)))
 	Input.action_press(&"move_forward")
 	var far := 0.0
 	for i in 600:
 		await physics_frame
 		far = maxf(far, heli.global_position.x)
 	Input.action_release(&"move_forward")
-	_check(far < 500.0, "cannot leave the world (%.0f)" % far)
+	_check(far > 3450.0 and far < 3584.0, "cannot leave the world (%.0f)" % far)
 	Input.action_press(&"jump")
 	await _wait(900)
 	Input.action_release(&"jump")
-	_check(heli.global_position.y < 245.0, "nor the sky (%.0f m)" % heli.global_position.y)
+	_check(heli.global_position.y < 325.0, "nor the sky (%.0f m)" % heli.global_position.y)
 	# Landing by just holding DOWN.
 	var pad := MilitaryBase.helipad()
 	heli.place(Transform3D(Basis(Vector3.UP, 0.4), pad + Vector3.UP * 30.0))
@@ -155,7 +155,7 @@ func _run() -> void:
 	while garage.cars.is_empty():
 		OS.delay_msec(5)
 		await process_frame
-	var car: Car = garage.cars.values()[0]
+	var car = garage.cars.values()[0]
 	garage.enter(car)
 	await _wait(5)
 	var middle: Vector2 = pad_._wheel_rest()

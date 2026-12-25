@@ -132,6 +132,39 @@ GLB files with Draco, Meshopt or Basis compression cannot be read.
   after an import `tools/bake_cars.gd` makes the cars ready, with a simple version for the distance. `tools/import_base.py` does the base.
 - `tests/test_helicopter.gd` flies.
 
+## The lands beyond the tunnel
+
+**Step 11**: a map of 4.1 x 2 km. The road through the tunnel leads to an airport, on to Madrid, a town, the desert with its dam and
+big bridge, and a jungle with a village and a bandit camp. MAP > "World" shows all of it.
+
+- `world/lands/` - `Lands` holds the ground of the east; reach it through `terrain.lands`. Regions are loaded when they come near.
+- `tools/build_lands.py` makes the ground, roads and plants, `tools/build_places.py` the airport and the places in the jungle,
+  `tools/import_lands.py` turns the downloaded cities and the tunnel into game regions.
+- `tests/test_lands.gd` travels through it.
+
+## Weapons, health, money and people
+
+**Step 12**
+
+| Input | Keyboard / mouse | Gamepad | Touch |
+|---|---|---|---|
+| Next weapon, then empty hands | Tab (or 1 to 6) | D-pad up | GUN |
+| Fire (also tank, rocket truck, helicopter) | Left button / F | R2 | FIRE (drag to look) |
+| Aim, sniper scope | Right button | L2 | AIM |
+| Reload / grenade | R / G | B / L1 | RELOAD / BOMB |
+| Shop, when close to one | B | D-pad left | SHOP |
+
+- `weapons/weapon.gd` - all numbers of the weapons and their prices. `weapons/weapon_pose.gd` puts any of them into the hands of any person.
+- `combat/combat.gd` - shots, rockets, explosions, what they look and sound like. `combat/pickup.gd` - dropped weapons and crates.
+- `characters/hero/life.gd` - health, money, ammunition; kept in `user://life.cfg`. Health comes back after 6 quiet seconds.
+  Who falls wakes up at the nearest refuge and pays the doctor. Clearing a hideout pays Rs 1500, hurting innocent people costs Rs 100.
+- `characters/people/` - `Crowd` keeps people around the player: walkers beside the roads, soldiers in the base, bandits in four hideouts
+  (red crosses on the map). How many depends on the graphics settings. `Person` is not a physics body, which keeps them cheap.
+- `vehicles/army/` - the jeeps, rocket trucks and the tank of the base, all drivable. A coach stands in front of the airport.
+- With friends everybody sees the others' weapons and shots. People and bandits live in each game for itself, and players cannot hurt each other.
+- `tools/build_hero.py --person NAME`, `build_weapons.py`, `build_sounds.py`, `import_army.py` and `bake_army.gd` make the files.
+- `tests/test_fight.gd` plays all of it through.
+
 ## Playing with friends
 
 **Step 6**: up to 6 players in one world.

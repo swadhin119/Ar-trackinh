@@ -29,6 +29,7 @@ VEHICLES = {
     "charger": dict(out="cars/dodge_charger_ev", length=5.25, paint="^bodypaint", glass="wind_glass", drop="Shadow|out_glass|Outer_glass|logo_outer|ind_f_gls|gls__", tyre="tyre"),
     "lambo": dict(out="cars/lamborghini_aventador", length=4.78, paint="leather_(7|69)$", glass="leather_15$", drop="leather_(4|8|37)$", tyre="leather_(83|84)$"),
     "ferrari": dict(out="cars/ferrari_daytona_sp3", length=4.69, paint="^Carpaint", glass="^window$", drop="^Glass$|Glass_int|Internal_Glass", tyre="^TYRE", behind="Metal_Black|Black_Base|Metal_Brushed"),
+    "bus": dict(out="cars/scania_touring", length=14.85, paint="^Main_Body_Colur", glass="^GL_Glass|^sun_Net|^glass_black", drop="^Glass_Covers|^glas_clear", tyre="^Front_wheel|^Back_wheels"),
 }
 # the Python package forgets to say what this function takes
 meshoptimizer.simplifier.lib.meshopt_simplifyWithAttributes.argtypes = [ctypes.c_void_p, ctypes.c_void_p, ctypes.c_size_t, ctypes.c_void_p, ctypes.c_size_t, ctypes.c_size_t, ctypes.c_void_p, ctypes.c_size_t, ctypes.c_void_p, ctypes.c_size_t, ctypes.c_void_p, ctypes.c_size_t, ctypes.c_float, ctypes.c_uint, ctypes.c_void_p]
@@ -204,7 +205,7 @@ def car(folder, name, v):
     kept = os.path.join(folder, name + ".npz")
     j, image, *_ = gather(os.path.join(folder, name + ".glb"), False); names = [m.get("name", "") for m in j["materials"]]
     if not os.path.exists(kept): np.savez(kept, *look_at(folder, name, v))
-    P, N, U, F, M, group, centres, radii = np.load(kept).values(); wheels = [(n, c, r) for n, c, r in zip(("front_left", "rear_left", "front_right", "rear_right"), centres, radii)]
+    P, N, U, F, M, group, centres, radii = np.load(kept).values(); wheels = [(n, c, r) for n, c, r in zip([a + b for b in ("_left", "_right") for a in ["front", "rear", "last"][:len(centres) // 2]], centres, radii)]
     kinds = kinds_of(j, names, v)
     tri = P[F]; area = np.linalg.norm(np.cross(tri[:, 1] - tri[:, 0], tri[:, 2] - tri[:, 0]), axis=1) / 2
     paint = np.ones(3); color, rough, corner = atlas(j, image, U, F, M, area, kinds, 1024, paint)
@@ -248,8 +249,9 @@ def look_at(folder, name, v):
     # wheels: the tyres' material lies in four places
     t = P[F[find(v["tyre"])[M]]].reshape(-1, 3); wheels = []
     for sx in (1, -1):
-        for front in (1, 0):
-            q = t[(t[:, 0] * sx > 0) & ((t[:, 2] > 0) == bool(front))]; a, b = q.min(0), q.max(0); wheels.append((("front" if front else "rear") + ("_left" if sx > 0 else "_right"), (a + b) / 2, max(b[1] - a[1], b[2] - a[2]) / 2, a[0], b[0]))
+        near = t[t[:, 0] * sx > 0]; z = np.sort(near[:, 2]); ends = z[np.flatnonzero(np.diff(z) > .15)]; axle = len(ends) - np.searchsorted(ends, near[:, 2])     # 0 is the front one
+        for front in range(axle.max() + 1):
+            q = near[axle == front]; a, b = q.min(0), q.max(0); wheels.append((["front", "rear", "last"][front] + ("_left" if sx > 0 else "_right"), (a + b) / 2, max(b[1] - a[1], b[2] - a[2]) / 2, a[0], b[0]))
     ground = min(c[1] - r for _, c, r, _, _ in wheels); P[:, 1] -= ground; label = islands(P, F); lo, hi = boxes(P, F, label); group = np.full(len(F), -1); caliper = np.array([bool(re.search("[Cc]alip|BREMBO", n)) for n in names])[M]
     for i, (_, c, r, a, b) in enumerate(wheels):
         c[1] -= ground; inside = (np.maximum(abs(lo[:, 1:] - c[1:]), abs(hi[:, 1:] - c[1:])).max(1) < r * 1.06) & (lo[:, 0] > a - .12) & (hi[:, 0] < b + .12); group[inside[label] & ~caliper] = i
@@ -260,7 +262,7 @@ def look_at(folder, name, v):
         P, N, U, F, M, group = [np.concatenate(b) for b in zip(a, (P, N, U, F[~fine] + n, M[~fine], group[~fine]))]
     show = np.zeros(len(F), bool); hits = np.zeros(len(F)); down = ball(56, -.22); b = group < 0
     hits[b] = seen(P, F[b], down, 760); show[b] = grow(P, F[b], hits[b] != 0, 2)
-    for i in range(4):
+    for i in range(len(wheels)):
         w = np.flatnonzero(group == i); side = np.sign(wheels[i][1][0]); d = ball(90); d = d[d[:, 0] * side > .45]; hits[w] = seen(P, F[w], d, 520); show[w] = grow(P, F[w], hits[w] != 0, 2)
     F[hits < 0] = F[hits < 0][:, ::-1]             # those that show their back are turned round, so that no material needs two sides
     return P, N, U, F[show], M[show], group[show], np.array([w[1] for w in wheels]), np.array([w[2] for w in wheels])
