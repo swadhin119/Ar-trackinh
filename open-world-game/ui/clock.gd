@@ -16,8 +16,16 @@ func _ready() -> void:
 	button.offset_top = 16
 	button.offset_bottom = 68
 	button.modulate.a = 0.75
-	button.pressed.connect(func() -> void: _day_night().skip(SKIP_HOURS))
+	button.pressed.connect(func() -> void: _skip())
 	add_child(button)
+
+
+func _skip() -> void:
+	var party: Party = get_tree().get_first_node_in_group(&"party")
+	if party:
+		party.skip(SKIP_HOURS)
+	else:
+		_day_night().skip(SKIP_HOURS)
 
 
 func _process(_delta: float) -> void:

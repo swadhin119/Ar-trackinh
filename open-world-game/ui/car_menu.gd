@@ -23,6 +23,9 @@ func _ready() -> void:
 	_build()
 	garage.changed.connect(_fill)
 	garage.message.connect(_say)
+	var party: Party = get_tree().get_first_node_in_group(&"party")
+	if party:
+		party.message.connect(_say)
 
 
 func _process(delta: float) -> void:
@@ -39,7 +42,7 @@ func _unhandled_input(event: InputEvent) -> void:
 	if _panel.visible and event.is_action_pressed(&"ui_cancel"):
 		close()
 		get_viewport().set_input_as_handled()
-	elif event.is_action_pressed(&"cars") and not get_tree().paused:
+	elif event.is_action_pressed(&"cars") and not Session.is_held(get_tree()):
 		open()
 
 
@@ -60,7 +63,7 @@ func _show_panel(on: bool) -> void:
 	_panel.visible = on
 	_shade.visible = on
 	_open.visible = not on
-	get_tree().paused = on
+	Session.hold(get_tree(), on)
 
 
 func _say(text: String) -> void:

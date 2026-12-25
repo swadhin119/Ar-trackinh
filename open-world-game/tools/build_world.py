@@ -10,6 +10,7 @@ Files (little-endian float32):
   plants.bin   x, y, z, turn, scale, kind (0 broadleaf, 1 pine, 2 rock) per plant
   road_distance.bin  1024 x 1024 signed distances to the road as float16, 1 m apart
   lamps.bin    x, y, z, turn per street lamp
+  lake.bin     x, z, reach and level of the lake
   ../village/houses.bin  x, y, z, turn, design, colour per village house
   road.bin     x, y, z per point of the road's centre line, about 2 m apart
 """
@@ -117,6 +118,16 @@ def yard(h, x, z):           # distance to its outline
     u, v = local(h, x, z); l, r, b, f = SIZES[h[4]]; return np.hypot(np.maximum(np.maximum(-l - u, u - r), 0), np.maximum(np.maximum(-b - v, v - f), 0))
 for h in houses:
     w = (1 - smooth(1.5, 13, yard(h, X, Z))) * smooth(5, 8.5, abs(D)); H = H * (1 - w) + h[1] * w
+# ------------------------------------------------------------------ lake in the middle of the ring
+LAKE = (-15.0, 185.0, 74.0)                 # x, z, mean radius
+def shore(x, z):                            # 1 on the shore, less inside
+    a = np.arctan2(z - LAKE[1], x - LAKE[0]); r = LAKE[2] * (1 + .16 * np.sin(2 * a + .6) + .09 * np.sin(3 * a + 2.1) + .05 * np.sin(5 * a + .3))
+    return np.hypot(x - LAKE[0], z - LAKE[1]) / r
+f = shore(X, Z); LAKE_LEVEL = float(np.percentile(H[f < 1.15], 35))
+bed = LAKE_LEVEL + np.where(f < 1, -1.35 * smooth(1, .72, f), 2.6 * np.clip(f - 1, 0, 1)); w = 1 - smooth(1.05, 1.75, f); H = H * (1 - w) + bed * w
+r = LAKE[2] * 1.32 + 4; square = np.maximum(abs(X - LAKE[0]), abs(Z - LAKE[1])) < r   # no second pond in a hollow beside it
+H = np.where(square & (f > 1), np.maximum(H, LAKE_LEVEL + np.minimum((f - 1) * 2.6, .3)), H)
+np.array([LAKE[0], LAKE[1], LAKE[2] * 1.32, LAKE_LEVEL], "<f4").tofile(os.path.join(OUT, "lake.bin")); print("lake level", round(LAKE_LEVEL, 2))
 np.array(houses, "<f4").tofile(os.path.join(OUT, "..", "village", "houses.bin")); print("houses", len(houses), "moved the ground by", abs(H - WILD).max().round(1))
 H.astype("<f4").tofile(os.path.join(OUT, "heights.bin"))
 np.c_[road[:, 0], ry, road[:, 1]].astype("<f4").tofile(os.path.join(OUT, "road.bin"))
@@ -149,6 +160,7 @@ house = np.maximum(abs(MX) - 6.2, abs(MZ + 13.4) - 5.8); path = np.maximum(abs(M
 yards = []
 for h in houses:
     u, v = local(h, MX, MZ); f = SIZES[h[4]][3]; yards += [1 - smooth(-.6, .3, yard(h, MX, MZ)), 1 - smooth(-.4, .5, np.maximum(abs(u + (1 if h[4] == 0 else 0)) - 1.2, np.maximum(f - .5 - v, v - SETBACK + 3)))]
+yards.append(1 - smooth(1.02, 1.12, shore(MX, MZ) + .05 * (perlin(MX / 6, MZ / 6)[0])))
 bare = np.maximum.reduce(yards + [1 - smooth(-.4, .8, drive), 1 - smooth(-.5, .3, house), 1 - smooth(-.3, .3, path)])
 mask = np.dstack([np.clip(abs(MD) / 8, 0, 1), np.cos(ang) * .5 + .5, np.sin(ang) * .5 + .5, bare])
 Image.fromarray((mask * 255).round().astype("u1"), "RGBA").save(os.path.join(TEX, "road_mask.png"))
@@ -178,6 +190,7 @@ for i in range(len(C)):
 for x, z, k_ in ((-15, -4, 0), (14.5, -20, 0), (13.5, 6, 0), (-14, -27, 0), (6, -31, 1), (-4, -32, 1)):   # around the garden
     plants.append((x, sample(H, np.array([x]), np.array([z]))[0] - .1, z, x, 1.05, k_))
 def in_yard(p):
+    if shore(p[0], p[2]) < 1.1: return True
     return any(yard(h, p[0], p[2]) < (1.2 if p[5] == 2 else 3.4) or (abs(local(h, p[0], p[2])[0]) < 2.5 and 0 < local(h, p[0], p[2])[1] < SETBACK) for h in houses)
 plants = [p for p in plants if not in_yard(p)]
 plants = [(p[0], p[1] + float(sample(H, np.array([p[0]]), np.array([p[2]]))[0] - sample(WILD, np.array([p[0]]), np.array([p[2]]))[0]), *p[2:]) for p in plants]

@@ -17,14 +17,15 @@ const START_SECONDS := 6.0
 const PRESET_NAMES: Array[String] = ["Low", "Medium", "High", "Ultra"]
 ## One value per preset, in the same order as PRESET_NAMES.
 const PRESETS := {
-	resolution = [0.65, 0.8, 0.9, 1.0],
+	resolution = [0.7, 0.85, 1.0, 1.0],
 	shadows = [0, 1, 2, 3],
-	grass = [0.25, 0.4, 0.75, 1.0],
+	grass = [0.3, 0.6, 0.9, 1.0],
 	detail = [0, 1, 2, 3],
-	antialiasing = [0, 0, 1, 2],
-	effects = [false, false, true, true],
+	antialiasing = [0, 1, 1, 2],
+	effects = [false, true, true, true],
 }
 const CUSTOM := 4
+const VERSION := 2  # of the presets; raise it when they change
 const MIN_RESOLUTION := 0.4
 ## 3D is never drawn with more lines than this: on a small, very sharp screen nobody can tell.
 const MAX_LINES := 1080.0
@@ -34,17 +35,17 @@ const MIN_ADAPTED := 0.7
 ## Directional shadow map size, filter, distance in metres, number of splits.
 const SHADOW_LEVELS := [
 	null,
-	{size = 1024, filter = RenderingServer.SHADOW_QUALITY_HARD, distance = 18.0, mode = DirectionalLight3D.SHADOW_ORTHOGONAL},
-	{size = 2048, filter = RenderingServer.SHADOW_QUALITY_SOFT_LOW, distance = 30.0, mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS},
-	{size = 4096, filter = RenderingServer.SHADOW_QUALITY_SOFT_MEDIUM, distance = 45.0, mode = DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS},
+	{size = 1024, filter = RenderingServer.SHADOW_QUALITY_HARD, distance = 24.0, mode = DirectionalLight3D.SHADOW_ORTHOGONAL},
+	{size = 2048, filter = RenderingServer.SHADOW_QUALITY_SOFT_LOW, distance = 45.0, mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS},
+	{size = 4096, filter = RenderingServer.SHADOW_QUALITY_SOFT_MEDIUM, distance = 80.0, mode = DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS},
 ]
 
 ## Distances in metres: up to where trees are real models, and where the ground gets coarser.
 ## mesh_error: by how many pixels simplified models may differ.
 const DETAIL_LEVELS := [
-	{trees = 16.0, ground_near = 100.0, ground_far = 200.0, mesh_error = 4.0},
-	{trees = 32.0, ground_near = 130.0, ground_far = 280.0, mesh_error = 2.0},
-	{trees = 50.0, ground_near = 180.0, ground_far = 380.0, mesh_error = 1.0},
+	{trees = 20.0, ground_near = 100.0, ground_far = 200.0, mesh_error = 4.0},
+	{trees = 40.0, ground_near = 130.0, ground_far = 280.0, mesh_error = 2.0},
+	{trees = 60.0, ground_near = 180.0, ground_far = 380.0, mesh_error = 1.0},
 	{trees = 80.0, ground_near = 260.0, ground_far = 550.0, mesh_error = 1.0},
 ]
 
@@ -206,6 +207,11 @@ func apply() -> void:
 	var world := viewport.find_world_3d()
 	if world and world.environment:
 		world.environment.glow_enabled = values.effects
+		var sky := world.environment.sky
+		# The sky mirrored in cars and windows.
+		world.environment.reflected_light_source = Environment.REFLECTION_SOURCE_SKY if values.effects else Environment.REFLECTION_SOURCE_DISABLED
+		if sky:  # sharper reflections
+			sky.radiance_size = Sky.RADIANCE_SIZE_128 if values.detail >= 2 else Sky.RADIANCE_SIZE_32
 		world.environment.ssao_enabled = values.effects  # Forward+ only; ignored elsewhere
 	changed.emit()
 
@@ -257,6 +263,7 @@ func _use_preset() -> void:
 func _commit() -> void:
 	apply()
 	var file := ConfigFile.new()
+	file.set_value("graphics", "version", VERSION)
 	file.set_value("graphics", "auto", auto)
 	file.set_value("graphics", "preset", preset)
 	file.set_value("graphics", "fps_limit", fps_limit)
@@ -273,8 +280,13 @@ func _load() -> void:
 	preset = clampi(file.get_value("graphics", "preset", 1), 0, CUSTOM) if found else guess_preset()
 	fps_limit = maxi(file.get_value("graphics", "fps_limit", 60), 0)
 	show_fps = file.get_value("graphics", "show_fps", false)
+	# The presets of an older version of the game do not count any more.
+	var old: bool = file.get_value("graphics", "version", 1) != VERSION
+	if old and auto:
+		preset = guess_preset()
 	for key: StringName in PRESETS:
-		values[key] = file.get_value("values", key, PRESETS[key][mini(preset, 3)])
+		var standard: Variant = PRESETS[key][mini(preset, 3)]
+		values[key] = standard if old and preset != CUSTOM else file.get_value("values", key, standard)
 	values.shadows = clampi(values.shadows, 0, SHADOW_LEVELS.size() - 1)
 	values.detail = clampi(values.detail, 0, DETAIL_LEVELS.size() - 1)
 	values.antialiasing = clampi(values.antialiasing, 0, 2)

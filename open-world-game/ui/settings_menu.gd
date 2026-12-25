@@ -44,7 +44,7 @@ func _show_panel(on: bool) -> void:
 	_panel.visible = on
 	_shade.visible = on
 	_gear.visible = not on
-	get_tree().paused = on
+	Session.hold(get_tree(), on)
 
 
 func _update() -> void:

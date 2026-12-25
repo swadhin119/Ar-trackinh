@@ -31,6 +31,14 @@ class Ride:
 	var waited := 0.0
 	var passing: Node3D
 	var loose := 0.0  # seconds since it stopped being part of the traffic
+	var id := 0
+	var look := 0  # index into FILES
+	var tint := -1  # index into COLORS
+	# Only when a friend's device runs the traffic: where the car is there.
+	var there_s := 0.0
+	var there := Transform3D.IDENTITY
+	var is_loose := false
+	var reported := 0.0
 
 
 class Thing:
@@ -55,6 +63,11 @@ var _places := {}  # node -> s, to find it again quickly
 var _next_look := 0.0
 var _terrain: Terrain
 var _started := false
+## True while a friend hosts: his device decides, this one only shows.
+var _remote := false
+var _next_id := 1
+var _gone := {}  # ids of cars that this player has taken
+var _strays: Array[Car] = []  # those cars
 
 
 func _ready() -> void:
@@ -94,6 +107,9 @@ func _physics_process(delta: float) -> void:
 	if _thread and not _thread.is_alive():
 		_thread.wait_to_finish()
 		_thread = null
+	if _remote:
+		_show_remote(delta)
+		return
 	_next_look -= delta
 	if _next_look <= 0.0 and _models.size() == (FILES.size() if _thread else _models.size()):
 		_next_look = 0.25
@@ -114,40 +130,59 @@ func _physics_process(delta: float) -> void:
 
 # ---------------------------------------------------------------- coming and going
 
-func _viewer() -> Vector3:
-	return hero.global_position
+## Where all players are.
+func _viewers() -> Array[Vector3]:
+	var places: Array[Vector3] = [hero.global_position]
+	for friend: Friend in get_tree().get_nodes_in_group(&"friends"):
+		if friend.is_here():
+			places.append(friend.place())
+	return places
+
+
+func _distance(place: Vector3) -> float:
+	var least := INF
+	for viewer in _viewers():
+		least = minf(least, viewer.distance_to(place))
+	return least
 
 
 ## Brings the number of cars to what it should be and moves those left behind.
 func _keep_up() -> void:
 	var wanted := count if count >= 0 else COUNTS[Graphics.values.detail]
+	# Players that are together share the traffic, those elsewhere get their own.
+	var spots: Array[Vector3] = []
+	for viewer in _viewers():
+		if spots.all(func(spot: Vector3) -> bool: return spot.distance_to(viewer) > FAR * 0.7):
+			spots.append(viewer)
+	var most := wanted * spots.size()
 	for i in range(rides.size() - 1, -1, -1):
 		var ride := rides[i]
-		var away := ride.car.global_position.distance_to(_viewer())
-		var useless := away > FAR or rides.size() > wanted and (away > 60.0 or count == 0)
+		var away := _distance(ride.car.global_position)
+		var useless := away > FAR or rides.size() > most and (away > 60.0 or count == 0)
 		if useless and ride.car.driver == null:
 			rides.remove_at(i)
 			ride.car.queue_free()
-	if rides.size() < wanted and _models:
-		var spot := _free_spot()
-		if spot:
-			_add(spot)
-		else:
-			_started = true
-	elif rides.size() >= wanted:
-		_started = true
+	var enough := true
+	for spot in spots:
+		var near := rides.filter(func(ride: Ride) -> bool: return ride.car.global_position.distance_to(spot) < FAR).size()
+		if near < wanted and rides.size() < most and _models:
+			var ride := _free_spot(spot)
+			if ride:
+				_add(ride)
+				enough = false
+	_started = _started or enough
 
 
 ## A new ride somewhere on the road where nobody sees it appear, or null.
-func _free_spot() -> Ride:
+func _free_spot(center: Vector3) -> Ride:
 	var camera := get_viewport().get_camera_3d()
 	for attempt in 12:
 		var i := randi() % Road.count()
 		var place := Road.point(i)
-		var away := place.distance_to(_viewer())
+		var away := place.distance_to(center)
 		var seen := camera != null and (place - camera.global_position).dot(-camera.global_basis.z) > 0.0
 		var nearest := 45.0 if not _started else (SEEN_FROM if seen else NEW_FROM)
-		if away < nearest or away > FAR - 15.0:
+		if minf(away, _distance(place)) < nearest or away > FAR - 15.0:
 			continue
 		var ride := Ride.new()
 		ride.way = 1.0 if randf() < 0.5 else -1.0
@@ -169,23 +204,34 @@ func _add(ride: Ride) -> void:
 	for i in _models.size():
 		if used.get(_models[i], 0) < used.get(_models[pick], 0):
 			pick = i
-	ride.car = Car.create(_models[pick])
 	if _names[pick] in PAINTABLE:
-		ride.car.paint(COLORS[randi() % COLORS.size()])
+		ride.tint = randi() % COLORS.size()
+	ride.look = FILES.find(_names[pick])
+	ride.id = _next_id
+	_next_id = _next_id % 60000 + 1
 	ride.cruise = randf_range(9.5, 13.5)
 	ride.speed = ride.cruise * 0.8
 	ride.side = _lane(ride)
 	ride.aim = ride.side
 	var ahead := Road.heading(ride.s) * ride.way
 	ride.yaw = atan2(ahead.x, ahead.z)
+	_make(ride, _models[pick])
+	_place(ride, 0.0)
+	ride.car.reset_physics_interpolation()
+	rides.append(ride)
+
+
+func _make(ride: Ride, model: CarModel) -> void:
+	ride.car = Car.create(model)
+	ride.car.source = "res://cars/%s.glb" % FILES[ride.look]
+	ride.car.tint = ride.tint
+	if ride.tint >= 0:
+		ride.car.paint(COLORS[ride.tint])
 	add_child(ride.car)
 	ride.car.night = get_tree().get_first_node_in_group(&"day_night").night_amount()
 	for blob: Node3D in ride.car.find_children("*", "BlobShadow", true, false):
 		blob.visible = Graphics.values.shadows == 0
 	ride.car.start_autopilot()
-	_place(ride, 0.0)
-	ride.car.reset_physics_interpolation()
-	rides.append(ride)
 
 
 func _lane(ride: Ride) -> float:
@@ -213,7 +259,7 @@ func _things() -> Array[Thing]:
 	others.append_array(get_tree().get_nodes_in_group(&"cars"))
 	for node: Node3D in others:
 		var car := node as Car
-		if car and car.autopilot or node is Hero and not node.model.visible:
+		if car and car.autopilot and not car.puppet or node is Hero and not node.model.visible:
 			continue
 		var place := Road.locate(node.global_position, _places.get(node, -1.0))
 		known[node] = place.x
@@ -224,7 +270,7 @@ func _things() -> Array[Thing]:
 		thing.s = place.x
 		thing.side = place.y
 		var along := Road.heading(place.x)
-		thing.speed = (car.linear_velocity if car else (node as CharacterBody3D).velocity).dot(along)
+		thing.speed = (car.motion() if car else (node as CharacterBody3D).velocity).dot(along)
 		if car:
 			# A car standing across the road takes up its length.
 			var turned := absf(car.global_basis.z.dot(along))
@@ -340,9 +386,9 @@ func _place(ride: Ride, delta: float) -> void:
 ## Is a car that moves freely about to touch this one? It gets real physics just before.
 func _is_hit(ride: Ride) -> bool:
 	for car: Car in get_tree().get_nodes_in_group(&"cars"):
-		if car.autopilot or car.freeze or car.global_position.distance_squared_to(ride.car.global_position) > 144.0:
+		if (car.autopilot or car.freeze) and not car.puppet or car.global_position.distance_squared_to(ride.car.global_position) > 144.0:
 			continue
-		var relative := car.linear_velocity - ride.car.global_basis.z * ride.speed
+		var relative := car.motion() - ride.car.global_basis.z * ride.speed
 		if relative.length() < 0.5:
 			continue
 		var inverse := ride.car.global_transform.affine_inverse()
@@ -367,7 +413,7 @@ func _rest(ride: Ride, delta: float) -> void:
 	if ride.loose < 5.0 or car.linear_velocity.length() > 0.3 or car.global_basis.y.y < 0.95:
 		return
 	var place := Road.locate(car.global_position)
-	if absf(place.y) > 4.0 or car.global_basis.z.dot(Road.heading(place.x)) * ride.way < 0.6 or car.global_position.distance_to(_viewer()) < 3.5:
+	if absf(place.y) > 4.0 or car.global_basis.z.dot(Road.heading(place.x)) * ride.way < 0.6 or _distance(car.global_position) < 3.5:
 		return
 	ride.s = place.x
 	ride.side = place.y
@@ -377,3 +423,172 @@ func _rest(ride: Ride, delta: float) -> void:
 	ride.passing = null
 	ride.yaw = atan2(car.global_basis.z.x, car.global_basis.z.z)
 	car.start_autopilot()
+
+
+# ---------------------------------------------------------------- playing with friends
+
+## The finished model of one of the FILES, any for "", or null.
+func model_of(file: String) -> CarModel:
+	if file.is_empty() and _models:
+		return _models[0]
+	var i := _names.find(file)
+	return _models[i] if i >= 0 else null
+
+
+## Switches between running the traffic and showing that of the host.
+func set_remote(on: bool) -> void:
+	_remote = on
+	_started = false
+	_gone.clear()
+	for ride in rides:
+		if ride.car.driver:
+			_strays.append(ride.car)
+		else:
+			ride.car.queue_free()
+	rides.clear()
+
+
+## Everything about the traffic in a few bytes per car, for the guests.
+func snapshot() -> PackedByteArray:
+	var out := StreamPeerBuffer.new()
+	for ride in rides:
+		if is_inf(ride.loose):  # belongs to the host himself now
+			continue
+		var is_loose := not ride.car.autopilot
+		out.put_u16(ride.id)
+		out.put_u8(ride.look)
+		out.put_u8(ride.tint + 1)
+		out.put_u8(int(ride.way > 0.0) | int(is_loose) << 1)
+		if is_loose:
+			Moment.put_transform(out, ride.car.global_transform)
+		else:
+			out.put_float(ride.s)
+			out.put_half(ride.side)
+			out.put_half(ride.speed)
+	return out.data_array
+
+
+func apply_snapshot(data: PackedByteArray) -> void:
+	if not _remote:
+		return
+	var from := StreamPeerBuffer.new()
+	from.data_array = data
+	var known := {}
+	for ride in rides:
+		known[ride.id] = ride
+	var alive := {}
+	while from.get_available_bytes() >= 13:
+		var id := from.get_u16()
+		var look := from.get_u8()
+		var tint := from.get_u8() - 1
+		var flags := from.get_u8()
+		var is_loose := flags & 2 != 0
+		var way := 1.0 if flags & 1 else -1.0
+		var there := Transform3D.IDENTITY
+		var s := 0.0
+		var side := 0.0
+		var speed := 0.0
+		if is_loose:
+			if from.get_available_bytes() < 20:
+				return
+			there = Moment.take_transform(from)
+		else:
+			s = from.get_float()
+			side = from.get_half()
+			speed = from.get_half()
+			if not is_finite(s + side + speed) or absf(side) > 10.0 or speed < 0.0 or speed > 60.0:
+				continue
+			s = fposmod(s, Road.count())
+			there.origin = Road.at(s, side)
+		if look >= FILES.size() or tint >= COLORS.size() or not Moment.is_sane(there.origin) or _gone.has(id):
+			continue
+		if there.origin.distance_to(hero.global_position) > FAR + 40.0:
+			continue
+		var ride: Ride = known.get(id)
+		if ride == null:
+			var model := model_of(FILES[look])
+			if model == null:
+				continue  # still being built
+			ride = Ride.new()
+			ride.id = id
+			ride.look = look
+			ride.tint = tint
+			ride.way = way
+			ride.s = s
+			ride.side = side
+			ride.speed = speed
+			var ahead := Road.heading(s) * way
+			ride.yaw = atan2(ahead.x, ahead.z)
+			_make(ride, model)
+			if is_loose:
+				ride.car.follow(there, 0.0, 0.0, 0.0)
+			else:
+				_place(ride, 0.0)
+			ride.car.reset_physics_interpolation()
+			rides.append(ride)
+		alive[id] = true
+		ride.is_loose = is_loose
+		ride.there = there
+		ride.way = way
+		if not is_loose:
+			ride.there_s = s
+			ride.aim = side
+			ride.speed = lerpf(ride.speed, speed, 0.5)
+	for i in range(rides.size() - 1, -1, -1):
+		if not alive.has(rides[i].id) and rides[i].car.driver == null:
+			rides[i].car.queue_free()
+			rides.remove_at(i)
+
+
+## Moves the host's cars on between two snapshots.
+func _show_remote(delta: float) -> void:
+	var party: Party = get_tree().get_first_node_in_group(&"party")
+	for i in range(rides.size() - 1, -1, -1):
+		var ride := rides[i]
+		if ride.car.driver:  # this player got in: from now on it is his car
+			_gone[ride.id] = true
+			_strays.append(ride.car)
+			rides.remove_at(i)
+			party.traffic_taken(ride.id)
+			continue
+		if ride.is_loose:
+			var here := ride.car.global_transform
+			ride.car.follow(ride.there if here.origin.distance_to(ride.there.origin) > 8.0 else here.interpolate_with(ride.there, 1.0 - exp(-12.0 * delta)), 0.0, 0.0, delta)
+			var place := Road.locate(ride.there.origin, ride.s)
+			ride.s = place.x
+			ride.side = place.y
+			ride.yaw = atan2(ride.there.basis.z.x, ride.there.basis.z.z)
+			continue
+		ride.there_s = fposmod(ride.there_s + ride.speed * ride.way * delta / Road.step(), Road.count())
+		_place(ride, delta)
+		var off := Road.way(ride.s, ride.there_s)
+		var jump := absf(off) * Road.step() > 12.0
+		ride.s = fposmod(ride.s + off * (1.0 if jump else 1.0 - exp(-4.0 * delta)), Road.count())
+		if jump:
+			_place(ride, 0.0)
+			ride.car.reset_physics_interpolation()
+		ride.reported = maxf(ride.reported - delta, 0.0)
+		if ride.reported == 0.0 and _is_hit(ride):
+			ride.reported = 0.5
+			party.traffic_hit(ride.id)
+	_strays = _strays.filter(func(car: Car) -> bool: return is_instance_valid(car))
+	for car in _strays:
+		if car.driver == null and car.global_position.distance_to(hero.global_position) > FAR:
+			car.queue_free()
+
+
+## A guest's car touches this one.
+func hit(id: int) -> void:
+	for ride in rides:
+		if ride.id == id and ride.car.autopilot:
+			ride.car.release(ride.speed)
+			ride.loose = 0.0
+
+
+## A guest got into this one.
+func give_away(id: int) -> void:
+	for ride in rides:
+		if ride.id == id and ride.car.driver == null:
+			rides.erase(ride)
+			ride.car.queue_free()
+			return

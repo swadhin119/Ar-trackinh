@@ -4,6 +4,9 @@ extends MultiMeshInstance3D
 
 @export var tufts := 7000
 
+## Flowers instead of grass: a few stand in patches here and there.
+@export var flowers := false
+
 const EXTENT := 44.0
 
 
@@ -16,10 +19,13 @@ func set_amount(amount: float) -> void:
 
 func _ready() -> void:
 	var rng := RandomNumberGenerator.new()
-	rng.seed = 11
+	rng.seed = 29 if flowers else 11
+	if flowers:
+		material_override = preload("res://world/grass/grass.tres").duplicate()
+		material_override.set_shader_parameter(&"is_flower", true)
 	multimesh = MultiMesh.new()
 	multimesh.transform_format = MultiMesh.TRANSFORM_3D
-	multimesh.mesh = _tuft(rng)
+	multimesh.mesh = _flower() if flowers else _tuft(rng)
 	multimesh.instance_count = tufts
 	for i in tufts:
 		var size := rng.randf_range(0.7, 1.5)
@@ -42,4 +48,27 @@ func _tuft(rng: RandomNumberGenerator) -> ArrayMesh:
 			tool.set_uv(Vector2(0.5, corner[1]))
 			tool.set_normal(Vector3.UP)
 			tool.add_vertex(corner[0])
+	return tool.commit()
+
+
+func _flower() -> ArrayMesh:
+	var tool := SurfaceTool.new()
+	tool.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var corner := func(at: Vector3, uv: Vector2) -> void:
+		tool.set_uv(uv)
+		tool.set_normal(Vector3.UP)
+		tool.add_vertex(at)
+	for stem in 3:
+		var foot := Vector3(0.09, 0.0, 0.0).rotated(Vector3.UP, stem * 2.1) * (0.5 + stem * 0.7)
+		var top := foot * 1.5 + Vector3.UP * (0.2 + 0.05 * stem)
+		corner.call(foot - Vector3(0.006, 0, 0), Vector2(0.5, 0.0))
+		corner.call(foot + Vector3(0.006, 0, 0), Vector2(0.5, 0.0))
+		corner.call(top, Vector2(0.5, 0.6))
+		for petal in 5:  # uv.x above 0.75: petal, above 1.5: its middle
+			var a := petal * TAU / 5.0
+			var out := Vector3(cos(a), 0.35, sin(a)) * 0.042
+			var side := Vector3(-sin(a), 0.0, cos(a)) * 0.022
+			corner.call(top, Vector2(2.0, 1.0))
+			corner.call(top + out + side, Vector2(1.0, 1.0))
+			corner.call(top + out - side, Vector2(1.0, 1.0))
 	return tool.commit()

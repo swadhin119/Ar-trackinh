@@ -42,7 +42,50 @@ func _built() -> bool:
 	return false
 
 
+## A car that is a single piece, wheels and all.
+func _fused_car() -> Node3D:
+	var points := PackedVector3Array()
+	var box := func(from: Vector3, to: Vector3) -> void:
+		var mesh := BoxMesh.new()
+		mesh.size = to - from
+		for v in mesh.get_faces():
+			points.append(v + (from + to) / 2.0)
+	box.call(Vector3(-0.85, 0.4, -2.1), Vector3(0.85, 0.9, 2.1))
+	box.call(Vector3(-0.7, 0.9, -1.4), Vector3(0.7, 1.4, 0.7))
+	for x: float in [-0.8, 0.8]:
+		for z: float in [-1.3, 1.3]:
+			var wheel := CylinderMesh.new()
+			wheel.top_radius = 0.34
+			wheel.bottom_radius = 0.34
+			wheel.height = 0.22
+			wheel.radial_segments = 24
+			wheel.rings = 1
+			var first := points.size()
+			for v in wheel.get_faces():
+				points.append(Vector3(v.y, v.z, v.x) + Vector3(x, 0.34, z))
+			for each: Vector3 in [points[first], points[0], points[1]]:  # welds it to the body
+				points.append(each)
+	var tool := SurfaceTool.new()
+	tool.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for v in points:
+		tool.add_vertex(v)
+	tool.index()
+	tool.generate_normals()
+	var root_node := Node3D.new()
+	var shape := MeshInstance3D.new()
+	shape.mesh = tool.commit()
+	root_node.add_child(shape)
+	return root_node
+
+
 func _run() -> void:
+	var fused := _fused_car()
+	var model := CarBuilder.new().build(fused)
+	fused.free()
+	_check(model != null and not model.found_wheels and model.wheel_meshes.size() == 4 and model.wheel_meshes.all(func(mesh: ArrayMesh) -> bool: return mesh != null),
+			"wheels that are one piece with the body are cut out")
+	var spread := absf(model.wheel_positions[0].z - model.wheel_positions[2].z) / model.size.z if model else 0.0
+	_check(absf(spread - 2.6 / 4.2) < 0.04 and absf(model.wheel_radii[0] / model.size.z - 0.34 / 4.2) < 0.012, "in the right places, with the right size")
 	# Never touch what the player has in the garage.
 	if FileAccess.file_exists(SAVE_PATH):
 		DirAccess.rename_absolute(SAVE_PATH, SAVE_PATH + ".test")
@@ -118,6 +161,10 @@ func _run() -> void:
 	pad._touch_down(1, pedals[&"GAS"].at)
 	await _wait(150)
 	_check(car.speed > 3.0, "GAS button")
+	var rolled: float = car._roll
+	await _wait(10)
+	var rim: Node3D = car._rims[0]
+	_check(car._roll - rolled > 0.3 and rim.basis.get_euler().length() > 0.01 and rim.get_child_count() > 0, "its wheels are seen rolling")
 	pad._touch_up(1)
 	_check(not Input.is_action_pressed(&"move_forward"), "let go")
 
@@ -131,6 +178,9 @@ func _run() -> void:
 	Input.action_press(&"move_left")
 	await _wait(90)
 	_check(angle_difference(heading, car.global_rotation.y) > 0.3, "steers left")
+	var front: Vector3 = car._rims[0].basis.x
+	var rear: Vector3 = car._rims[-1].basis.x
+	_check(front.signed_angle_to(Vector3.RIGHT, Vector3.DOWN) > 0.25 and rear.angle_to(Vector3.RIGHT) < 0.01, "and only the front wheels are seen turning left")
 	_check(car.global_basis.y.y > 0.9, "and stays on its wheels")
 	Input.action_release(&"move_left")
 	await _wait(200)

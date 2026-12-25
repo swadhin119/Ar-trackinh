@@ -42,6 +42,8 @@ class Wheel:
 	var half_width: float
 	var side: int  # -1: x < middle, 1: x > middle
 	var pair := false  # both wheels of the axle are one piece
+	var fused := false  # part of the body, to be cut out
+	var missing := false  # to be made
 
 
 ## `flip` turns the car around; `size` multiplies the size it would get by itself.
@@ -54,6 +56,9 @@ func build(root: Node3D, flip := false, size := 1.0) -> CarModel:
 	_drop_ground()
 	_stand_up()
 	var wheels := _find_wheels()
+	var separate := not wheels.is_empty()
+	if not separate:
+		wheels = _find_fused_wheels()
 
 	# Turn it so that it drives towards +z, in metres, standing on y = 0.
 	var length := _bounds.size.z
@@ -75,7 +80,7 @@ func build(root: Node3D, flip := false, size := 1.0) -> CarModel:
 
 	var car := CarModel.new()
 	car.front_certainty = absf(certainty)
-	car.found_wheels = not wheels.is_empty()
+	car.found_wheels = separate
 	for part in _parts:
 		car.triangles += part.indices.size() / 3
 	_fill(car, wheels, place)
@@ -338,6 +343,224 @@ func _as_wheel(group: Array) -> Wheel:
 	return wheel
 
 
+## For models whose wheels are one piece with the body: looks at the lower outline from the side.
+## Where it is round and stands on the ground there is a wheel.
+func _find_fused_wheels() -> Array[Wheel]:
+	const BINS := 160
+	var length := _bounds.size.z
+	var middle := _bounds.get_center().x
+	var outline := PackedFloat32Array()
+	outline.resize(BINS)
+	outline.fill(INF)
+	var low := _bounds.position.y + _bounds.size.y * 0.45
+	for part in _parts:
+		if part.box.position.y > low:
+			continue
+		var vertices := part.source.vertices
+		for i in range(0, part.indices.size(), 3):
+			for k in 3:
+				var a := vertices[part.indices[i + k]]
+				var b := vertices[part.indices[i + (k + 1) % 3]]
+				if minf(a.y, b.y) > low:
+					continue
+				var steps := clampi(ceili(absf(a.z - b.z) / length * BINS), 1, BINS)
+				for step in steps:
+					var p := a.lerp(b, float(step) / steps)
+					var bin := clampi(int((p.z - _bounds.position.z) / length * BINS), 0, BINS - 1)
+					outline[bin] = minf(outline[bin], p.y)
+	var found: Array[Vector4] = []  # score, z, y, radius
+	for c in range(8, BINS - 8):
+		for size in range(8, 20):  # radius in bins: 5 to 12 % of the length
+			var radius := size * length / BINS
+			if radius > _bounds.size.y * 0.34:
+				break
+			var ground := INF
+			for d in range(-2, 3):
+				ground = minf(ground, outline[c + d])
+			if ground > _bounds.position.y + radius * 0.35:
+				continue
+			var error := 0.0
+			var reach := int(size * 0.85)
+			var samples := 0
+			for d in range(-reach, reach + 1):
+				if c + d >= 0 and c + d < BINS:
+					var ideal := radius - sqrt(maxf(radius * radius - pow(d * length / BINS, 2.0), 0.0))
+					error += minf(absf(outline[c + d] - ground - ideal) / radius, 1.0)
+					samples += 1
+			error /= samples
+			# Next to the wheel the car does not reach the ground.
+			var gap := 0.0
+			for side: int in [-1, 1]:
+				for d in range(int(size * 1.1), int(size * 1.4) + 1):
+					var at := c + side * d
+					gap += clampf((outline[at] - ground) / radius, 0.0, 0.8) if at >= 0 and at < BINS else 0.8
+			gap /= 2 * (int(size * 1.4) + 1 - int(size * 1.1))
+			var score := gap - error * 3.0
+			if score > -0.25:
+				found.append(Vector4(score, _bounds.position.z + (c + 0.5) * length / BINS, ground, radius))
+	found.sort_custom(func(a: Vector4, b: Vector4) -> bool: return a.x > b.x)
+	found.resize(mini(found.size(), 260))
+	_add_rim_evidence(found, middle)
+	found.sort_custom(func(a: Vector4, b: Vector4) -> bool: return a.x > b.x)
+	found = found.filter(func(a: Vector4) -> bool: return a.x > 0.55)
+	var best := []
+	for first in found:
+		for second in found:
+			var apart := absf(first.y - second.y)
+			if apart > length * 0.38 and apart < length * 0.85 and maxf(first.w, second.w) < minf(first.w, second.w) * 1.4 and absf(first.z - second.z) < length * 0.02:
+				best = [first, second]
+				break
+		if best:
+			break
+	var wheels: Array[Wheel] = []
+	if best.is_empty():
+		return wheels
+	for axle: Vector4 in best:
+		var center_y := axle.z + axle.w
+		for side: int in [-1, 1]:
+			var outside := 0.0
+			for part in _parts:
+				for i in part.indices:
+					var v := part.source.vertices[i]
+					if Vector2(v.z - axle.y, v.y - center_y).length() < axle.w * 0.98:
+						outside = maxf(outside, (v.x - middle) * side)
+			var wheel := Wheel.new()
+			wheel.radius = axle.w
+			wheel.half_width = axle.w * 0.36
+			wheel.center = Vector3(middle + side * (outside - wheel.half_width), center_y, axle.y)
+			wheel.side = side
+			wheel.fused = true
+			wheels.append(wheel)
+	return wheels
+
+
+## A real wheel has corners all around its edge, and hardly any just inside of the edge. Adds up
+## to 1 to the score (x) of each circle (y: z of the middle, z: ground, w: radius).
+func _add_rim_evidence(circles: Array[Vector4], middle: float) -> void:
+	var points := PackedVector2Array()
+	var low := _bounds.position.y + _bounds.size.y * 0.6
+	for part in _parts:
+		for i in part.indices:
+			var v := part.source.vertices[i]
+			if v.y < low and absf(v.x - middle) > _bounds.size.x * 0.27:
+				points.append(Vector2(v.z, v.y))
+	if points.size() > 30000:
+		var fewer := PackedVector2Array()
+		for i in range(0, points.size(), ceili(points.size() / 30000.0)):
+			fewer.append(points[i])
+		points = fewer
+	# In fields, so that each circle looks only at what is close.
+	var step := _bounds.size.z / 40.0
+	var fields := {}
+	for p in points:
+		var key := Vector2i((p / step).floor())
+		if not fields.has(key):
+			fields[key] = PackedVector2Array()
+		fields[key].append(p)
+	for n in circles.size():
+		var circle := circles[n]
+		var center := Vector2(circle.y, circle.z + circle.w)
+		var reach := Vector2.ONE * circle.w * 1.06
+		var from := Vector2i(((center - reach) / step).floor())
+		var to := Vector2i(((center + reach) / step).floor())
+		var on_edge := 0
+		for z in range(from.x, to.x + 1):
+			for y in range(from.y, to.y + 1):
+				for p: Vector2 in fields.get(Vector2i(z, y), PackedVector2Array()):
+					var out := p - center
+					if absf(out.length() / circle.w - 1.0) < 0.045:
+						on_edge |= 1 << (int((out.angle() + PI) / TAU * 16.0) % 16)
+		var count := 0
+		for bit in 16:
+			count += on_edge >> bit & 1
+		circles[n].x += count / 16.0
+
+
+## Takes the triangles of fused wheels out of the pieces of the body.
+func _cut_out(part: Part, wheels: Array[Wheel], of_wheel: Array[Array]) -> Part:
+	var rest := Part.new()
+	rest.source = part.source
+	rest.box = part.box
+	var cut := {}
+	for i in range(0, part.indices.size(), 3):
+		var home := -1
+		for w in wheels.size():
+			var wheel := wheels[w]
+			var inside := true
+			for k in 3:
+				var v := part.source.vertices[part.indices[i + k]] - wheel.center
+				inside = inside and absf(v.x) < wheel.half_width * 1.35 and v.y * v.y + v.z * v.z < pow(wheel.radius * 1.015, 2.0)
+			if inside:
+				home = w
+				break
+		var target := rest
+		if home >= 0:
+			if not cut.has(home):
+				cut[home] = Part.new()
+				cut[home].source = part.source
+				of_wheel[home].append(cut[home])
+			target = cut[home]
+		for k in 3:
+			target.indices.append(part.indices[i + k])
+	return rest
+
+
+## Does what was cut out look like a whole wheel from outside?
+func _is_whole(parts: Array, wheel: Wheel) -> bool:
+	var sectors := 0
+	for part: Part in parts:
+		for i in part.indices:
+			var v := part.source.vertices[i] - wheel.center
+			var out := Vector2(v.z, v.y)
+			if out.length() > wheel.radius * 0.72 and v.x * wheel.side > 0.0:
+				sectors |= 1 << (int((out.angle() + PI) / TAU * 8.0) % 8)
+	var count := 0
+	for bit in 8:
+		count += sectors >> bit & 1
+	return count >= 7
+
+
+## A plain wheel with five spokes, for models that come without. x is the axle.
+static func make_wheel(radius: float, width: float) -> ArrayMesh:
+	var tyre := SurfaceTool.new()
+	var rim := SurfaceTool.new()
+	for tool: SurfaceTool in [tyre, rim]:
+		tool.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var quad := func(tool: SurfaceTool, a: Vector3, b: Vector3, c: Vector3, d: Vector3) -> void:
+		var normal := (c - a).cross(b - a).normalized()
+		for v: Vector3 in [a, b, c, a, c, d]:
+			tool.set_normal(normal)
+			tool.add_vertex(v)
+	var h := width / 2.0
+	var ring := [Vector2(-h * 0.9, 0.66), Vector2(-h, 0.72), Vector2(-h, 0.92), Vector2(-h * 0.7, 1.0), Vector2(h * 0.7, 1.0), Vector2(h, 0.92), Vector2(h, 0.72), Vector2(h * 0.9, 0.66), Vector2(h * 0.55, 0.62), Vector2(-h * 0.55, 0.62), Vector2(-h * 0.9, 0.66)]
+	var at := func(x: float, share: float, angle: float) -> Vector3: return Vector3(x, cos(angle) * share * radius, sin(angle) * share * radius)
+	for i in 24:
+		var a := i * TAU / 24.0
+		var b := (i + 1) * TAU / 24.0
+		for k in ring.size() - 1:
+			quad.call(tyre if k < 7 else rim, at.call(ring[k].x, ring[k].y, a), at.call(ring[k + 1].x, ring[k + 1].y, a), at.call(ring[k + 1].x, ring[k + 1].y, b), at.call(ring[k].x, ring[k].y, b))
+		quad.call(tyre, at.call(0.0, 0.0, a), at.call(0.0, 0.63, a), at.call(0.0, 0.63, b), at.call(0.0, 0.0, a))
+		quad.call(tyre, at.call(0.0, 0.0, a), at.call(0.0, 0.63, b), at.call(0.0, 0.63, a), at.call(0.0, 0.0, a))
+	for side: float in [-1.0, 1.0]:
+		for i in 5:
+			var a := i * TAU / 5.0
+			var corners: Array = [at.call(h * 0.6 * side, 0.02, a - 1.4), at.call(h * 0.62 * side, 0.64, a - 0.17), at.call(h * 0.62 * side, 0.64, a + 0.17), at.call(h * 0.6 * side, 0.02, a + 1.4)]
+			if side < 0.0:
+				corners.reverse()
+			quad.call(rim, corners[0], corners[1], corners[2], corners[3])
+	var rubber := StandardMaterial3D.new()
+	rubber.albedo_color = Color(0.035, 0.035, 0.038)
+	rubber.roughness = 0.9
+	var metal := StandardMaterial3D.new()
+	metal.albedo_color = Color(0.62, 0.63, 0.66)
+	metal.metallic = 0.7
+	metal.roughness = 0.35
+	metal.cull_mode = BaseMaterial3D.CULL_DISABLED
+	tyre.set_material(rubber)
+	rim.set_material(metal)
+	return rim.commit(tyre.commit())
+
+
 ## Index of the wheel that a piece belongs to, or -1 for the body.
 func _wheel_of(box: AABB, wheels: Array[Wheel]) -> int:
 	var center := box.get_center()
@@ -478,6 +701,16 @@ func _fill(car: CarModel, wheels: Array[Wheel], place: Transform3D) -> void:
 		else:
 			body.append(part)
 
+	if wheels and wheels[0].fused:
+		for i in body.size():
+			body[i] = _cut_out(body[i], wheels, of_wheel)
+		# If the pieces do not make a wheel (often half of it hides in the body), a made one takes the place.
+		for w in wheels.size():
+			wheels[w].missing = not _is_whole(of_wheel[w], wheels[w])
+		var any_missing := wheels.any(func(w: Wheel) -> bool: return w.missing)
+		for wheel in wheels:
+			wheel.missing = any_missing
+
 	car.body = _mesh(body, place)
 	var box := AABB(Vector3(0, 0.3, 0), Vector3.ZERO)
 	var points := PackedVector3Array()
@@ -491,7 +724,7 @@ func _fill(car: CarModel, wheels: Array[Wheel], place: Transform3D) -> void:
 	if wheels.is_empty():
 		var radius := clampf(box.size.z * 0.075, 0.2, 0.5)
 		for spot: Vector2 in [Vector2(-1, 0.3), Vector2(1, 0.3), Vector2(-1, -0.3), Vector2(1, -0.3)]:
-			car.wheel_meshes.append(null)
+			car.wheel_meshes.append(make_wheel(radius, radius * 0.65))
 			car.wheel_positions.append(Vector3(spot.x * box.size.x * 0.42, radius, box.get_center().z + spot.y * box.size.z))
 			car.wheel_radii.append(radius)
 			car.wheel_steers.append(1 if spot.y > 0.0 else 0)
@@ -501,7 +734,10 @@ func _fill(car: CarModel, wheels: Array[Wheel], place: Transform3D) -> void:
 			var center := place * wheels[w].center
 			var local := place
 			local.origin -= center
-			car.wheel_meshes.append(_mesh(of_wheel[w], local) if of_wheel[w] else null)
+			if wheels[w].missing:
+				car.wheel_meshes.append(make_wheel(wheels[w].radius * scale * 1.02, wheels[w].half_width * scale * 2.1))
+			else:
+				car.wheel_meshes.append(_mesh(of_wheel[w], local) if of_wheel[w] else null)
 			car.wheel_positions.append(center)
 			car.wheel_radii.append(wheels[w].radius * scale)
 			car.wheel_steers.append(1 if foremost - center.z < wheels[w].radius * scale else 0)
@@ -623,6 +859,18 @@ func _tidy(material: Material) -> Material:
 					result.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA_SCISSOR
 		elif result.transparency == BaseMaterial3D.TRANSPARENCY_ALPHA and result.albedo_color.a < 0.04:
 			result.albedo_color.a = 0.2  # glass that nobody would see
+		# Plain colours without any texture look like plastic: give them the shine of paint and glass.
+		var solid: bool = result.albedo_texture == null and result.roughness_texture == null and result.transparency == BaseMaterial3D.TRANSPARENCY_DISABLED
+		if solid and result.metallic < 0.1 and result.roughness > 0.35:
+			var label: String = result.resource_name.to_lower()
+			if ["window", "glass", "windshield"].any(func(n: String) -> bool: return label.contains(n)):
+				result.albedo_color = result.albedo_color.darkened(0.75)
+				result.roughness = 0.06
+				result.metallic = 0.35
+			elif result.albedo_color.v > 0.25 and not WHEEL_NAMES.any(func(n: String) -> bool: return label.contains(n)):
+				result.roughness = 0.24
+				result.metallic = 0.3
+				result.metallic_specular = 0.7
 	else:
 		result = StandardMaterial3D.new()
 		result.albedo_color = Color(0.6, 0.6, 0.62)

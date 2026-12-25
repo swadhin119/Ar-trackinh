@@ -26,6 +26,9 @@ const GAITS := {
 	&"sprint": {speed = 4.37, stride = 2.95},
 }
 
+## A friend's character: shown by pose(), without input, camera and collisions.
+var puppet := false
+
 @onready var model: Node3D = $Model
 @onready var camera_pivot: Node3D = $CameraPivot
 @onready var spring_arm: SpringArm3D = $CameraPivot/SpringArm3D
@@ -43,8 +46,11 @@ var _gravity: float = ProjectSettings.get_setting("physics/3d/default_gravity")
 
 
 func _ready() -> void:
-	add_to_group(&"player")
 	add_to_group(&"people")
+	if puppet:
+		_become_puppet()
+	else:
+		add_to_group(&"player")
 	spring_arm.add_excluded_object(get_rid())
 	spring_arm.spring_length = _zoom
 	# The model looks along +Z; start it, and the camera, along the scene's forward (-Z).
@@ -56,11 +62,13 @@ func _ready() -> void:
 		if mesh.find_blend_shape_by_name(&"blink_L") >= 0:
 			_faces.append(mesh)
 	_build_animation_tree()
-	if DisplayServer.get_name() != "headless" and not DisplayServer.is_touchscreen_available():
+	if not puppet and DisplayServer.get_name() != "headless" and not DisplayServer.is_touchscreen_available():
 		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 
 
 func _unhandled_input(event: InputEvent) -> void:
+	if Session.reading:
+		return
 	if event is InputEventMouseMotion and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
 		look(event.relative * mouse_sensitivity)
 	elif event.is_action_pressed(&"ui_cancel"):
@@ -106,6 +114,47 @@ func stand_up(where: Vector3, yaw: float) -> void:
 	($CameraPivot/SpringArm3D/Camera3D as Camera3D).make_current()
 
 
+# ---------------------------------------------------------------- playing with friends
+
+func _become_puppet() -> void:
+	collision_layer = 0
+	collision_mask = 0
+	set_physics_process(false)
+	set_process_unhandled_input(false)
+	($CameraPivot/SpringArm3D/Camera3D as Camera3D).current = false
+	camera_pivot.process_mode = PROCESS_MODE_DISABLED
+
+
+## Shows a puppet the way his player sent it.
+func pose(there: Vector3, yaw: float, speed: float, lean: float, shown: StringName, delta: float) -> void:
+	velocity = (there - global_position) / delta
+	global_position = there
+	model.visible = visible
+	model.rotation = Vector3(0.0, yaw, lean)
+	if visible:
+		_show_gait(speed, delta)
+		_travel(shown)
+
+
+## What pose() of the others needs.
+func shown_speed() -> float:
+	var real := get_real_velocity()
+	return Vector2(real.x, real.z).length() if model.visible else 0.0
+
+
+func state() -> StringName:
+	return _state
+
+
+## Gives the clothes a tint, to tell friends apart.
+func dress(color: Color) -> void:
+	for outfit: MeshInstance3D in model.find_children("Outfit*", "MeshInstance3D", true, false):
+		for i in outfit.mesh.get_surface_count():
+			var cloth: StandardMaterial3D = outfit.mesh.surface_get_material(i).duplicate()
+			cloth.albedo_color = Color.WHITE.lerp(color, 0.8) * 1.9  # the cloth is dark
+			outfit.set_surface_override_material(i, cloth)
+
+
 func _set_present(on: bool) -> void:
 	model.visible = on
 	$BlobShadow.process_mode = PROCESS_MODE_INHERIT if on else PROCESS_MODE_DISABLED
@@ -118,6 +167,9 @@ func _set_present(on: bool) -> void:
 
 
 func _process(delta: float) -> void:
+	if puppet:
+		_blink(delta)
+		return
 	look(Input.get_vector(&"look_left", &"look_right", &"look_up", &"look_down") * stick_sensitivity * delta)
 	camera_pivot.rotation = Vector3(_pitch, _yaw, 0.0)
 	spring_arm.spring_length = lerpf(spring_arm.spring_length, _zoom, 1.0 - exp(-10.0 * delta))
@@ -125,7 +177,7 @@ func _process(delta: float) -> void:
 
 
 func _physics_process(delta: float) -> void:
-	var input := Input.get_vector(&"move_left", &"move_right", &"move_forward", &"move_back")
+	var input := Vector2.ZERO if Session.reading else Input.get_vector(&"move_left", &"move_right", &"move_forward", &"move_back")
 	var direction := Vector3(input.x, 0.0, input.y).rotated(Vector3.UP, _yaw)
 	var top_speed := jog_speed
 	if Input.is_action_pressed(&"walk"):
@@ -140,7 +192,7 @@ func _physics_process(delta: float) -> void:
 	velocity.z = flat.z
 	if not on_floor:
 		velocity.y -= _gravity * delta
-	elif Input.is_action_just_pressed(&"jump"):
+	elif Input.is_action_just_pressed(&"jump") and not Session.reading:
 		velocity.y = sqrt(2.0 * _gravity * jump_height)
 	var fall_speed := -velocity.y
 	move_and_slide()
@@ -165,11 +217,7 @@ func _animate(delta: float, fall_speed: float) -> void:
 	# get_real_velocity() so that running into a wall does not animate as running.
 	var real := get_real_velocity()
 	var speed := Vector2(real.x, real.z).length()
-	_anim.set(&"parameters/gait/blend_position", speed)
-	_anim.set(&"parameters/rate/scale", maxf(speed, 0.6) / _stride_at(speed))
-	var moving: float = _anim.get(&"parameters/moving/blend_amount")
-	_anim.set(&"parameters/moving/blend_amount",
-			move_toward(moving, smoothstep(0.1, 1.1, speed), 6.0 * delta))
+	_show_gait(speed, delta)
 
 	_land_time = maxf(_land_time - delta, 0.0)
 	if is_on_floor():
@@ -183,6 +231,14 @@ func _animate(delta: float, fall_speed: float) -> void:
 		_travel(&"jump")
 	elif velocity.y < -2.0:  # not on small steps
 		_travel(&"fall")
+
+
+func _show_gait(speed: float, delta: float) -> void:
+	_anim.set(&"parameters/gait/blend_position", speed)
+	_anim.set(&"parameters/rate/scale", maxf(speed, 0.6) / _stride_at(speed))
+	var moving: float = _anim.get(&"parameters/moving/blend_amount")
+	_anim.set(&"parameters/moving/blend_amount",
+			move_toward(moving, smoothstep(0.1, 1.1, speed), 6.0 * delta))
 
 
 func _travel(state: StringName) -> void:

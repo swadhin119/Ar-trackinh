@@ -45,7 +45,8 @@ The model needs no preparation. `vehicles/car_builder.gd` splits it into connect
 (round, low, at the sides; also when an axle is one piece), the size (from the wheels), the front (names,
 outline, open load beds) and the lamps, then merges everything into few draw calls with levels of detail and
 textures of at most 1024 px. Where the guess is wrong, the menu has Turn, - and +.
-If the wheels are fused with the body the car still drives, but its wheels do not turn.
+Wheels that are one piece with the body are found by their round outline and cut out; where that does not work
+(half a wheel, or none), the car gets plain wheels. All wheels are seen rolling and steering.
 GLB files with Draco, Meshopt or Basis compression cannot be read.
 
 | Input | Keyboard | Gamepad | Touch |
@@ -73,6 +74,19 @@ GLB files with Draco, Meshopt or Basis compression cannot be read.
 - `ui/mini_map.gd` - the round map turns with the view. Tap it (or M) for the whole world; a tap there sets a marker,
   whose distance is then shown under the small map.
 
+## Playing with friends
+
+**Step 6**: up to 6 players in one world. FRIENDS > HOST A GAME on one phone; the others, in the same Wi-Fi or on the
+hotspot of one of them, open FRIENDS and tap JOIN next to the game. If it does not show up, they type the address that
+the host's panel shows. Over the internet it works only if the host's address can be reached (UDP port 24565 forwarded,
+or a VPN app that puts all phones into one network); there is no server in between.
+
+- `net/party.gd` - hosting, joining, all messages. Raise `VERSION` when a message changes. The host runs the traffic and the
+  clock; everybody moves his own hero and car. GLB cars that a player added (up to 30 MB) are sent to the others.
+- `net/friend.gd` - another player: shown 0.13 s late, so that he moves smoothly. `net/moment.gd` - what is sent 15 times a second.
+- `net/finder.gd` - finds games in the network. `net/session.gd` - menus pause the game only when alone.
+- `tests/test_party.gd` starts two copies of the game and lets them play together.
+
 ## Looking good on weak phones
 
 What is expensive is worked out beforehand and only shown on the phone:
@@ -82,6 +96,7 @@ What is expensive is worked out beforehand and only shown on the phone:
 - Far trees are pictures. Near ones have a light model for Low and Medium, which also casts the shadows on High.
 - Only what the camera sees is drawn. Trees, grass and detailed ground appear around the camera as it moves;
   furniture exists only within 32 m.
+- The lake (`world/lake/`) mirrors only the colours of the sky; its depth comes from the height map, so the screen is not read.
 - Without real shadows characters get a `BlobShadow`.
 - Auto lowers the resolution a little before it touches the preset, and raises it again when there is room.
 - The OpenGL renderer calculates in another colour space: shaders use `world/color_space.gdshaderinc`.

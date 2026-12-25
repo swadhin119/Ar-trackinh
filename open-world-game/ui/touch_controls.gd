@@ -20,6 +20,7 @@ var _look_fingers := {}  # finger -> position
 ## Buttons held down: name -> finger
 var _held := {}
 var _running := false
+var _was_reading := false
 ## What the buttons were last drawn for: "walk", "near" (a car) or "car".
 var _mode := "walk"
 
@@ -32,6 +33,9 @@ func _ready() -> void:
 
 
 func _process(_delta: float) -> void:
+	if Session.reading != _was_reading:
+		_was_reading = Session.reading
+		_release_all()
 	var mode := "walk"
 	if garage == null:
 		garage = get_tree().get_first_node_in_group(&"garage")
@@ -82,6 +86,8 @@ func _stick_rest() -> Vector2:
 
 
 func _input(event: InputEvent) -> void:
+	if Session.reading:
+		return
 	if event is InputEventScreenTouch:
 		var pos: Vector2 = make_input_local(event).position
 		if event.pressed:

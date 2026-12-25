@@ -1,0 +1,115 @@
+class_name Friend
+extends Node3D
+## Another player as seen on this device: his character, the car he last drove and his name.
+## Shows everything a moment late, so that there are always two known places to move between.
+
+const LATE := 0.13  # seconds
+const JUMP := 15.0  # farther than this he did not walk but was put somewhere
+const COLORS: Array[Color] = [Color(0.3, 0.75, 1.0), Color(1.0, 0.55, 0.2), Color(0.55, 0.95, 0.35), Color(1.0, 0.45, 0.75), Color(0.75, 0.6, 1.0), Color(1.0, 0.9, 0.35)]
+
+
+var peer := 0
+var title := "Player"
+var color := COLORS[0]
+var hero: Hero
+var car: Car
+var driving := false
+
+var _moments: Array[Moment] = []
+var _behind := INF  # his clock against ours
+var _label := Label3D.new()
+
+
+func _ready() -> void:
+	add_to_group(&"friends")
+	hero = preload("res://characters/hero/hero.tscn").instantiate()
+	hero.puppet = true
+	hero.visible = false
+	add_child(hero)
+	hero.dress(color)
+	_label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	_label.fixed_size = true
+	_label.pixel_size = 0.0011
+	_label.font_size = 32
+	_label.outline_size = 10
+	_label.no_depth_test = true
+	_label.visibility_range_end = 220.0
+	_label.visible = false
+	add_child(_label)
+
+
+func introduce(new_title: String, new_color: Color) -> void:
+	title = new_title
+	color = new_color
+	_label.text = title
+	_label.modulate = color
+	hero.dress(color)
+
+
+## Where he is, on foot or in the car.
+func place() -> Vector3:
+	return car.global_position if driving and car else hero.global_position
+
+
+func is_here() -> bool:
+	return not _moments.is_empty()
+
+
+func add_moment(moment: Moment) -> void:
+	if _moments and moment.time <= _moments[-1].time:
+		return
+	var behind := Time.get_ticks_msec() / 1000.0 - moment.time
+	# The quickest packets tell the difference of the clocks best; drifts slowly in case that changes.
+	_behind = minf(behind, _behind + 0.0005)
+	if absf(behind - _behind) > 5.0:
+		_behind = behind
+	_moments.append(moment)
+	if _moments.size() > 30:
+		_moments.pop_front()
+
+
+## Swaps his car for another one, or none.
+func set_car(new_car: Car) -> void:
+	if car:
+		car.queue_free()
+	car = new_car
+	if car:
+		car.puppet = true
+		add_child(car)
+		car.start_autopilot()
+		if _moments and _moments[-1].has_car:
+			car.global_transform = _moments[-1].car
+			car.reset_physics_interpolation()
+
+
+func _physics_process(delta: float) -> void:
+	if _moments.is_empty():
+		return
+	var now := Time.get_ticks_msec() / 1000.0 - _behind - LATE
+	while _moments.size() > 2 and _moments[1].time <= now:
+		_moments.pop_front()
+	var a := _moments[0]
+	var b := _moments[1] if _moments.size() > 1 else a
+	# When packets are late he goes on a little in the same direction.
+	var t := clampf((now - a.time) / maxf(b.time - a.time, 0.001), 0.0, 1.0 + 0.2 / maxf(b.time - a.time, 0.001)) if a != b else 1.0
+	driving = b.driving and b.has_car
+	hero.visible = not driving
+	if a.place.distance_to(b.place) > JUMP:
+		t = 1.0
+	var before := hero.global_position
+	hero.pose(a.place.lerp(b.place, t), lerp_angle(a.yaw, b.yaw, minf(t, 1.0)), lerpf(a.speed, b.speed, minf(t, 1.0)), b.lean, Moment.STATES[b.state], delta)
+	if before.distance_to(hero.global_position) > JUMP:
+		hero.reset_physics_interpolation()
+	if car:
+		car.visible = b.has_car
+		if b.has_car:
+			var there := b.car
+			if a.has_car and a.car.origin.distance_to(b.car.origin) < JUMP:
+				there = Transform3D(a.car.basis.slerp(b.car.basis, minf(t, 1.0)), a.car.origin.lerp(b.car.origin, t))
+			var jumped := car.global_position.distance_to(there.origin) > JUMP
+			car.follow(there, lerpf(a.car_speed, b.car_speed, minf(t, 1.0)), b.steer, delta)
+			car.set_manned(driving)
+			if jumped:
+				car.reset_physics_interpolation()
+	_label.visible = true
+	_label.global_position = place() + Vector3.UP * ((car.model.size.y + 0.7) if driving and car else 2.15)

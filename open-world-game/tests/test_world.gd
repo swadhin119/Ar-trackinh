@@ -94,6 +94,14 @@ func _run() -> void:
 	await process_frame
 	_check(few > 0 and plants.near_count() > few, "real trees near the camera: %d, then %d" % [few, plants.near_count()])
 
+	var lake: Node3D = home.get_node(^"Lake")
+	var deep: float = Lake.depth_at(terrain, lake.position.x, lake.position.z)
+	_check(deep > 0.8 and deep < 1.6 and Lake.depth_at(terrain, 0.0, 26.0) == 0.0, "the lake is %.1f m deep and not on the road" % deep)
+	var dry := true
+	for i in Road.count():
+		dry = dry and Lake.depth_at(terrain, Road.point(i).x, Road.point(i).z) == 0.0
+	_check(dry, "no part of the road is under water")
+
 	day.set_process(false)
 	var lamps: Node3D = home.get_node(^"StreetLamps")
 	day.hour = 12.0

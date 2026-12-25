@@ -6,6 +6,9 @@
 [ext_resource type="PackedScene" path="res://ui/settings_menu.tscn" id="settings"]
 [ext_resource type="Script" path="res://world/village/village.gd" id="village"]
 [ext_resource type="Script" path="res://vehicles/traffic.gd" id="traffic"]
+[ext_resource type="Script" path="res://world/lake/lake.gd" id="lake"]
+[ext_resource type="Script" path="res://net/party.gd" id="party"]
+[ext_resource type="Script" path="res://ui/party_menu.gd" id="party_menu"]
 [ext_resource type="Script" path="res://ui/mini_map.gd" id="mini_map"]
 [ext_resource type="Material" path="res://world/house/materials/wood.tres" id="wood"]
 [ext_resource type="Texture2D" path="res://world/house/textures/stone.jpg" id="stone"]
@@ -55,12 +58,15 @@ tonemap_exposure = 1.15
 ssao_enabled = true
 ssao_radius = 0.6
 glow_enabled = true
-glow_intensity = 0.25
+glow_intensity = 0.4
+glow_bloom = 0.04
 adjustment_enabled = true
-adjustment_saturation = 1.12
+adjustment_contrast = 1.07
+adjustment_saturation = 1.16
 fog_enabled = true
 fog_density = 0.0007
 fog_sky_affect = 0.0
+fog_sun_scatter = 0.18
 
 [sub_resource type="StandardMaterial3D" id="lamp_metal"]
 albedo_color = Color(0.13, 0.14, 0.15, 1)
@@ -190,6 +196,16 @@ physics_interpolation_mode = 2
 material_override = ExtResource("grass")
 cast_shadow = 0
 script = ExtResource("grass_gd")
+
+[node name="Flowers" type="MultiMeshInstance3D" parent="." groups=["grass"]]
+physics_interpolation_mode = 2
+cast_shadow = 0
+script = ExtResource("grass_gd")
+tufts = 1500
+flowers = true
+
+[node name="Lake" type="MeshInstance3D" parent="."]
+script = ExtResource("lake")
 
 [node name="House" parent="." instance=ExtResource("house")]
 position = Vector3(0, 0, -15)
@@ -439,13 +455,23 @@ script = ExtResource("clock")
 script = ExtResource("garage")
 hero = NodePath("../Hero")
 
+[node name="Traffic" type="Node3D" parent="." node_paths=PackedStringArray("hero")]
+script = ExtResource("traffic")
+hero = NodePath("../Hero")
+
+[node name="Party" type="Node" parent="." node_paths=PackedStringArray("hero", "garage", "traffic")]
+script = ExtResource("party")
+hero = NodePath("../Hero")
+garage = NodePath("../Garage")
+traffic = NodePath("../Traffic")
+
 [node name="CarMenu" type="CanvasLayer" parent="." node_paths=PackedStringArray("garage")]
 script = ExtResource("car_menu")
 garage = NodePath("../Garage")
 
-[node name="Traffic" type="Node3D" parent="." node_paths=PackedStringArray("hero")]
-script = ExtResource("traffic")
-hero = NodePath("../Hero")
+[node name="PartyMenu" type="CanvasLayer" parent="." node_paths=PackedStringArray("party")]
+script = ExtResource("party_menu")
+party = NodePath("../Party")
 
 [node name="MiniMap" type="CanvasLayer" parent="." node_paths=PackedStringArray("hero", "garage", "traffic", "village")]
 script = ExtResource("mini_map")

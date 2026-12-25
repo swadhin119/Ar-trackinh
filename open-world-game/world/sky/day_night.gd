@@ -46,6 +46,10 @@ func skip(hours: float) -> void:
 	_skip = hours
 
 
+func is_skipping() -> bool:
+	return _skip > 0.0
+
+
 func clock_text() -> String:
 	var minutes := int(hour * 60.0)
 	var h := minutes / 60
@@ -85,6 +89,12 @@ func update() -> void:
 	environment.ambient_light_color = AMBIENT[k].lerp(AMBIENT[k + 1], t)
 	environment.ambient_light_energy = lerpf(AMBIENT_ENERGY[k], AMBIENT_ENERGY[k + 1], t)
 	environment.fog_light_color = horizon * lerpf(0.7, 1.0, smoothstep(0.0, 0.3, sun.y))
+
+	for water: MeshInstance3D in get_tree().get_nodes_in_group(&"water"):
+		var look: ShaderMaterial = water.material_override
+		look.set_shader_parameter(&"sky_top", TOP[k].lerp(TOP[k + 1], t))
+		look.set_shader_parameter(&"sky_horizon", horizon)
+		look.set_shader_parameter(&"ambient", environment.ambient_light_color * environment.ambient_light_energy)
 
 	# One light plays both parts; it is dark while they change over.
 	var by_day := sun.y > -0.02

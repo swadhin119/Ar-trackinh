@@ -25,7 +25,7 @@ func _run() -> void:
 	var lamp: Light3D = get_first_node_in_group(&"lamps")
 
 	graphics.set_preset(0)
-	_check(not sun.shadow_enabled and not lamp.shadow_enabled and grass.multimesh.visible_instance_count == grass.multimesh.instance_count / 4 and is_equal_approx(root.scaling_3d_scale, 0.65)
+	_check(not sun.shadow_enabled and not lamp.shadow_enabled and absf(grass.multimesh.visible_instance_count - grass.multimesh.instance_count * 0.3) < 2.0 and is_equal_approx(root.scaling_3d_scale, 0.7)
 			and get_first_node_in_group(&"blob_shadows").visible, "low")
 	graphics.set_preset(3)
 	_check(sun.shadow_enabled and lamp.shadow_enabled and grass.visible and root.msaa_3d == Viewport.MSAA_4X
@@ -38,6 +38,16 @@ func _run() -> void:
 	graphics.fps_limit = 0
 	graphics._load()
 	_check(is_equal_approx(graphics.values.grass, 0.4) and graphics.values.shadows == 3 and graphics.fps_limit == 30, "saved and loaded")
+	# Saved by a game whose presets were different.
+	var old := ConfigFile.new()
+	old.set_value("graphics", "auto", false)
+	old.set_value("graphics", "preset", 1)
+	old.set_value("values", "grass", 0.1)
+	old.save(graphics.SAVE_PATH)
+	graphics._load()
+	_check(graphics.preset == 1 and is_equal_approx(graphics.values.grass, graphics.PRESETS.grass[1]), "an update brings the new presets")
+	graphics.preset = graphics.CUSTOM
+	graphics.set_value(&"grass", 0.4)
 
 	graphics.set_fps_limit(60)
 	graphics.set_auto()

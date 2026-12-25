@@ -94,6 +94,8 @@ func _add_view(parent: Control, terrain: Terrain, size: float) -> Control:
 	material.shader = preload("res://ui/map.gdshader")
 	for parameter: Array in [[&"ground", &"ground_map"], [&"road_distance", &"road_distance"]]:
 		material.set_shader_parameter(parameter[0], terrain.light_material.get_shader_parameter(parameter[1]))
+	material.set_shader_parameter(&"heights", terrain.height_texture)
+	material.set_shader_parameter(&"lake", Vector4(Lake.place[0], Lake.place[1], Lake.place[2], Lake.place[3]) if Lake.place else Vector4.ZERO)
 	picture.material = material
 	parent.add_child(picture)
 	var marks := Control.new()
@@ -108,12 +110,12 @@ func _unhandled_input(event: InputEvent) -> void:
 	if _big.visible and (event.is_action_pressed(&"ui_cancel") or event.is_action_pressed(&"map")):
 		close()
 		get_viewport().set_input_as_handled()
-	elif event.is_action_pressed(&"map") and not get_tree().paused:
+	elif event.is_action_pressed(&"map") and not Session.is_held(get_tree()):
 		open()
 
 
 func open() -> void:
-	if get_tree().paused:
+	if Session.is_held(get_tree()):
 		return
 	_mouse_mode = Input.mouse_mode
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
@@ -128,7 +130,7 @@ func close() -> void:
 func _show_big(on: bool) -> void:
 	_big.visible = on
 	_small.visible = not on
-	get_tree().paused = on
+	Session.hold(get_tree(), on)
 
 
 func _tap(event: InputEvent) -> void:
@@ -179,6 +181,11 @@ func _draw_marks(view: Control, picture: ColorRect) -> void:
 		var place := Road.flat(ride.car.global_position)
 		if ride.car != garage.driven and inside.call(place):
 			_dot(view, spot.call(place), 3.5, TRAFFIC_COLOR)
+	for friend: Friend in get_tree().get_nodes_in_group(&"friends"):
+		if friend.is_here():
+			var at: Vector2 = pinned.call(Road.flat(friend.place()))
+			_dot(view, at, 6.0, friend.color)
+			_text(view, at + Vector2(0, -16), friend.title, 15, friend.color)
 	for car: Car in garage.cars.values():
 		if car != garage.driven:
 			_dot(view, pinned.call(Road.flat(car.global_position)), 5.0, CAR_COLOR)

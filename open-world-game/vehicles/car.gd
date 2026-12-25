@@ -3,6 +3,8 @@ extends VehicleBody3D
 ## A drivable car made from a CarModel. The front is +Z. Handling follows from size and weight,
 ## so every model drives sensibly without settings.
 
+signal honked
+
 const LAYER := 2  # solid for everybody, ignored by the hero's camera
 const TOP_SPEED := 36.0
 const REVERSE_SPEED := 9.0
@@ -11,6 +13,10 @@ const MAX_CORNERING := 8.0  # sideways m/s2
 const SAG := 0.06  # how far the springs give under the weight
 const REST := 0.16
 const VISIBLE_DISTANCE := 260.0
+## Fastest turning of a wheel that is shown, in radians per second. Really they turn up to five times
+## as fast, but on a screen that looks like standing still or going backwards.
+const SHOWN_SPIN := 11.0
+const SHOWN_STEER := 0.5  # at speed the real angle is too small to see
 
 static var _shadow_material: StandardMaterial3D
 
@@ -18,6 +24,13 @@ var model: CarModel
 var driver: Hero
 ## True while the traffic moves this car along the road; the car itself does nothing then.
 var autopilot := false
+## A friend's car, moved by follow() as he drives it on his own device.
+var puppet := false
+## What it was made from, so that friends can make the same: file, front turned, size, colour of the traffic or -1.
+var source := ""
+var flipped := false
+var size_factor := 1.0
+var tint := -1
 ## Metres per second, negative when reversing.
 var speed := 0.0
 ## 0 by day, 1 at night.
@@ -37,6 +50,8 @@ var _arm: SpringArm3D
 var _camera: Camera3D
 var _body: MeshInstance3D
 var _roll := 0.0
+var _shown_steer := 0.0
+var _rims: Array[Node3D] = []  # what one sees of the wheels
 var _headlight := SpotLight3D.new()
 var _glow := {}  # &"front" / &"rear" -> material
 var _lamps := {&"front": [], &"rear": []}  # the meshes
@@ -85,10 +100,14 @@ func _build() -> void:
 		wheel.wheel_roll_influence = 0.03
 		wheel.use_as_traction = true
 		wheel.use_as_steering = model.wheel_steers[i] == 1
-		if model.wheel_meshes[i]:
-			_add_mesh(wheel, model.wheel_meshes[i])
 		add_child(wheel)
 		_wheels.append(wheel)
+		var rim := Node3D.new()
+		rim.position = model.wheel_positions[i]
+		if model.wheel_meshes[i]:
+			_add_mesh(rim, model.wheel_meshes[i])
+		add_child(rim)
+		_rims.append(rim)
 
 	var shadow := BlobShadow.new()
 	shadow.size = Vector2(model.size.x * 1.35, model.size.z * 1.2)
@@ -239,16 +258,44 @@ func start_autopilot() -> void:
 	_engine.play()
 
 
+## Lets a friend's car look and sound used or parked.
+func set_manned(on: bool) -> void:
+	if not on:
+		_shine(&"front", Color.BLACK)
+		_shine(&"rear", Color.BLACK)
+	if _engine.playing != on:
+		_engine.playing = on
+
+
+## Metres per second in the world, whoever moves the car.
+func motion() -> Vector3:
+	return global_basis.z * speed if autopilot else linear_velocity
+
+
+func shown_steer() -> float:
+	return _shown_steer
+
+
 func follow(there: Transform3D, new_speed: float, steer: float, delta: float) -> void:
 	_shine(&"front", Color(1.0, 0.92, 0.75) * night)
 	_shine(&"rear", Color(1.0, 0.06, 0.03) * maxf(night * 0.6, 1.0 if new_speed < speed - 1.5 * delta or new_speed < 0.2 else 0.0))
 	speed = new_speed
 	global_transform = there
 	_engine.pitch_scale = 0.6 + absf(speed) * 0.045
-	_roll = fposmod(_roll + speed * delta / model.wheel_radii[0], TAU)
-	for i in _wheels.size():
-		var turn := Basis(Vector3.UP, steer if model.wheel_steers[i] == 1 else 0.0)
-		_wheels[i].transform = Transform3D(turn * Basis(Vector3.RIGHT, _roll * model.wheel_radii[0] / model.wheel_radii[i]), model.wheel_positions[i])
+	_turn_wheels(steer, delta, false)
+
+
+## Shows the wheels rolling, steering and following the bumps.
+func _turn_wheels(steer: float, delta: float, sprung: bool) -> void:
+	var spin := speed / model.wheel_radii[0]
+	_roll += SHOWN_SPIN * tanh(spin / SHOWN_SPIN) * delta
+	_shown_steer = move_toward(_shown_steer, steer, delta * 3.0)
+	for i in _rims.size():
+		var turn := Basis(Vector3.UP, _shown_steer if model.wheel_steers[i] == 1 else 0.0)
+		var at := model.wheel_positions[i]
+		if sprung:
+			at.y = clampf(_wheels[i].position.y, at.y - 0.12, at.y + 0.12)
+		_rims[i].transform = Transform3D(turn * Basis(Vector3.RIGHT, _roll), at)
 
 
 ## Back to real physics, moving on at the given speed: after a crash, or when somebody gets in.
@@ -258,14 +305,13 @@ func release(with_speed: float) -> void:
 	autopilot = false
 	freeze_mode = FREEZE_MODE_STATIC
 	_engine.stop()
-	for i in _wheels.size():
-		_wheels[i].transform = Transform3D(Basis.IDENTITY, model.wheel_positions[i] + Vector3.UP * (REST - SAG - 0.04))
 	_wake()
 	linear_velocity = global_basis.z * with_speed
 
 
 func honk() -> void:
 	_horn.play()
+	honked.emit()
 
 
 ## Parked cars are frozen: they cost nothing and cannot creep away.
@@ -317,7 +363,7 @@ func _physics_process(delta: float) -> void:
 	var gas := 0.0
 	var turn := 0.0
 	var handbrake := driver == null
-	if driver:
+	if driver and not Session.reading:
 		gas = Input.get_axis(&"move_back", &"move_forward")
 		turn = Input.get_axis(&"move_right", &"move_left")
 		handbrake = Input.is_action_pressed(&"jump")
@@ -344,6 +390,8 @@ func _physics_process(delta: float) -> void:
 	var lock := minf(0.62, atan(wheelbase * MAX_CORNERING / maxf(speed * speed, 1.0)))
 	_steer = move_toward(_steer, turn * lock, delta * lerpf(2.2, 0.5, clampf(absf(speed) / 25.0, 0.0, 1.0)))
 	steering = _steer
+	if not freeze:
+		_turn_wheels(signf(turn) * maxf(absf(_steer), absf(turn) * SHOWN_STEER * lerpf(1.0, 0.6, clampf(absf(speed) / 25.0, 0.0, 1.0))) if turn else _steer, delta, true)
 	# Small and tall models would tip over in fast turns; push them back.
 	var tilt := global_basis.y.cross(Vector3.UP)
 	if tilt.length() > 0.35 and global_basis.y.y > 0.2:
@@ -410,7 +458,7 @@ func _place_camera(delta: float) -> void:
 
 
 func _unhandled_input(event: InputEvent) -> void:
-	if driver == null:
+	if driver == null or Session.reading:
 		return
 	if event is InputEventMouseMotion and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
 		look(event.relative * driver.mouse_sensitivity)
@@ -419,7 +467,7 @@ func _unhandled_input(event: InputEvent) -> void:
 	elif event.is_action_pressed(&"zoom_out"):
 		zoom(1.0 / 0.88)
 	elif event.is_action_pressed(&"horn"):
-		_horn.play()
+		honk()
 
 
 ## Turns the camera by the given angles in radians (x: right, y: down).

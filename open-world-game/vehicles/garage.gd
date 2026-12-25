@@ -261,8 +261,15 @@ func _process(_delta: float) -> void:
 
 ## Runs in the thread.
 func _build(path: String, flip: bool, size: float, texture_size: int) -> String:
-	_result = null
-	_error = "This file could not be read."
+	var read := read_model(path, flip, size, texture_size)
+	_result = read.model
+	_error = read.error
+	return path
+
+
+## Makes a car of a GLB file: {model: CarModel or null, error}. May run in a thread.
+static func read_model(path: String, flip: bool, size: float, texture_size: int) -> Dictionary:
+	var result := {model = null, error = "This file could not be read."}
 	var root: Node
 	if path.begins_with("res://"):
 		var scene := load(path) as PackedScene
@@ -275,11 +282,11 @@ func _build(path: String, flip: bool, size: float, texture_size: int) -> String:
 	if root is Node3D:
 		var builder := CarBuilder.new()
 		builder.max_texture = texture_size
-		_result = builder.build(root, flip, size)
-		_error = builder.error
+		result.model = builder.build(root, flip, size)
+		result.error = builder.error
 	if root:
 		root.free()
-	return path
+	return result
 
 
 func _finish(path: String) -> void:
@@ -297,6 +304,9 @@ func _finish(path: String) -> void:
 	_make_room()
 	var car := Car.create(_result)
 	_result = null
+	car.source = path
+	car.flipped = get_value(path, "flip", false)
+	car.size_factor = get_value(path, "size", 1.0)
 	cars[path] = car
 	add_child(car)
 	if _spots.has(path):
@@ -392,7 +402,7 @@ func _physics_process(_delta: float) -> void:
 		return
 	var closest := ENTER_DISTANCE
 	for car: Car in get_tree().get_nodes_in_group(&"cars"):  # those in the traffic too, once they stand
-		if car.autopilot and car.speed > 0.8:
+		if car.puppet or car.autopilot and car.speed > 0.8:
 			continue
 		# Distance to the outline of the car, not to its middle.
 		var local := car.global_transform.affine_inverse() * hero.global_position
@@ -404,7 +414,7 @@ func _physics_process(_delta: float) -> void:
 
 
 func _unhandled_input(event: InputEvent) -> void:
-	if event.is_action_pressed(&"use") and not get_tree().paused:
+	if event.is_action_pressed(&"use") and not Session.is_held(get_tree()):
 		use()
 
 
