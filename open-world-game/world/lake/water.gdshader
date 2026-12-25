@@ -8,6 +8,9 @@ render_mode blend_mix, cull_back, depth_draw_never, shadows_disabled, ambient_li
 uniform highp sampler2D heights : filter_nearest, repeat_disable;
 uniform sampler2D noise : filter_linear_mipmap, repeat_enable;
 uniform float level;
+// Where the height map begins, and metres between its points.
+uniform highp vec2 corner = vec2(-512.0);
+uniform float cell = 2.0;
 // Set by DayNight.
 uniform vec3 sky_top : source_color = vec3(0.15, 0.33, 0.65);
 uniform vec3 sky_horizon : source_color = vec3(0.66, 0.76, 0.85);
@@ -17,7 +20,7 @@ varying highp vec3 world;
 
 // The height map cannot be filtered on every phone, so mix by hand.
 float bed(highp vec2 p) {
-	highp vec2 g = (p + 512.0) / 2.0;
+	highp vec2 g = (p - corner) / cell;
 	ivec2 i = ivec2(floor(g));
 	vec2 f = fract(g);
 	return mix(mix(texelFetch(heights, i, 0).r, texelFetch(heights, i + ivec2(1, 0), 0).r, f.x),

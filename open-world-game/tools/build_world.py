@@ -12,6 +12,7 @@ Files (little-endian float32):
   lamps.bin    x, y, z, turn per street lamp
   lake.bin     x, z, reach and level of the lake
   base.bin     x, z and level of the military base
+  tunnel.bin   x where the tunnel begins, its level, then x, z along its middle; cap.bin: triangles of the hill above it
   ../village/houses.bin  x, y, z, turn, design, colour per village house
   river.bin    level of the water, then x, z of its north bank and z of its south bank, every 8 m
   mountain_road.bin  x, y, z per point of the road up the mountain, 2 m apart, and parapets.bin: x, y, z, turn per stone beside it
@@ -170,6 +171,16 @@ def to_base(x, z):          # distance to the middle of its road, and the height
     return np.hypot(x - a[0] - t * (b - a)[0] / l, z - a[1] - t * (b - a)[1] / l), ry[j_] + .6 * smooth(6, 40, t)
 d = barracks(X, Z); H = np.where(d < 200, np.minimum(H, BASE_LEVEL + .55 * np.clip(d - 3, 0, None) + .004 * d ** 2), H); w = (1 - smooth(3, 26, d)) * smooth(7, 24, abs(D)); H = H * (1 - w) + BASE_LEVEL * w
 G, gh = to_base(X, Z); w = (1 - smooth(5, 16, G)) * smooth(3.5, 8, abs(D)); H = H * (1 - w) + gh * w
+# ------------------------------------------------------------------ the road to the tunnel, and the western half of the tunnel, which leads to the lands in the east (see tools/build_lands.py)
+from build_tunnel import cut
+TUNNEL_FLOOR = 6.0; TUBE = np.load(os.path.join(HERE, "lands", "tunnel.npz"))["line"]; TUBE = np.c_[345 + (TUBE[:, 0] - TUBE[0, 0]) * 90, 300 + (TUBE[:, 1] - TUBE[0, 1]) * 90]
+e_ = int(((road - np.array([233, 284])) ** 2).sum(1).argmin()); q = np.array([road[e_], (268, 283), (305, 288), TUBE[0], TUBE[3]]); q = np.concatenate([np.array([.5 * (2 * b + (c - a) * t + (2 * a - 5 * b + 4 * c - d) * t * t + (3 * b - a - 3 * c + d) * t ** 3) for t in np.arange(40) / 40]) for a, b, c, d in zip(np.vstack([q[:1], q[:-2]]), q[:-1], q[1:], np.vstack([q[2:], q[-1:]]))])
+EAST = q; EAST_Y = ry[e_] + (TUNNEL_FLOOR - ry[e_]) * smooth(10, 95, np.r_[0, np.cumsum(np.hypot(*np.diff(q, axis=0).T))])
+def to_east(x, z):
+    d, h = np.full(x.shape, 1e6), np.zeros(x.shape); m = (x > 200) & (z > 240) & (z < 380); r = np.hypot(x[m][:, None] - EAST[None, :, 0], z[m][:, None] - EAST[None, :, 1]); d[m] = r.min(1); h[m] = EAST_Y[r.argmin(1)]; return d, h
+G, gh = to_east(X, Z); w = (1 - smooth(5, 18, G)) * smooth(3.5, 8, abs(D)) * (X < TUBE[0, 0] + 3); H = H * (1 - w) + gh * w
+COVERED, CAP, _ = cut(H, X, Z, STEP, TUBE, TUNNEL_FLOOR, lambda x, z: x < 512); hill = np.isfinite(H) & (X > 330) & (abs(Z - 318) < 60)      # H stays the ground that plants stand on until the end
+np.array([345, TUNNEL_FLOOR, *TUBE.ravel()], "<f4").tofile(os.path.join(OUT, "tunnel.bin")); CAP.astype("<f4").tofile(os.path.join(OUT, "cap.bin")); print("tunnel road joins the ring at", e_)
 inner = np.minimum(np.minimum(X - BASE[0] + 47.5, BASE[0] + 54.5 - X), 51 - abs(Z - BASE[1])); H = H - .25 * smooth(1.9, 4, inner)       # the yard is a mesh of its own
 np.array([*BASE, BASE_LEVEL], "<f4").tofile(os.path.join(OUT, "base.bin")); print("base level %.2f, joins the ring at %d" % (BASE_LEVEL, j_))
 # ------------------------------------------------------------------ river between house and city. Its north bank is too steep to climb: only the bridge leads across
@@ -198,7 +209,7 @@ H = np.where(square & (f > 1), np.maximum(H, LAKE_LEVEL + np.minimum((f - 1) * 2
 H = np.where((out_ >= 0) & (out_ < 40), np.maximum(H, LAKE_LEVEL + .3 - .2 * out_), H)
 np.array([LAKE[0], LAKE[1], LAKE[2] * 1.32, LAKE_LEVEL], "<f4").tofile(os.path.join(OUT, "lake.bin")); print("lake level", round(LAKE_LEVEL, 2))
 np.array(houses, "<f4").tofile(os.path.join(OUT, "..", "village", "houses.bin")); print("houses", len(houses), "moved the ground by", abs(H - WILD).max().round(1))
-H.astype("<f4").tofile(os.path.join(OUT, "heights.bin"))
+np.where(hill, cut(H, X, Z, STEP, TUBE, TUNNEL_FLOOR, lambda x, z: False)[0], H).astype("<f4").tofile(os.path.join(OUT, "heights.bin"))
 np.c_[road[:, 0], ry, road[:, 1]].astype("<f4").tofile(os.path.join(OUT, "road.bin"))
 
 # ------------------------------------------------------------------ 1 m maps
@@ -214,7 +225,7 @@ gz, gx = np.gradient(MH); steep = np.hypot(gx, gz)
 crag = eroded(MX / 14, MZ / 14, 5) * 5 * smooth(.45, .9, steep)
 gz2, gx2 = np.gradient(MH + crag); nrm = np.dstack([-gx2, np.ones_like(gx), -gz2]); nrm /= np.linalg.norm(nrm, axis=2, keepdims=True)
 Image.fromarray(((nrm * .5 + .5) * 255).round().astype("u1")).save(os.path.join(TEX, "normals.png"))
-MG, _ = to_ghat(MX, MZ); MG = np.minimum(MG, np.where(MD < 0, to_base(MX, MZ)[0], 1e9))
+MG, _ = to_ghat(MX, MZ); MG = np.minimum(MG, np.where(MD < 0, np.minimum(to_base(MX, MZ)[0], np.where(MX < 349, to_east(MX, MZ)[0], 1e6)), 1e9))
 # finer distance next to the road, as half floats: 8 bits would make the painted lines jagged
 fine, _ = even(road, .125); near = abs(MD) < 11; q = np.c_[MX[near], MZ[near]]; best = np.full(len(q), 1e9); pick = np.zeros(len(q), int)
 base = (MI[near] * len(fine) / len(road)).round().astype(int)
@@ -264,7 +275,7 @@ for i in range(len(C)):
 for x, z, k_ in ((-15, -4, 0), (14.5, -20, 0), (6, -31, 1)):   # around the garden
     plants.append((x, sample(H, np.array([x]), np.array([z]))[0] - .1, z, x, 1.05, k_))
 def in_yard(p):
-    if barracks(p[0], p[2]) < 20 or to_base(p[0], p[2])[0] < 9: return True
+    if barracks(p[0], p[2]) < 20 or to_base(p[0], p[2])[0] < 9 or 335 < p[0] and np.hypot(*(TUBE - [p[0], p[2]]).T).min() < 9 or np.hypot(*(EAST - [p[0], p[2]]).T).min() < 9: return True
     if shore(p[0], p[2]) < 1.1 or city(p[0], p[2]) < 5 or avenue(p[0], p[2]) < 4 or river(p[0], p[2]) > -7 or -170 < p[2] < 24 and abs(p[0] - AVENUE) < (27 if -48 < p[2] < -10 else 14): return True
     return any(yard(h, p[0], p[2]) < (1.2 if p[5] == 2 else 3.4) or (abs(local(h, p[0], p[2])[0]) < 2.5 and 0 < local(h, p[0], p[2])[1] < SETBACK) for h in houses)
 plants = [p for p in plants if not in_yard(p)]
@@ -307,7 +318,7 @@ np.array(stones, "<f4").tofile(os.path.join(OUT, "parapets.bin")); ghat[::4].ast
 T = np.roll(road, -1, 0) - np.roll(road, 1, 0); T /= np.hypot(*T.T)[:, None]; lamps = []
 for n, i in enumerate(range(8, len(road) - 6, 20)):
     side = 1 if n % 2 else -1; q = road[i] + side * 5.0 * np.array([-T[i, 1], T[i, 0]]); inward = road[i] - q
-    if to_ghat(q[:1], q[1:])[0][0] < 8 or to_base(q[:1], q[1:])[0][0] < 7: continue
+    if to_ghat(q[:1], q[1:])[0][0] < 8 or to_base(q[:1], q[1:])[0][0] < 7 or to_east(q[:1], q[1:])[0][0] < 7: continue
     lamps.append((q[0], sample(H, q[:1], q[1:])[0] - .05, q[1], np.arctan2(inward[0], inward[1])))
 np.array(lamps, "<f4").tofile(os.path.join(OUT, "lamps.bin")); print("lamps", len(lamps), "highest", H.max().round(), "max slope at home", abs(H[(abs(X) < 30) & (abs(Z + 6) < 26)]).max())
 

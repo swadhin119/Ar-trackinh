@@ -1,11 +1,13 @@
 class_name Road
 extends RefCounted
-## The roads that the traffic drives: the ring and the loop through the city, each a closed line of
-## points about 2 m apart. Places are given by `s`, the number of points along the line (with a
-## fraction), and `side`, the metres to the right of its middle. The city's points start at CITY.
+## The roads that the traffic drives: the ring, the loop through Kata Nagar, the highway, Madrid and the
+## desert, each a closed line of points about 2 m apart. Places are given by `s`, the number of points
+## along the line (with a fraction), and `side`, the metres to the right of its middle. The points of
+## each loop start CITY after those of the one before.
 
-const PATHS: Array[String] = ["res://world/terrain/road.bin", "res://world/city/road.bin"]
-const CITY := 10000
+const PATHS: Array[String] = ["res://world/terrain/road.bin", "res://world/city/road.bin", "res://world/lands/highway.bin", "res://world/lands/madrid_road.bin", "res://world/lands/nevada_road.bin"]
+const CITY := 10000  # points of one loop at most
+enum {RING, KATA_NAGAR, HIGHWAY, MADRID, DESERT}
 const HALF_WIDTH := 3.6
 ## Middle of a lane. People drive on the left.
 const LANE := 1.85
@@ -28,9 +30,8 @@ static func _load() -> void:
 		_steps.append(length / points.size())
 
 
-## 0: the ring, 1: the city.
 static func loop_of(s: float) -> int:
-	return 0 if s < CITY / 2.0 else 1
+	return clampi(roundi(s / CITY), 0, PATHS.size() - 1)
 
 
 static func count(loop := 0) -> int:
@@ -67,6 +68,8 @@ static func distances() -> Image:
 static func is_paved(place: Vector3) -> bool:
 	if City.distance(place) == 0.0 or Bridge.carries(place) or MilitaryBase.contains(place):
 		return true
+	if place.x > Terrain.HALF:
+		return Lands.road_distance(place.x, place.z) < HALF_WIDTH + 0.7
 	return absf(distances().get_pixel(clampi(int(place.x + 512.0), 0, 1023), clampi(int(place.z + 512.0), 0, 1023)).r) < HALF_WIDTH + 0.7
 
 
@@ -104,14 +107,25 @@ static func way(from: float, to: float) -> float:
 
 ## The point that is nearest to a place, as `s`, of one loop or (-1) of all.
 static func nearest_s(place: Vector3, only := -1) -> int:
+	const LEAP := 16  # first every 16th point, then all around those that may win
+	var here := flat(place)
+	var least := INF
+	var rough := {}
+	for loop: int in (range(PATHS.size()) if only < 0 else [only]):
+		for i in range(0, count(loop), LEAP):
+			var away := flat(_loops[loop][i]).distance_to(here)
+			rough[loop * CITY + i] = away
+			least = minf(least, away)
 	var best := INF
 	var found := 0
-	for loop: int in (range(PATHS.size()) if only < 0 else [only]):
-		for i in count(loop):
-			var away := flat(_loops[loop][i]).distance_squared_to(flat(place))
-			if away < best:
-				best = away
-				found = loop * CITY + i
+	for i: int in rough:
+		if rough[i] < least + LEAP * 2.2:
+			for k in range(i - LEAP / 2, i + LEAP / 2 + 1):
+				var s := int(around(k)) if k >= 0 else posmod(k, count(0))
+				var away := flat(point(s)).distance_squared_to(here)
+				if away < best:
+					best = away
+					found = s
 	return found
 
 

@@ -78,7 +78,7 @@ func _run() -> void:
 	Input.action_release(&"move_forward")
 	Input.action_release(&"sprint")
 	var held := true
-	for way: Vector3 in [Vector3.LEFT, Vector3.RIGHT, Vector3.FORWARD, Vector3.BACK]:
+	for way: Vector3 in [Vector3.LEFT, Vector3.FORWARD, Vector3.BACK]:
 		hero.global_position = way * 480.0 + Vector3.UP * 600.0
 		var stop := hero.move_and_collide(way * 100.0)
 		held = held and stop and hero.position.length() < 800.0 and absf(hero.position.dot(way)) < 501.0

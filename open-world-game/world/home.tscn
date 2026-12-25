@@ -46,6 +46,16 @@
 [ext_resource type="Script" path="res://vehicles/garage.gd" id="garage"]
 [ext_resource type="Script" path="res://ui/car_menu.gd" id="car_menu"]
 
+[ext_resource type="Script" path="res://world/lands/lands.gd" id="lands"]
+[ext_resource type="Mesh" path="res://world/plants/jungle.obj" id="jungle"]
+[ext_resource type="Mesh" path="res://world/plants/palm.obj" id="palm"]
+[ext_resource type="Mesh" path="res://world/plants/fern.obj" id="fern"]
+[ext_resource type="Mesh" path="res://world/plants/jungle_light.obj" id="jungle_light"]
+[ext_resource type="Mesh" path="res://world/plants/palm_light.obj" id="palm_light"]
+[ext_resource type="Mesh" path="res://world/plants/fern_light.obj" id="fern_light"]
+[ext_resource type="Material" path="res://world/plants/fronds.tres" id="fronds"]
+[ext_resource type="Material" path="res://world/plants/jungle_picture.tres" id="jungle_picture"]
+
 [sub_resource type="ShaderMaterial" id="sky_mat"]
 shader = ExtResource("sky_sh")
 shader_parameter/clouds = ExtResource("clouds")
@@ -178,6 +188,9 @@ script = ExtResource("terrain_gd")
 material = ExtResource("terrain")
 light_material = ExtResource("terrain_light")
 
+[node name="Lands" type="StaticBody3D" parent="."]
+script = ExtResource("lands")
+
 [node name="Plants" type="Node3D" parent="." groups=["plants"]]
 script = ExtResource("plants_gd")
 tree_meshes = Array[Mesh]([ExtResource("broadleaf"), ExtResource("pine")])
@@ -188,11 +201,43 @@ rock_mesh = ExtResource("rock")
 rock_material = ExtResource("rock_mat")
 picture_material = ExtResource("picture")
 
+[node name="LandPlants" type="Node3D" parent="." groups=["plants"]]
+script = ExtResource("plants_gd")
+tree_meshes = Array[Mesh]([ExtResource("broadleaf"), ExtResource("pine")])
+light_tree_meshes = Array[Mesh]([ExtResource("broadleaf_light"), ExtResource("pine_light")])
+tree_materials = Array[ShaderMaterial]([ExtResource("leaves"), ExtResource("needles")])
+bark = ExtResource("bark")
+rock_mesh = ExtResource("rock")
+rock_material = ExtResource("rock_mat")
+picture_material = ExtResource("picture")
+path = "res://world/lands/plants.bin"
+visible_distance = 900.0
+solid_when_near = true
+
+[node name="JunglePlants" type="Node3D" parent="." groups=["plants"]]
+script = ExtResource("plants_gd")
+tree_meshes = Array[Mesh]([ExtResource("jungle"), ExtResource("palm"), ExtResource("fern")])
+light_tree_meshes = Array[Mesh]([ExtResource("jungle_light"), ExtResource("palm_light"), ExtResource("fern_light")])
+tree_materials = Array[ShaderMaterial]([ExtResource("leaves"), ExtResource("fronds"), ExtResource("fronds")])
+bark = ExtResource("bark")
+picture_material = ExtResource("jungle_picture")
+path = "res://world/lands/jungle.bin"
+visible_distance = 520.0
+soft_kinds_from = 2
+solid_when_near = true
+
 [node name="StreetLamps" type="Node3D" parent="."]
 script = ExtResource("lamps_gd")
 mesh = ExtResource("lamp")
 metal = SubResource("lamp_metal")
 glow = SubResource("lamp_glow")
+
+[node name="LandLamps" type="Node3D" parent="."]
+script = ExtResource("lamps_gd")
+mesh = ExtResource("lamp")
+metal = SubResource("lamp_metal")
+glow = SubResource("lamp_glow")
+path = "res://world/lands/lamps.bin"
 
 [node name="Path" type="MeshInstance3D" parent="."]
 position = Vector3(-2.05, 0, -3.2)
@@ -237,6 +282,10 @@ position = Vector3(0, 0, -15)
 
 [node name="Village" type="Node3D" parent="."]
 script = ExtResource("village")
+
+[node name="LandVillage" type="Node3D" parent="."]
+script = ExtResource("village")
+path = "res://world/lands/houses.bin"
 
 [node name="Garden" type="StaticBody3D" parent="."]
 script = ExtResource("merge")

@@ -11,11 +11,16 @@ uniform sampler2D ground_map : source_color, filter_linear_mipmap, repeat_disabl
 // Real shadows reach this far; 0 without them.
 uniform float shadow_distance = 45.0;
 
+// The hill above the tunnel has its own heights.
+uniform bool is_lifted = true;
+
 varying highp vec3 world;
 
 void vertex() {
 	float skirt = VERTEX.y;
-	VERTEX.y = texelFetch(heights, ivec2(round((VERTEX.xz + 512.0) / 2.0)), 0).r + skirt * 5.0;
+	if (is_lifted) {
+		VERTEX.y = texelFetch(heights, ivec2(round((VERTEX.xz + 512.0) / 2.0)), 0).r + skirt * 5.0;
+	}
 	// Under the city and the street before the bridge the ground makes room for theirs (AREA in world/city/city.gd).
 	vec2 in_city = abs(VERTEX.xz - vec2(30.0, -256.0)) - vec2(156.0, 96.0);
 	vec2 in_avenue = abs(VERTEX.xz - vec2(56.0, 14.0)) - vec2(8.0, 7.0);

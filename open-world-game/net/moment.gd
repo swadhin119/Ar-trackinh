@@ -103,4 +103,4 @@ static func take_transform(from: StreamPeerBuffer) -> Transform3D:
 
 
 static func is_sane(where: Vector3) -> bool:
-	return where.is_finite() and where.length() < 3000.0
+	return where.is_finite() and where.length() < 4500.0

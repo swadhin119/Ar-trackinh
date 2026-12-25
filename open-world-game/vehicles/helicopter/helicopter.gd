@@ -21,8 +21,9 @@ const LEAN_BACK := 0.28
 const LEAN_SIDE := 0.58
 const TURN := 1.3  # radians per second
 const DRAG := Vector3(0.009, 0.002, 0.0009)  # across, up, along; times speed squared
-const CEILING := 230.0
-const EDGE := 455.0  # from here on the wind pushes it back into the world
+const CEILING := 320.0
+## Outside of this (x, z) the wind pushes it back into the world.
+const EDGE := Rect2(-455.0, -967.0, 3982.0, 1934.0)
 const HARD := 7.0  # m/s lost at once that break it
 const REPAIR := 6.0  # seconds
 const VISIBLE_DISTANCE := 480.0
@@ -394,9 +395,15 @@ func _integrate_forces(state: PhysicsDirectBodyState3D) -> void:
 ## The world ends somewhere: a growing wind keeps it inside.
 func _hold_in_world(state: PhysicsDirectBodyState3D, delta: float) -> void:
 	for axis: int in [0, 2]:
-		var out := absf(state.transform.origin[axis]) - EDGE
+		var at := state.transform.origin[axis]
+		var low := EDGE.position.x if axis == 0 else EDGE.position.y
+		var high := EDGE.end.x if axis == 0 else EDGE.end.y
+		if axis == 2 and state.transform.origin.x < Terrain.HALF:  # the valley is narrower
+			low = -455.0
+			high = 455.0
+		var out := maxf(low - at, at - high)
 		if out > 0.0:
-			var outward := signf(state.transform.origin[axis])
+			var outward := 1.0 if at > high else -1.0
 			state.linear_velocity[axis] -= outward * out * 0.9 * delta
 			if state.linear_velocity[axis] * outward > 0.0:
 				state.linear_velocity[axis] *= exp(-0.12 * out * delta)

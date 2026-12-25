@@ -1,24 +1,32 @@
 class_name Terrain
 extends StaticBody3D
-## The ground of the open world: 1024 x 1024 m around the origin, made by tools/build_world.py.
+## The ground of the valley: 1024 x 1024 m around the origin, made by tools/build_world.py. East of it
+## the ground is that of Lands; height_at() knows both.
 ## The graphics card lifts flat grids to the height map, so nothing has to be built while loading.
 
 const HALF := 512.0
 const STEP := 2.0
 const POINTS := 513
 const CHUNK := 128.0
-## The player cannot get past this distance from the middle.
+## The player cannot get past this distance from the middle, except to the east.
 const BORDER := 500.0
 const DIR := "res://world/terrain/"
 
 var heights: PackedFloat32Array
 var height_texture: ImageTexture
+var lands: Lands
 
 @export var material: ShaderMaterial
 ## Cheaper look-alike for the far ground, and for all of it on weak phones.
 @export var light_material: ShaderMaterial
 
+## The chunks. Hidden far away in the lands.
+var _ground := Node3D.new()
 var _levels: Array[Array] = [[], [], []]
+
+
+func show_ground(on: bool) -> void:
+	_ground.visible = on
 
 
 func _enter_tree() -> void:
@@ -41,6 +49,8 @@ static func load_floats(path: String) -> PackedFloat32Array:
 
 ## Height of the ground at a place, on the same triangles that are drawn and collided with.
 func height_at(x: float, z: float) -> float:
+	if x > HALF and lands:
+		return lands.height_at(x, z)
 	var u := clampf((x + HALF) / STEP, 0.0, POINTS - 1.001)
 	var v := clampf((z + HALF) / STEP, 0.0, POINTS - 1.001)
 	var i := int(u) + int(v) * POINTS
@@ -57,6 +67,8 @@ func height_at(x: float, z: float) -> float:
 
 ## Distances at which the ground gets coarser.
 func set_detail(near: float, far: float) -> void:
+	if lands:
+		lands.set_detail(near, far)
 	var ends := [near, far, 0.0]
 	for level in 3:
 		for chunk: MeshInstance3D in _levels[level]:
@@ -68,8 +80,9 @@ func set_detail(near: float, far: float) -> void:
 func set_look(full: bool, shadow_distance: float) -> void:
 	for chunk: MeshInstance3D in _levels[0]:
 		chunk.material_override = material if full else light_material
-	for each: ShaderMaterial in [material, light_material]:
-		each.set_shader_parameter(&"shadow_distance", shadow_distance)
+	for each: ShaderMaterial in [material, light_material, lands.material if lands else null]:
+		if each:
+			each.set_shader_parameter(&"shadow_distance", shadow_distance)
 
 
 func _physics_process(_delta: float) -> void:
@@ -94,19 +107,26 @@ func _add_collision() -> void:
 	shape.shape = map
 	shape.scale = Vector3.ONE * STEP
 	add_child(shape)
+	add_child(make_border([
+		AABB(Vector3(-BORDER - 4.0, -100.0, -HALF), Vector3(4.0, 900.0, HALF * 2.0)),
+		AABB(Vector3(-HALF, -100.0, -BORDER - 4.0), Vector3(HALF * 2.0, 900.0, 4.0)),
+		AABB(Vector3(-HALF, -100.0, BORDER), Vector3(HALF * 2.0, 900.0, 4.0))]))
+
+
+static func make_border(boxes: Array[AABB]) -> StaticBody3D:
 	var border := StaticBody3D.new()
 	border.collision_layer = 2  # ignored by the camera
-	for side in 4:
+	for box in boxes:
 		var wall := CollisionShape3D.new()
-		var plane := WorldBoundaryShape3D.new()
-		plane.plane = Plane(Vector3.FORWARD.rotated(Vector3.UP, side * PI / 2.0), -BORDER)
-		wall.shape = plane
+		wall.shape = BoxShape3D.new()
+		wall.shape.size = box.size
+		wall.position = box.get_center()
 		border.add_child(wall)
-	add_child(border)
+	return border
 
 
 func _add_chunks() -> void:
-	var grids := [_grid(64), _grid(32), _grid(16)]
+	var grids := [make_grid(64, CHUNK), make_grid(32, CHUNK), make_grid(16, CHUNK)]
 	var per_side := int(HALF * 2.0 / CHUNK)
 	var points := int(CHUNK / STEP)
 	for cz in per_side:
@@ -126,12 +146,13 @@ func _add_chunks() -> void:
 				chunk.custom_aabb = AABB(Vector3(0.0, low - 6.0, 0.0), Vector3(CHUNK, high - low + 12.0, CHUNK))
 				chunk.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 				_levels[level].append(chunk)
-				add_child(chunk)
+				_ground.add_child(chunk)
+	add_child(_ground)
 	set_detail(160.0, 340.0)
 
 
 ## A flat square with a skirt (y = -1) around it that hides gaps between levels of detail.
-func _grid(cells: int) -> ArrayMesh:
+static func make_grid(cells: int, size_: float) -> ArrayMesh:
 	var vertices := PackedVector3Array()
 	var indices := PackedInt32Array()
 	var size := cells + 3
@@ -140,7 +161,7 @@ func _grid(cells: int) -> ArrayMesh:
 			var x := clampi(i - 1, 0, cells)
 			var z := clampi(j - 1, 0, cells)
 			var skirt := x != i - 1 or z != j - 1
-			vertices.append(Vector3(x * CHUNK / cells, -1.0 if skirt else 0.0, z * CHUNK / cells))
+			vertices.append(Vector3(x * size_ / cells, -1.0 if skirt else 0.0, z * size_ / cells))
 	for j in size - 1:
 		for i in size - 1:
 			var a := j * size + i

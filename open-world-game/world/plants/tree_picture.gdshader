@@ -7,7 +7,8 @@ uniform sampler2D albedo : source_color, filter_linear_mipmap, repeat_disable;
 uniform sampler2D normals : filter_linear_mipmap, repeat_disable;
 uniform float near_distance = 45.0;
 // Width and height of the baked square in metres; it starts 0.3 m under the ground.
-const float SIZE = 12.4;
+uniform vec4 sizes = vec4(12.4);  // per kind
+uniform float rows = 2.0;
 
 varying flat vec3 right;
 varying flat vec3 back;
@@ -25,9 +26,9 @@ void vertex() {
 	float view = mod(round((atan(back.x, back.z) - INSTANCE_CUSTOM.y) / 1.5707963), 4.0);
 	// Collapses to nothing while the real model stands there.
 	float shown = gone >= 1.0 ? 0.0 : 1.0;
-	VERTEX = origin + shown * size * SIZE * ((UV.x - 0.5) * right + (1.0 - UV.y) * vec3(0.0, 1.0, 0.0))
+	VERTEX = origin + shown * size * sizes[int(INSTANCE_CUSTOM.x + 0.5)] * ((UV.x - 0.5) * right + (1.0 - UV.y) * vec3(0.0, 1.0, 0.0))
 			- vec3(0.0, 0.3 * size, 0.0);
-	UV = (vec2(view, INSTANCE_CUSTOM.x) + mix(vec2(0.004), vec2(0.996), UV)) * vec2(0.25, 0.5);
+	UV = (vec2(view, INSTANCE_CUSTOM.x) + mix(vec2(0.004), vec2(0.996), UV)) * vec2(0.25, 1.0 / rows);
 	tint = encode(mix(vec3(0.8, 0.9, 0.8), vec3(1.2, 1.08, 0.85), INSTANCE_CUSTOM.z));
 }
 

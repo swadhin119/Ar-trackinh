@@ -1,7 +1,7 @@
 extends Node3D
 ## Street lamps along the road. The DayNight cycle switches them on through `night`.
 
-const PATH := "res://world/terrain/lamps.bin"
+@export_file var path := "res://world/terrain/lamps.bin"
 
 @export var mesh: Mesh
 @export var metal: Material
@@ -22,10 +22,12 @@ var _lights: Array[SpotLight3D] = []
 func _ready() -> void:
 	add_to_group(&"night_lights")
 	physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
-	var data := Terrain.load_floats(PATH)
+	var data := Terrain.load_floats(path)
 	var shape := CylinderShape3D.new()
 	shape.radius = 0.1
 	shape.height = 5.0
+	if data.is_empty():
+		return
 	var body := StaticBody3D.new()
 	body.collision_layer = 2  # ignored by the camera
 	add_child(body)

@@ -1,0 +1,12 @@
+[gd_resource type="ShaderMaterial" format=3]
+
+[ext_resource type="Shader" path="res://world/plants/tree_picture.gdshader" id="s"]
+[ext_resource type="Texture2D" path="res://world/plants/textures/jungle_pictures.png" id="albedo"]
+[ext_resource type="Texture2D" path="res://world/plants/textures/jungle_pictures_normal.png" id="normals"]
+
+[resource]
+shader = ExtResource("s")
+shader_parameter/albedo = ExtResource("albedo")
+shader_parameter/normals = ExtResource("normals")
+shader_parameter/sizes = Vector4(17, 11, 3.4, 12.4)
+shader_parameter/rows = 3.0

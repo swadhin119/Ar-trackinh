@@ -289,4 +289,5 @@ if __name__ == "__main__":
     for name in sys.argv[2:] or [*VEHICLES, "heli", "rafale"]:
         if name == "heli": aircraft(sys.argv[1], name, "vehicles/helicopter/aw249", (12500, 1700, 500), 2048, [((0, 1.8, 0), lambda lo, hi, mid: (lo[:, 1] > 1.6) & (np.hypot(mid[:, 0], mid[:, 2]) < 5)), ((-.35, 1.1, -9.16), lambda lo, hi, mid: (hi[:, 0] < -.04) & (lo[:, 0] < -.3) & (np.hypot(mid[:, 1] - 1.1, mid[:, 2] + 9.16) < 1.1))])
         elif name == "rafale": aircraft(sys.argv[1], name, "world/base/rafale", (9000,), 1024, [])
+        elif name == "f15": aircraft(sys.argv[1], name, "world/lands/f15", (7000,), 1024, [])
         else: car(sys.argv[1], name, VEHICLES[name])

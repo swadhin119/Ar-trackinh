@@ -1,7 +1,7 @@
 class_name Village
 extends Node3D
 ## The houses along the road. Models and solid parts come from tools/build_village.py, positions
-## from tools/build_world.py. One can walk into every house and up to the flat roofs.
+## from tools/build_world.py and tools/build_lands.py. One can walk into every house and up to the flat roofs.
 
 const DIR := "res://world/village/"
 const MATERIALS := "res://world/house/materials/"
@@ -14,6 +14,8 @@ const VISIBLE_DISTANCE := 420.0
 const INSIDE_DISTANCE := 38.0  # behind the dark windows nobody misses it from farther away
 const DOOR_RANGE := 1.7
 const DOOR_ANGLE := deg_to_rad(-100.0)
+
+@export_file var path := DIR + "houses.bin"
 
 ## 0 by day, 1 at night: windows shine and lamps are bright.
 var night := 0.0:
@@ -45,7 +47,7 @@ func _ready() -> void:
 	_window.emission_enabled = true
 	_window.emission = Color(1.0, 0.68, 0.32)
 	_designs = JSON.parse_string(FileAccess.get_file_as_string(DIR + "village.bin"))
-	places = Terrain.load_floats(DIR + "houses.bin")
+	places = Terrain.load_floats(path)
 	for i in range(0, places.size(), FLOATS):
 		_add_house(places.slice(i, i + FLOATS))
 	night = 0.0
@@ -177,6 +179,8 @@ func _add_door(house: Node3D, data: Dictionary) -> void:
 
 ## Doors open by themselves for anybody on foot.
 func _physics_process(delta: float) -> void:
+	if not visible:
+		return
 	var people := get_tree().get_nodes_in_group(&"people")
 	for door in _doors:
 		var near := false

@@ -186,9 +186,12 @@ func _keep_up() -> void:
 ## A new ride somewhere on the road where nobody sees it appear, or null.
 func _free_spot(center: Vector3) -> Ride:
 	var camera := get_viewport().get_camera_3d()
-	var loop := Road.loop_of(Road.nearest_s(center))
+	var here := Road.nearest_s(center)
+	var loop := Road.loop_of(here)
 	for attempt in 12:
 		var i := loop * Road.CITY + randi() % Road.count(loop)
+		if loop >= Road.HIGHWAY:  # long roads: not far from here
+			i = int(Road.around(here + randi_range(20, 115) * (1 if randf() < 0.5 else -1)))
 		var place := Road.point(i)
 		var away := place.distance_to(center)
 		var seen := camera != null and (place - camera.global_position).dot(-camera.global_basis.z) > 0.0
@@ -389,9 +392,10 @@ func _place(ride: Ride, delta: float) -> void:
 	var middle := Road.at(ride.s, ride.side)
 	var front := Vector3(sin(yaw), 0.0, cos(yaw)) * ride.car.model.size.z * 0.32
 	var right := front.cross(Vector3.UP).normalized() * ride.car.model.size.x * 0.4
+	var on_deck := middle.y > Lands.DECK - 0.1 and Road.loop_of(ride.s) == Road.DESERT
 	var ends: Array[Vector3] = []
 	for corner: Vector3 in [middle + front, middle - front, middle + right, middle - right]:
-		ends.append(Vector3(corner.x, _terrain.height_at(corner.x, corner.z), corner.z))
+		ends.append(Vector3(corner.x, middle.y + 0.06 if on_deck else _terrain.height_at(corner.x, corner.z), corner.z))
 	var nose := (ends[0] - ends[1]).normalized()
 	var up := (ends[2] - ends[3]).cross(nose).normalized()
 	middle.y = (ends[0].y + ends[1].y) / 2.0

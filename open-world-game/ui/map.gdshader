@@ -10,14 +10,43 @@ uniform highp sampler2D heights : filter_nearest, repeat_disable;
 uniform vec4 lake;         // x, z, reach, water level
 uniform float river = -7.0; // water level
 uniform bool is_round = true;
+uniform float aspect = 1.0; // width to height
+// The lands beyond the tunnel.
+uniform sampler2D ground2 : filter_linear_mipmap;
+uniform sampler2D road_distance2 : filter_linear;
+uniform highp sampler2D heights2 : filter_nearest, repeat_disable;
+uniform vec4 lake2;        // x, z, reach, water level
+uniform vec2 river2;       // water levels: reservoir, river
+
+vec3 lands(vec2 place, float px) {
+	vec2 uv = (place - vec2(512.0, -1024.0)) / vec2(3072.0, 2048.0);
+	vec4 baked = texture(ground2, uv);
+	vec3 color = mix(baked.rgb * 1.15, vec3(0.5), 0.1);
+	float level = -1e3;
+	if (length(place - lake2.xy) < lake2.z * 1.4) {
+		level = lake2.w;
+	} else if (abs(place.x - 2745.0) < 280.0 && place.y < -65.0) {
+		level = place.y > -330.0 ? river2.x : river2.y;
+	}
+	color = mix(color, vec3(0.2, 0.45, 0.62), smoothstep(0.0, 0.3, level - texture(heights2, uv).r));
+	float away = texture(road_distance2, uv).r;
+	if (abs(place.x - 2743.0) < 199.0) {  // the bridge of the desert
+		vec2 way = place - vec2(2550.6, -558.5);
+		float t = clamp(dot(way, vec2(384.0, -95.0)) / dot(vec2(384.0, -95.0), vec2(384.0, -95.0)), 0.0, 1.0);
+		away = min(away, length(way - vec2(384.0, -95.0) * t));
+	}
+	float width = max(3.6, px * 1.9);
+	color = mix(color, vec3(0.12), smoothstep(width + 1.2 * px, width, away - 1.4 * px));
+	return mix(color, vec3(0.86, 0.85, 0.8), smoothstep(width + 0.5 * px, width - 0.5 * px, away));
+}
 
 void fragment() {
-	vec2 p = UV * 2.0 - 1.0;
+	vec2 p = (UV * 2.0 - 1.0) * vec2(aspect, 1.0);
 	float s = sin(-turn);
 	float c = cos(-turn);
 	vec2 place = center + vec2(p.x * c - p.y * s, p.x * s + p.y * c) * reach;
 	vec2 uv = (place + 512.0) / 1024.0;
-	float px = fwidth(p.x) * reach;
+	float px = fwidth(p.y) * reach;
 	vec4 baked = texture(ground, uv);
 	vec3 color = mix(baked.rgb * mix(0.6, 1.0, baked.a) * 1.5, vec3(0.5), 0.12);
 	vec2 off = abs(place - lake.xy);
@@ -48,7 +77,9 @@ void fragment() {
 	float wall = max(yard.x, yard.y);
 	color = mix(color, vec3(0.52, 0.55, 0.42), smoothstep(px, 0.0, wall));
 	color = mix(color, vec3(0.25, 0.3, 0.15), smoothstep(px * 2.0, px, abs(wall)));
-	if (any(lessThan(uv, vec2(0.0))) || any(greaterThan(uv, vec2(1.0)))) {
+	if (place.x > 512.0 && place.x < 3584.0 && abs(place.y) < 1024.0) {
+		color = lands(place, px);
+	} else if (any(lessThan(uv, vec2(0.0))) || any(greaterThan(uv, vec2(1.0)))) {
 		color = vec3(0.13, 0.15, 0.17);
 	}
 	float alpha = 1.0;

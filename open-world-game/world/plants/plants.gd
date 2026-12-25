@@ -4,26 +4,31 @@ extends Node3D
 ## flat pictures that always face the camera. The two cross-fade around `near_distance`.
 
 const CELL := 128.0
-const PATH := "res://world/terrain/plants.bin"
 const FLOATS := 6  # x, y, z, turn, scale, kind
-const TREE_KINDS := 2
-const ROCK := 2
 const FADE := 5.0
 const REFRESH := 4.0  # metres the camera moves between two picks
 const TREE_LAYER := 2  # solid for characters, ignored by the camera
 const VISUAL_LAYER := 2  # lets lamps inside houses leave out the trees
 
+@export_file var path := "res://world/terrain/plants.bin"
+## Beyond this distance not even their pictures are drawn; 0: no end.
+@export var visible_distance := 0.0
+## Trunks and rocks become solid only around the player.
+@export var solid_when_near := false
 @export var tree_meshes: Array[Mesh] = []
 ## Fewer, larger leaves: for weak phones, and to cast the shadows of the full trees.
 @export var light_tree_meshes: Array[Mesh] = []
 @export var tree_materials: Array[ShaderMaterial] = []
 @export var bark: Material
+## Kinds from here on are not solid.
+@export var soft_kinds_from := 100
 @export var rock_mesh: Mesh
 @export var rock_material: Material
 @export var picture_material: ShaderMaterial
 
 var near_distance := 45.0
 
+var _kinds := 2  # of trees; the kind after them is rock
 var _data: PackedFloat32Array
 ## Cell -> indices of the trees in it
 var _trees := {}
@@ -33,19 +38,23 @@ var _shadows: Array[MultiMeshInstance3D] = []
 var _models: Array[Array] = []
 var _rocks: Array[MultiMeshInstance3D] = []
 var _picked_at := Vector3.INF
+var _trunk := CylinderShape3D.new()
+var _stone: Shape3D
+var _waiting: Array[Array] = []  # [cell, indices, are they rocks]
 
 
 func _ready() -> void:
 	physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
-	_data = Terrain.load_floats(PATH)
+	_kinds = tree_meshes.size()
+	_data = Terrain.load_floats(path)
 	var rocks := {}
 	for i in _data.size() / FLOATS:
 		var cell := _cell(_data[i * FLOATS], _data[i * FLOATS + 2])
-		var group: Dictionary = rocks if int(_data[i * FLOATS + 5]) == ROCK else _trees
+		var group: Dictionary = rocks if int(_data[i * FLOATS + 5]) == _kinds else _trees
 		if not group.has(cell):
 			group[cell] = PackedInt32Array()
 		group[cell].append(i)
-	for kind in TREE_KINDS:
+	for kind in _kinds:
 		_models.append([_prepare(tree_meshes[kind], kind), _prepare(light_tree_meshes[kind], kind)])
 		_near.append(_add_many(_models[kind][0], PackedInt32Array()))
 		_shadows.append(_add_many(_models[kind][1], PackedInt32Array()))
@@ -61,25 +70,27 @@ func _ready() -> void:
 		var far := _add_many(quad, _trees[cell])
 		far.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		far.custom_aabb = _bounds(_trees[cell], 14.0)
+		if visible_distance > 0.0:
+			far.visibility_range_end = visible_distance
 	for cell: Vector2i in rocks:
 		var many := _add_many(rock_mesh, rocks[cell])
 		many.material_override = rock_material
 		many.custom_aabb = _bounds(rocks[cell], 4.0)
 		_rocks.append(many)
-	_add_collision(rocks)
+	_add_solids(rocks)
 	set_near_distance(near_distance)
 
 
 func _prepare(source: Mesh, kind: int) -> ArrayMesh:
 	var mesh := source.duplicate() as ArrayMesh
 	for surface in mesh.get_surface_count():
-		mesh.surface_set_material(surface, bark if mesh.surface_get_name(surface) == "bark" else tree_materials[kind])
+		mesh.surface_set_material(surface, bark if mesh.surface_get_name(surface) == "bark" else (tree_materials[1] if mesh.surface_get_name(surface) == "fronds" else tree_materials[kind]))
 	return mesh
 
 
 ## `full` trees have all their leaves. Without real shadows nothing is spent on casting them.
 func set_look(full: bool, shadows: bool) -> void:
-	for kind in TREE_KINDS:
+	for kind in _kinds:
 		_near[kind].multimesh.mesh = _models[kind][0 if full else 1]
 		_shadows[kind].visible = shadows
 	_picked_at = Vector3.INF
@@ -99,12 +110,17 @@ func _process(_delta: float) -> void:
 	var camera := get_viewport().get_camera_3d()
 	if camera and camera.global_position.distance_to(_picked_at) > REFRESH:
 		_picked_at = camera.global_position
-		_pick()
+		if visible_distance == 0.0 or _picked_at.x > Terrain.HALF - 100.0:
+			_pick()
+	if _waiting and _picked_at.is_finite():
+		_add_near_solids()
 
 
 func _pick() -> void:
 	var reach := near_distance + FADE + REFRESH
-	var picked: Array[PackedInt32Array] = [PackedInt32Array(), PackedInt32Array()]
+	var picked: Array[PackedInt32Array] = []
+	for kind in _kinds:
+		picked.append(PackedInt32Array())
 	var from := _cell(_picked_at.x - reach, _picked_at.z - reach)
 	var to := _cell(_picked_at.x + reach, _picked_at.z + reach)
 	for z in range(from.y, to.y + 1):
@@ -114,7 +130,7 @@ func _pick() -> void:
 				var place := Vector3(_data[o], _data[o + 1], _data[o + 2])
 				if place.distance_squared_to(_picked_at) < reach * reach:
 					picked[int(_data[o + 5])].append(i)
-	for kind in TREE_KINDS:
+	for kind in _kinds:
 		_fill(_near[kind].multimesh, picked[kind])
 		if _shadows[kind].visible:
 			_fill(_shadows[kind].multimesh, picked[kind])
@@ -123,7 +139,10 @@ func _pick() -> void:
 
 
 func near_count() -> int:
-	return _near[0].multimesh.instance_count + _near[1].multimesh.instance_count
+	var sum := 0
+	for many in _near:
+		sum += many.multimesh.instance_count
+	return sum
 
 
 func _cell(x: float, z: float) -> Vector2i:
@@ -185,19 +204,37 @@ func _place(i: int) -> Vector3:
 	return Vector3(_data[i * FLOATS], _data[i * FLOATS + 1], _data[i * FLOATS + 2])
 
 
-func _add_collision(rocks: Dictionary) -> void:
-	var trunk := CylinderShape3D.new()
-	trunk.radius = 0.3
-	trunk.height = 5.0
-	var stone := rock_mesh.create_convex_shape(true, false)
+func _add_solids(rocks: Dictionary) -> void:
+	_trunk.radius = 0.3
+	_trunk.height = 5.0
+	if rock_mesh:
+		_stone = rock_mesh.create_convex_shape(true, false)
 	for group: Dictionary in [_trees, rocks]:
 		for cell: Vector2i in group:
-			var body := StaticBody3D.new()
-			body.collision_layer = 1 if group == rocks else 1 << (TREE_LAYER - 1)
-			body.set_meta(&"shapes", [trunk, stone])  # keeps them alive
-			add_child(body)
-			for i: int in group[cell]:
-				var place := Transform3D(Basis(), _place(i) + Vector3.UP * 2.4)
-				if group == rocks:
-					place = Transform3D(Basis(Vector3.UP, _data[i * FLOATS + 3]).scaled(Vector3.ONE * _data[i * FLOATS + 4]), _place(i))
-				PhysicsServer3D.body_add_shape(body.get_rid(), (stone if group == rocks else trunk).get_rid(), place)
+			if solid_when_near:
+				_waiting.append([cell, group[cell], group == rocks])
+			else:
+				_add_solid(group[cell], group == rocks)
+
+
+func _add_solid(indices: PackedInt32Array, are_rocks: bool) -> void:
+	var body := StaticBody3D.new()
+	body.collision_layer = 1 if are_rocks else 1 << (TREE_LAYER - 1)
+	add_child(body)
+	for i in indices:
+		if not are_rocks and int(_data[i * FLOATS + 5]) >= soft_kinds_from:
+			continue
+		var place := Transform3D(Basis(), _place(i) + Vector3.UP * 2.4)
+		if are_rocks:
+			place = Transform3D(Basis(Vector3.UP, _data[i * FLOATS + 3]).scaled(Vector3.ONE * _data[i * FLOATS + 4]), _place(i))
+		PhysicsServer3D.body_add_shape(body.get_rid(), (_stone if are_rocks else _trunk).get_rid(), place)
+
+
+## One cell per call, so that nothing stutters.
+func _add_near_solids() -> void:
+	for i in _waiting.size():
+		var middle: Vector2 = (Vector2(_waiting[i][0]) + Vector2(0.5, 0.5)) * CELL
+		if middle.distance_to(Vector2(_picked_at.x, _picked_at.z)) < CELL * 1.8:
+			_add_solid(_waiting[i][1], _waiting[i][2])
+			_waiting.remove_at(i)
+			return

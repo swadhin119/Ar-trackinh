@@ -1,0 +1,361 @@
+class_name Lands
+extends StaticBody3D
+## Everything beyond the tunnel: 3072 x 2048 m east of the valley with an airport, Madrid, a desert and a
+## jungle. Made by tools/build_lands.py. What stands on it is brought by Region nodes, piece by piece.
+## While the player is in one half of the world, the other is hidden, so that size costs nothing.
+
+const DIR := "res://world/lands/"
+const CORNER := Vector2(512.0, -1024.0)
+const SIZE := Vector2(3072.0, 2048.0)
+const STEP := 4.0
+const COLUMNS := 769
+const ROWS := 513
+const CHUNK := 256.0
+## The origins of the models they are made of, as in tools/build_lands.py.
+const MADRID := Vector3(1180.0, 13.0, -480.0)
+const DESERT := Vector3(2750.0, 24.0, -520.0)
+## As in tools/build_places.py.
+const AIRPORT := Vector3(1300.0, 9.0, 600.0)
+const JUNGLE := Vector3(2820.0, 19.0, 650.0)
+const TILE := 256  # cells per side of a piece of the collision shape
+const BORDER := 14.0
+## West of this the lands are hidden from people on the ground, and east of `VALLEY_ENDS` the valley.
+const LANDS_BEGIN := 345.0
+const VALLEY_ENDS := 1150.0
+## Up here one sees over the mountains between them.
+const HIGH := 110.0
+## Parts of the valley that cannot be seen from here. Others look after themselves.
+const VALLEY: Array[NodePath] = [^"../Plants", ^"../Lake", ^"../River", ^"../Bridge", ^"../House", ^"../Garden", ^"../Path", ^"../StreetLamps", ^"../MountainRoad", ^"../Village"]
+
+## They belong to the lands and are hidden with them.
+const LANDS: Array[NodePath] = [^"../LandPlants", ^"../JunglePlants", ^"../LandLamps", ^"../LandVillage"]
+const DECK := 52.3  # height of the bridge in the desert
+
+enum Place {LAKE_X, LAKE_Z, LAKE_RADIUS, LAKE_LEVEL, RESERVOIR, RIVER, AIRPORT, CAMP_X, CAMP_Z, CAMP_Y, HUTS_X, HUTS_Z, HUTS_Y, TRAIL}
+
+static var _road: Image
+static var _places: PackedFloat32Array
+
+var heights: PackedFloat32Array
+var height_texture: ImageTexture
+var material := ShaderMaterial.new()
+
+var _levels: Array[Array] = [[], [], []]
+var _shown := Node3D.new()  # ground, water
+
+
+static func place(which: Place) -> float:
+	if _places.is_empty():
+		_places = Terrain.load_floats(DIR + "places.bin")
+	return _places[which]
+
+
+static func camp() -> Vector3:
+	return Vector3(place(Place.CAMP_X), place(Place.CAMP_Y), place(Place.CAMP_Z))
+
+
+static func huts() -> Vector3:
+	return Vector3(place(Place.HUTS_X), place(Place.HUTS_Y), place(Place.HUTS_Z))
+
+
+static func contains(where: Vector3) -> bool:
+	return where.x > CORNER.x
+
+
+static func road_image() -> Image:
+	if _road == null:
+		_road = Image.create_from_data(1536, 1024, false, Image.FORMAT_RGH, FileAccess.get_file_as_bytes(DIR + "road_distance.bin"))
+	return _road
+
+
+## Metres to the middle of the nearest paved road; 20 stands for all that is farther.
+static func road_distance(x: float, z: float) -> float:
+	var at := (Vector2(x, z) - CORNER) / 2.0
+	return absf(road_image().get_pixel(clampi(int(at.x), 0, 1535), clampi(int(at.y), 0, 1023)).r)
+
+
+func _enter_tree() -> void:
+	physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
+	heights = Terrain.load_floats(DIR + "heights.bin")
+	height_texture = ImageTexture.create_from_image(
+			Image.create_from_data(COLUMNS, ROWS, false, Image.FORMAT_RF, heights.to_byte_array()))
+	material.shader = preload("res://world/lands/lands.gdshader")
+	for parameter: Array in [[&"heights", height_texture], [&"road_distance", ImageTexture.create_from_image(road_image())],
+			[&"normals", load(DIR + "normals.png")], [&"ground_map", load(DIR + "ground_map.png")],
+			[&"grass", load("res://world/house/textures/grass.jpg")], [&"dirt", load("res://world/terrain/textures/dirt.jpg")],
+			[&"asphalt", load("res://world/terrain/textures/asphalt.jpg")]]:
+		material.set_shader_parameter(parameter[0], parameter[1])
+	_add_collision()
+	_add_chunks()
+	_add_tunnel()
+	_add_deck()
+	add_child(_shown)
+	var terrain: Terrain = get_tree().get_first_node_in_group(&"terrain")
+	terrain.lands = self
+
+
+func _ready() -> void:
+	_add_water(Vector2(place(Place.LAKE_X), place(Place.LAKE_Z)), Vector2.ONE * place(Place.LAKE_RADIUS) * 2.8, place(Place.LAKE_LEVEL))
+	_add_water(Vector2(2730.0, -190.0), Vector2(560.0, 250.0), place(Place.RESERVOIR))
+	_add_water(Vector2(2745.0, -660.0), Vector2(230.0, 720.0), place(Place.RIVER))
+	var inside := Terrain.load_floats("res://world/terrain/tunnel.bin")
+	for each: Array in [["tunnel", Vector3(inside[0], inside[1], 300.0), 420.0, 320.0, 0.0], ["madrid", MADRID, 900.0, 900.0, 1.0], ["nevada", DESERT, 1100.0, 330.0, 0.0],
+			["airport", AIRPORT, 1100.0, 300.0, 0.0], ["jungle", JUNGLE, 800.0, 200.0, 0.0]]:
+		var region := Region.new()
+		region.name = (each[0] as String).capitalize()
+		region.file = each[0]
+		region.position = each[1]
+		region.load_at = each[2]
+		region.near_view = each[3]
+		region.lights_up = each[4]
+		if region.file == "airport":
+			region.guests = _planes()
+		add_child(region)
+
+
+func _planes() -> Array[Array]:
+	var solid: Array[AABB] = [AABB(Vector3(-3.4, 2.6, -34.0), Vector3(6.8, 7.0, 66.0)), AABB(Vector3(-28.0, 4.4, -4.0), Vector3(56.0, 1.6, 14.0)),
+			AABB(Vector3(-3.0, 0.0, -2.0), Vector3(6.0, 4.0, 8.0)), AABB(Vector3(-0.7, 0.0, -27.0), Vector3(1.4, 4.0, 1.6))]
+	var planes: Array[Array] = []
+	for each: Vector3 in [Vector3(-110.0, 0.0, -57.0), Vector3(-30.0, 0.0, -57.0), Vector3(130.0, 0.0, -57.0)]:
+		planes.append([DIR + "airliner.glb", Transform3D(Basis(), each), solid, 1300.0])
+	planes.append([DIR + "airliner.glb", Transform3D(Basis(Vector3.UP, -PI / 2.0), Vector3(-330.0, 0.0, 120.0)), solid, 1300.0])
+	planes.append([DIR + "f15.glb", Transform3D(Basis(Vector3.UP, PI), Vector3(270.0, 0.0, -128.0)), [AABB(Vector3(-1.6, 0.8, -9.0), Vector3(3.2, 2.0, 18.0)), AABB(Vector3(-6.0, 1.2, -1.0), Vector3(12.0, 0.8, 7.0))] as Array[AABB], 500.0])
+	return planes
+
+
+func height_at(x: float, z: float) -> float:
+	var u := clampf((x - CORNER.x) / STEP, 0.0, COLUMNS - 1.001)
+	var v := clampf((z - CORNER.y) / STEP, 0.0, ROWS - 1.001)
+	var i := int(u) + int(v) * COLUMNS
+	var fu := u - floorf(u)
+	var fv := v - floorf(v)
+	var b := heights[i + 1]
+	var c := heights[i + COLUMNS]
+	if fu + fv < 1.0:
+		var a := heights[i]
+		return a + (b - a) * fu + (c - a) * fv
+	var d := heights[i + COLUMNS + 1]
+	return d + (c - d) * (1.0 - fu) + (b - d) * (1.0 - fv)
+
+
+## Metres of water above the ground at a place, 0 on land.
+func depth_at(x: float, z: float) -> float:
+	var level := -INF
+	if Vector2(x - place(Place.LAKE_X), z - place(Place.LAKE_Z)).length() < place(Place.LAKE_RADIUS) * 1.4:
+		level = place(Place.LAKE_LEVEL)
+	elif absf(x - 2745.0) < 280.0 and z < -65.0:
+		level = place(Place.RESERVOIR) if z > -330.0 else place(Place.RIVER)
+	return maxf(level - height_at(x, z), 0.0)
+
+
+func set_detail(near: float, far: float) -> void:
+	var ends := [near * 1.25 + 60.0, far * 1.4 + 120.0, 0.0]
+	for level in 3:
+		for chunk: MeshInstance3D in _levels[level]:
+			chunk.visibility_range_begin = 0.0 if level == 0 else ends[level - 1]
+			chunk.visibility_range_end = ends[level]
+
+
+func _process(_delta: float) -> void:
+	var camera := get_viewport().get_camera_3d()
+	if camera:
+		show_for(camera.global_position)
+
+
+## Hides the half of the world that the mountains hide anyway.
+func show_for(where: Vector3) -> void:
+	var on := where.x > LANDS_BEGIN or where.y > HIGH
+	if _shown.visible != on:
+		_shown.visible = on
+		for path in LANDS:
+			(get_node(path) as Node3D).visible = on
+	var valley := where.x < VALLEY_ENDS or where.y > HIGH and where.x < VALLEY_ENDS + 900.0
+	var plants := get_node_or_null(VALLEY[0]) as Node3D
+	if plants and plants.visible != valley:
+		for path in VALLEY:
+			var part := get_node_or_null(path) as Node3D
+			if part:
+				part.visible = valley
+		(get_tree().get_first_node_in_group(&"terrain") as Terrain).show_ground(valley)
+
+
+func _add_collision() -> void:
+	for tz in 2:
+		for tx in 3:
+			var part := PackedFloat32Array()
+			for j in TILE + 1:
+				var from := (tz * TILE + j) * COLUMNS + tx * TILE
+				part.append_array(heights.slice(from, from + TILE + 1))
+			for i in part.size():
+				part[i] /= STEP
+			var map := HeightMapShape3D.new()
+			map.map_width = TILE + 1
+			map.map_depth = TILE + 1
+			map.map_data = part
+			var shape := CollisionShape3D.new()
+			shape.shape = map
+			shape.scale = Vector3.ONE * STEP
+			shape.position = Vector3(CORNER.x + (tx + 0.5) * TILE * STEP, 0.0, CORNER.y + (tz + 0.5) * TILE * STEP)
+			add_child(shape)
+	var end := CORNER + SIZE
+	add_child(Terrain.make_border([
+		AABB(Vector3(CORNER.x, -100.0, CORNER.y + BORDER - 4.0), Vector3(SIZE.x, 900.0, 4.0)),
+		AABB(Vector3(CORNER.x, -100.0, end.y - BORDER), Vector3(SIZE.x, 900.0, 4.0)),
+		AABB(Vector3(end.x - BORDER, -100.0, CORNER.y), Vector3(4.0, 900.0, SIZE.y)),
+		AABB(Vector3(CORNER.x + BORDER - 4.0, -100.0, CORNER.y), Vector3(4.0, 900.0, SIZE.y / 2.0 - Terrain.HALF)),
+		AABB(Vector3(CORNER.x + BORDER - 4.0, -100.0, Terrain.HALF), Vector3(4.0, 900.0, SIZE.y / 2.0 - Terrain.HALF))]))
+
+
+func _add_chunks() -> void:
+	var grids := [Terrain.make_grid(64, CHUNK), Terrain.make_grid(32, CHUNK), Terrain.make_grid(16, CHUNK)]
+	var points := int(CHUNK / STEP)
+	for cz in int(SIZE.y / CHUNK):
+		for cx in int(SIZE.x / CHUNK):
+			var low := INF
+			var high := -INF
+			for j in range(0, points + 1, 2):
+				for i in range(0, points + 1, 2):
+					var h := heights[(cz * points + j) * COLUMNS + cx * points + i]
+					low = minf(low, h)
+					high = maxf(high, h)
+			for level in 3:
+				var chunk := MeshInstance3D.new()
+				chunk.mesh = grids[level]
+				chunk.material_override = material
+				chunk.position = Vector3(CORNER.x + cx * CHUNK, 0.0, CORNER.y + cz * CHUNK)
+				chunk.custom_aabb = AABB(Vector3(0.0, low - 9.0, 0.0), Vector3(CHUNK, high - low + 18.0, CHUNK))
+				chunk.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+				_levels[level].append(chunk)
+				_shown.add_child(chunk)
+	set_detail(160.0, 340.0)
+
+
+## The user's tunnel, in ground that tools/build_tunnel.py cut out, and the hill above it.
+func _add_tunnel() -> void:
+	var terrain: Terrain = get_tree().get_first_node_in_group(&"terrain")
+	for half: Array in [["res://world/terrain/cap.bin", terrain.light_material], [DIR + "cap.bin", material]]:
+		var data := Terrain.load_floats(half[0])
+		var corners := PackedVector3Array()
+		for i in range(0, data.size(), 3):
+			corners.append(Vector3(data[i], data[i + 1], data[i + 2]))
+		var arrays := []
+		arrays.resize(Mesh.ARRAY_MAX)
+		arrays[Mesh.ARRAY_VERTEX] = corners
+		var hill := ArrayMesh.new()
+		hill.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+		var look: ShaderMaterial = half[1].duplicate()
+		look.set_shader_parameter(&"is_lifted", false)
+		var part := MeshInstance3D.new()
+		part.mesh = hill
+		part.material_override = look
+		part.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		part.visibility_range_end = 700.0
+		add_child(part)
+		_add_faces(corners)
+	var line := Terrain.load_floats("res://world/terrain/tunnel.bin")
+	var last := line.size() - 2
+	_add_portal(Vector3(line[2], line[1], line[3]), Vector3(line[2] - line[4], 0.0, line[3] - line[5]).normalized())
+	_add_portal(Vector3(line[last], line[1], line[last + 1]), Vector3(line[last] - line[last - 2], 0.0, line[last + 1] - line[last - 1]).normalized())
+
+
+## A wall of concrete around the mouth of the tunnel; `out` points away from the hill.
+func _add_portal(mouth: Vector3, out: Vector3) -> void:
+	const ARCH: Array[Vector2] = [Vector2(-8.0, 0.0), Vector2(-8.0, 3.6), Vector2(-6.8, 5.2), Vector2(-4.9, 6.4), Vector2(-2.4, 7.2), Vector2(0.0, 7.5),
+			Vector2(2.4, 7.2), Vector2(4.9, 6.4), Vector2(6.8, 5.2), Vector2(8.0, 3.6), Vector2(8.0, 0.0)]
+	const FRAME: Array[Vector2] = [Vector2(-16.0, -1.0), Vector2(-16.0, 3.6), Vector2(-15.0, 12.0), Vector2(-4.9, 12.6), Vector2(-2.4, 12.8), Vector2(0.0, 12.9),
+			Vector2(2.4, 12.8), Vector2(4.9, 12.6), Vector2(15.0, 12.0), Vector2(16.0, 3.6), Vector2(16.0, -1.0)]
+	var right := out.cross(Vector3.UP)
+	var corners := PackedVector3Array()
+	for i in ARCH.size() - 1:
+		for strip: Array in [[ARCH[i], ARCH[i + 1], FRAME[i], FRAME[i + 1], 1.2, 1.2], [ARCH[i], ARCH[i + 1], ARCH[i], ARCH[i + 1], 1.2, -2.0], [FRAME[i], FRAME[i + 1], FRAME[i], FRAME[i + 1], 1.2, -9.0]]:
+			var p: Array[Vector3] = []
+			for k in 4:
+				p.append(mouth + right * strip[k].x + Vector3.UP * strip[k].y + out * (strip[4] if k < 2 else strip[5]))
+			corners.append_array([p[0], p[1], p[2], p[1], p[3], p[2]])
+	var builder := SurfaceTool.new()
+	builder.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for corner in corners:
+		builder.add_vertex(corner)
+	builder.generate_normals()
+	var part := MeshInstance3D.new()
+	part.mesh = builder.commit()
+	var concrete := StandardMaterial3D.new()
+	concrete.albedo_color = Color(0.42, 0.41, 0.39)
+	concrete.cull_mode = BaseMaterial3D.CULL_DISABLED
+	concrete.uv1_triplanar = true
+	concrete.uv1_scale = Vector3.ONE * 0.2
+	concrete.albedo_texture = preload("res://world/house/textures/plaster.jpg")
+	part.material_override = concrete
+	part.visibility_range_end = 700.0
+	add_child(part)
+	_add_faces(corners)
+
+
+## The road over the big bridge of the desert, whose model has a gap.
+func _add_deck() -> void:
+	const HALF := 7.0
+	var data := Terrain.load_floats(DIR + "nevada_road.bin")
+	var middle := PackedVector3Array()
+	for i in range(0, data.size(), 3):
+		if data[i + 1] > DECK - 0.05:
+			middle.append(Vector3(data[i], data[i + 1] + 0.06, data[i + 2]))
+	var builder := SurfaceTool.new()
+	builder.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var corners := PackedVector3Array()
+	var before: Array[Vector3] = []
+	for i in middle.size():
+		var way := (middle[mini(i + 1, middle.size() - 1)] - middle[maxi(i - 1, 0)]).normalized()
+		var right := way.cross(Vector3.UP)
+		var row: Array[Vector3] = [middle[i] - right * HALF, middle[i] + right * HALF]
+		if before and middle[i].distance_to(middle[i - 1]) < 6.0:
+			corners.append_array([before[0], row[0], before[1], before[1], row[0], row[1]])
+		before = row
+		for side in 2:
+			builder.set_uv(Vector2(HALF * (side * 2 - 1), i * 2.0))
+			builder.set_normal(Vector3.UP)
+			builder.add_vertex(row[side])
+		if i > 0 and middle[i].distance_to(middle[i - 1]) < 6.0:
+			for k: int in [-2, 0, -1, -1, 0, 1]:
+				builder.add_index(i * 2 + k)
+	var part := MeshInstance3D.new()
+	part.mesh = builder.commit()
+	var look := ShaderMaterial.new()
+	look.shader = preload("res://world/lands/deck.gdshader")
+	look.set_shader_parameter(&"asphalt", load("res://world/terrain/textures/asphalt.jpg"))
+	part.material_override = look
+	part.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	part.visibility_range_end = 900.0
+	add_child(part)
+	_add_faces(corners)
+
+
+func _add_faces(corners: PackedVector3Array) -> void:
+	var faces := ConcavePolygonShape3D.new()
+	faces.backface_collision = true
+	faces.set_faces(corners)
+	var shape := CollisionShape3D.new()
+	shape.shape = faces
+	add_child(shape)
+
+
+func _add_water(middle: Vector2, size: Vector2, level: float) -> void:
+	var water := MeshInstance3D.new()
+	var plane := PlaneMesh.new()
+	plane.size = size
+	plane.subdivide_width = 24
+	plane.subdivide_depth = 24
+	water.mesh = plane
+	water.position = Vector3(middle.x, level, middle.y)
+	water.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	var look := ShaderMaterial.new()
+	look.shader = preload("res://world/lake/water.gdshader")
+	look.set_shader_parameter(&"heights", height_texture)
+	look.set_shader_parameter(&"noise", preload("res://world/terrain/textures/clouds.png"))
+	look.set_shader_parameter(&"level", level)
+	look.set_shader_parameter(&"corner", CORNER)
+	look.set_shader_parameter(&"cell", STEP)
+	water.material_override = look
+	water.visibility_range_end = 1500.0
+	water.add_to_group(&"water")
+	_shown.add_child(water)
