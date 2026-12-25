@@ -65,7 +65,7 @@ static func distances() -> Image:
 
 ## Is a place on a road, on the bridge or in the city?
 static func is_paved(place: Vector3) -> bool:
-	if City.distance(place) == 0.0 or Bridge.carries(place):
+	if City.distance(place) == 0.0 or Bridge.carries(place) or MilitaryBase.contains(place):
 		return true
 	return absf(distances().get_pixel(clampi(int(place.x + 512.0), 0, 1023), clampi(int(place.z + 512.0), 0, 1023)).r) < HALF_WIDTH + 0.7
 

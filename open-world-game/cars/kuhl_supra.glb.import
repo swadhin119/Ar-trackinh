@@ -3,13 +3,13 @@
 importer="scene"
 importer_version=1
 type="PackedScene"
-uid="uid://cmy1s4iqhogql"
-path="res://.godot/imported/suv.glb-d99509899bcefc9a7eecca1ce9eb65df.scn"
+uid="uid://cogt377qoppsd"
+path="res://.godot/imported/kuhl_supra.glb-e2ee45b5f0b0c1bb24fade8ee61d7d04.scn"
 
 [deps]
 
-source_file="res://cars/suv.glb"
-dest_files=["res://.godot/imported/suv.glb-d99509899bcefc9a7eecca1ce9eb65df.scn"]
+source_file="res://cars/kuhl_supra.glb"
+dest_files=["res://.godot/imported/kuhl_supra.glb-e2ee45b5f0b0c1bb24fade8ee61d7d04.scn"]
 
 [params]
 

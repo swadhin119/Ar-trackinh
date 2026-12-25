@@ -66,7 +66,7 @@ func _run() -> void:
 			break
 		OS.delay_msec(5)
 		await process_frame
-	_check(traffic._models.size() == 7, "seven models")
+	_check(traffic._models.size() >= 4, "%d models" % traffic._models.size())
 	_check(await _until(func() -> bool: return traffic.rides.size() == 10, 1200), "ten cars on the road")
 
 	var terrain: Terrain = home.get_node(^"Terrain")

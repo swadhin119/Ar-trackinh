@@ -11,10 +11,13 @@ const LAYER := 2  # solid for everybody, ignored by the hero's camera
 const REVERSE_SPEED := 9.0
 const GRIP := 0.98  # of the tyres on a road; times gravity that is the most they hold
 const GRIP_OFF_ROAD := 0.62
+## Sideways the tyres hold more than real ones, so that full lock turns the car at any speed.
+const CORNERING := 1.42
 const BRAKING := 9.0
 const SAG := 0.085  # how far the springs give under the weight
 const REST := 0.16
 const VISIBLE_DISTANCE := 260.0
+const DETAILED := 30.0  # farther away a simple version is shown, if there is one
 ## Fastest turning of a wheel that is shown, in radians per second. Really they turn up to five times
 ## as fast, but on a screen that looks like standing still or going backwards.
 const SHOWN_SPIN := 11.0
@@ -53,6 +56,7 @@ var _pivot: Node3D
 var _arm: SpringArm3D
 var _camera: Camera3D
 var _body: MeshInstance3D
+var _far: MeshInstance3D
 var _roll := 0.0
 var _shown_steer := 0.0
 var _rims: Array[Node3D] = []  # what one sees of the wheels
@@ -118,6 +122,12 @@ func _build() -> void:
 	shape.shape.points = model.hull
 	add_child(shape)
 	_body = _add_mesh(self, model.body)
+	if model.far:
+		_far = MeshInstance3D.new()
+		_far.mesh = model.far
+		_far.visibility_range_begin = DETAILED
+		_far.visibility_range_end = VISIBLE_DISTANCE
+		add_child(_far)
 
 	for i in model.wheel_positions.size():
 		var wheel := VehicleWheel3D.new()
@@ -161,7 +171,7 @@ func _axle_middle() -> float:
 func _add_mesh(parent: Node3D, mesh: Mesh) -> MeshInstance3D:
 	var instance := MeshInstance3D.new()
 	instance.mesh = mesh
-	instance.visibility_range_end = VISIBLE_DISTANCE
+	instance.visibility_range_end = DETAILED if model.far else VISIBLE_DISTANCE
 	instance.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	parent.add_child(instance)
 	# The shadow comes from the far side of the car only. Models often have two-sided materials,
@@ -172,7 +182,7 @@ func _add_mesh(parent: Node3D, mesh: Mesh) -> MeshInstance3D:
 	var shadow := MeshInstance3D.new()
 	shadow.mesh = mesh
 	shadow.material_override = _shadow_material
-	shadow.visibility_range_end = 60.0
+	shadow.visibility_range_end = DETAILED if model.far else 60.0
 	shadow.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY
 	parent.add_child(shadow)
 	return instance
@@ -290,13 +300,19 @@ func paint(color: Color) -> void:
 	for surface in model.body.get_surface_count():
 		var material := model.body.surface_get_material(surface) as StandardMaterial3D
 		var amount := model.body.surface_get_array_index_len(surface)
-		if material and material.albedo_color.v > 0.4 and amount > most:
+		if material and material.resource_name == "paint":
+			amount = 1 << 30
+		if material and (material.albedo_color.v > 0.4 or amount == 1 << 30) and amount > most:
 			most = amount
 			chosen = surface
 	if chosen >= 0:
 		var material: StandardMaterial3D = model.body.surface_get_material(chosen).duplicate()
 		material.albedo_color = color
 		_body.set_surface_override_material(chosen, material)
+	if _far:
+		var simple: StandardMaterial3D = model.far.surface_get_material(0).duplicate()
+		simple.albedo_color = color
+		_far.set_surface_override_material(0, simple)
 
 
 # ---------------------------------------------------------------- in the traffic
@@ -495,12 +511,12 @@ func _drive(gas: float, turn: float, handbrake: bool, delta: float) -> void:
 	for i in _wheels.size():
 		var is_front := model.wheel_positions[i].z > (front_z + rear_z) / 2.0
 		var effort := stopping * (1.0 if driver == null else (1.25 if is_front else 0.75))
-		var holds := _grip * (1.0 if is_front else 1.06)
+		var holds := _grip * CORNERING * (1.0 if is_front else 1.08)
 		if handbrake and driver and not is_front:
 			effort = 11.0
-			holds = _grip * 0.5
+			holds = _grip * 0.6
 		elif not is_front and rear_slip > 3.0:
-			holds = _grip * 0.88  # a tyre that slides holds less
+			holds = _grip * 1.2  # a tyre that slides holds less
 		_wheels[i].brake = effort * share * delta
 		_wheels[i].wheel_friction_slip = holds
 	if touching > 0:
@@ -510,16 +526,16 @@ func _drive(gas: float, turn: float, handbrake: bool, delta: float) -> void:
 
 	# Full lock when parking; at speed a little more than the tyres can take, whatever the wheelbase.
 	var wheelbase := front_z - rear_z
-	var lock := minf(0.6, atan(wheelbase * hold * 1.12 / maxf(speed * speed, 1.0)) + 0.015)
+	var lock := minf(0.6, atan(wheelbase * hold * CORNERING * 1.1 / maxf(speed * speed, 1.0)) + 0.015)
 	var wanted := turn * lock
 	# When the rear comes round, the driver steers into the slide by himself.
 	if speed > 5.0 and rear_slip > 1.2:
 		wanted = clampf(wanted + atan2(side, speed) * 0.75, -0.6, 0.6)
-	_steer = move_toward(_steer, wanted, delta * (2.6 if absf(wanted) < absf(_steer) else lerpf(2.2, 0.7, clampf(absf(speed) / 25.0, 0.0, 1.0))))
+	_steer = move_toward(_steer, wanted, delta * (3.4 if absf(wanted) < absf(_steer) or wanted * _steer < 0.0 else lerpf(3.0, 1.3, clampf(absf(speed) / 25.0, 0.0, 1.0))))
 	steering = _steer
 
 	var slide := smoothstep(1.4, 4.5, maxf(front_slip * 0.8, rear_slip)) * smoothstep(2.0, 6.0, linear_velocity.length())
-	slide = maxf(slide, 0.5 * smoothstep(0.82, 1.0, absf(turning * speed) / hold))  # tyres sing before they let go
+	slide = maxf(slide, 0.5 * smoothstep(0.82, 1.0, absf(turning * speed) / hold / CORNERING))  # tyres sing before they let go
 	slide = maxf(slide, clampf(spin / 3.0, 0.0, 0.8))
 	if _brake > 0.9 and speed > 6.0:
 		slide = maxf(slide, 0.45)

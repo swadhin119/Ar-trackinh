@@ -5,8 +5,7 @@ extends Node3D
 ## people, honk, pass what blocks their lane, and turn into ordinary cars when somebody hits them
 ## or gets in.
 
-const FILES: Array[String] = ["normal_car_1", "normal_car_2", "sports_car", "sports_car_2", "suv", "taxi", "police"]
-const PAINTABLE: Array[String] = ["normal_car_1", "normal_car_2", "sports_car", "sports_car_2", "suv"]
+const FILES: Array[String] = ["toyota_supra_a91", "dodge_charger_ev", "lamborghini_aventador", "kuhl_supra", "ferrari_daytona_sp3"]
 const COLORS: Array[Color] = [Color(0.62, 0.08, 0.07), Color(0.8, 0.8, 0.78), Color(0.1, 0.2, 0.45), Color(0.42, 0.44, 0.46),
 		Color(0.06, 0.28, 0.2), Color(0.75, 0.6, 0.35), Color(0.8, 0.35, 0.06), Color(0.25, 0.45, 0.6)]
 ## Number of cars per level of detail (settings).
@@ -91,14 +90,9 @@ func _exit_tree() -> void:
 ## Runs in the thread.
 func _load_models() -> void:
 	for file in FILES:
-		var scene := load("res://cars/%s.glb" % file) as PackedScene
-		if scene:
-			var root := scene.instantiate()
-			var builder := CarBuilder.new()
-			var model := builder.build(root)
-			root.free()
-			if model:
-				_add_model.call_deferred(model, file)
+		var model := CarModel.ready_made("res://cars/%s.glb" % file)
+		if model:
+			_add_model.call_deferred(model, file)
 
 
 func _add_model(model: CarModel, file: String) -> void:
@@ -221,8 +215,7 @@ func _add(ride: Ride) -> void:
 	for i in _models.size():
 		if used.get(_models[i], 0) < used.get(_models[pick], 0):
 			pick = i
-	if _names[pick] in PAINTABLE:
-		ride.tint = randi() % COLORS.size()
+	ride.tint = randi() % COLORS.size()
 	ride.look = FILES.find(_names[pick])
 	ride.id = _next_id
 	_next_id = _next_id % 60000 + 1
@@ -328,7 +321,7 @@ func _drive(ride: Ride, things: Array[Thing], delta: float) -> void:
 		if thing.node == ride.passing:
 			past = ahead < -(half.z + thing.half_length + 1.5)
 			continue
-		var clearance := half.x + thing.half_width + (0.3 if thing.ride else 0.45)
+		var clearance := half.x + thing.half_width + (0.45 if thing.node is Hero else 0.3)
 		if thing.node is Hero and absf(ahead) < half.z + 2.0 and absf(thing.side - ride.side) < half.x + 1.9 and ride.speed < 2.0:
 			beside = true  # somebody wants to get in
 		if ahead < 0.0 or gap > 60.0:

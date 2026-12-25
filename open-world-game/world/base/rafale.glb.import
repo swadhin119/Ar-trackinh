@@ -3,13 +3,13 @@
 importer="scene"
 importer_version=1
 type="PackedScene"
-uid="uid://ciqheuk7qo2a7"
-path="res://.godot/imported/taxi.glb-9b9f391f20a078af9540e09e03720da5.scn"
+uid="uid://cna2uhopfb1fg"
+path="res://.godot/imported/rafale.glb-2c84e802d22e10d5cf467a1f94e29ae7.scn"
 
 [deps]
 
-source_file="res://cars/taxi.glb"
-dest_files=["res://.godot/imported/taxi.glb-9b9f391f20a078af9540e09e03720da5.scn"]
+source_file="res://world/base/rafale.glb"
+dest_files=["res://.godot/imported/rafale.glb-2c84e802d22e10d5cf467a1f94e29ae7.scn"]
 
 [params]
 

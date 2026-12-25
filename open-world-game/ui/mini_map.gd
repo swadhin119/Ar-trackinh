@@ -7,6 +7,7 @@ const SIZE := 190.0
 const BIG_SIZE := 620.0
 const REACH := 95.0  # metres from the middle to the edge
 const REACH_IN_CAR := 150.0
+const REACH_FLYING := 240.0
 const MARKER_REACHED := 8.0
 const HOME := Vector2(0.0, -15.0)
 const ME := Color(1.0, 1.0, 1.0)
@@ -16,6 +17,7 @@ const HOME_COLOR := Color(0.35, 0.9, 0.45)
 const CAR_COLOR := Color(0.35, 0.7, 1.0)
 const TRAFFIC_COLOR := Color(1.0, 0.88, 0.3)
 const CITY_COLOR := Color(1.0, 0.45, 0.85)
+const BASE_COLOR := Color(0.72, 0.85, 0.42)
 const MARKER_COLOR := Color(1.0, 0.25, 0.75)
 
 @export var hero: Hero
@@ -79,7 +81,7 @@ func _ready() -> void:
 	legend.position = Vector2(24, 60)
 	legend.add_theme_constant_override(&"separation", 10)
 	_big.add_child(legend)
-	for entry: Array in [["You", ME], ["Your house", HOME_COLOR], ["Houses", HOUSE_COLOR], ["Shops", SHOP_COLOR], ["Kata Nagar", CITY_COLOR], ["Your cars", CAR_COLOR],
+	for entry: Array in [["You", ME], ["Your house", HOME_COLOR], ["Houses", HOUSE_COLOR], ["Shops", SHOP_COLOR], ["Kata Nagar", CITY_COLOR], ["Military base, helicopter", BASE_COLOR], ["Your cars", CAR_COLOR],
 			["Traffic", TRAFFIC_COLOR], ["Marker", MARKER_COLOR], ["\nTap the map to\nset the marker.\nTap it again to\nremove it.", Color.WHITE]]:
 		var label := Label.new()
 		label.text = entry[0] if entry[1] == Color.WHITE and entry[0] != "You" else "●  " + entry[0]
@@ -147,7 +149,7 @@ func _process(delta: float) -> void:
 	var here := _here()
 	if marker.is_finite() and here.distance_to(marker) < MARKER_REACHED:
 		marker = Vector2.INF
-	_reach = lerpf(_reach, REACH_IN_CAR if garage.driven else REACH, 1.0 - exp(-3.0 * delta))
+	_reach = lerpf(_reach, REACH_FLYING if garage.flown else (REACH_IN_CAR if garage.driven else REACH), 1.0 - exp(-3.0 * delta))
 	_skip = not _skip and Graphics.values.detail == 0  # weak phones draw it in every other frame
 	if _skip:
 		return
@@ -157,7 +159,7 @@ func _process(delta: float) -> void:
 
 
 func _here() -> Vector2:
-	var place := garage.driven.get_global_transform_interpolated().origin if garage.driven else hero.get_global_transform_interpolated().origin
+	var place := (garage.ride() if garage.ride() else hero as Node3D).get_global_transform_interpolated().origin
 	return Vector2(place.x, place.z)
 
 
@@ -165,7 +167,7 @@ func _draw_marks(view: Control, picture: ColorRect) -> void:
 	var small := view == _views[0]
 	var here := _here()
 	var center := here if small else Vector2.ZERO
-	var turn := (garage.driven.view_yaw() if garage.driven else hero.view_yaw()) if small else 0.0
+	var turn: float = (garage.ride() if garage.ride() else hero as Node3D).view_yaw() if small else 0.0
 	var reach := _reach if small else Terrain.HALF
 	for parameter: Array in [[&"center", center], [&"turn", turn], [&"reach", reach], [&"is_round", small]]:
 		(picture.material as ShaderMaterial).set_shader_parameter(parameter[0], parameter[1])
@@ -204,7 +206,11 @@ func _draw_marks(view: Control, picture: ColorRect) -> void:
 			_dot(view, at, 6.0, CITY_COLOR)
 		else:
 			_text(view, at, "KATA NAGAR", 22, CITY_COLOR)
+	for helicopter: Helicopter in get_tree().get_nodes_in_group(&"helicopters"):
+		if helicopter != garage.flown:
+			_helicopter(view, pinned.call(Road.flat(helicopter.global_position)), small)
 	if not small:
+		_text(view, spot.call(Road.flat(MilitaryBase.middle()) + Vector2(4, -62)), "MILITARY BASE", 18, BASE_COLOR)
 		_text(view, spot.call(Vector2(-405, 175)), "GHAT ROAD", 18, Color.WHITE)
 		_text(view, spot.call(Vector2(-60, -92)), "RIVER", 16, Color(0.8, 0.92, 1.0))
 	if marker.is_finite():
@@ -214,7 +220,7 @@ func _draw_marks(view: Control, picture: ColorRect) -> void:
 		if small:
 			_text(view, middle + Vector2(0, middle.y + 20.0), "%d m" % roundi(here.distance_to(marker)), 20, MARKER_COLOR)
 
-	var ahead := garage.driven.global_basis.z if garage.driven else hero.model.global_basis.z
+	var ahead := garage.ride().global_basis.z if garage.ride() else hero.model.global_basis.z
 	var nose := Vector2(ahead.x, ahead.z).normalized().rotated(turn)
 	var me: Vector2 = spot.call(here)
 	var side := nose.orthogonal()
@@ -228,6 +234,14 @@ func _draw_marks(view: Control, picture: ColorRect) -> void:
 func _dot(view: Control, at: Vector2, radius: float, color: Color) -> void:
 	view.draw_circle(at, radius + 1.5, Color(0, 0, 0, 0.7))
 	view.draw_circle(at, radius, color)
+
+
+## A cross of blades.
+func _helicopter(view: Control, at: Vector2, small: bool) -> void:
+	_dot(view, at, 7.5 if small else 9.0, BASE_COLOR)
+	for angle: float in [PI / 4.0, -PI / 4.0]:
+		var blade := Vector2(6.0 if small else 7.0, 0.0).rotated(angle)
+		view.draw_line(at - blade, at + blade, Color(0.08, 0.12, 0.04), 2.0, true)
 
 
 func _house(view: Control, at: Vector2, angle: float, size: float, color: Color) -> void:

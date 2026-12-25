@@ -23,6 +23,8 @@ func _ready() -> void:
 	_build()
 	garage.changed.connect(_fill)
 	garage.message.connect(_say)
+	for helicopter: Helicopter in get_tree().get_nodes_in_group(&"helicopters"):
+		helicopter.message.connect(_say)
 	var party: Party = get_tree().get_first_node_in_group(&"party")
 	if party:
 		party.message.connect(_say)
@@ -32,10 +34,12 @@ func _process(delta: float) -> void:
 	_note_time -= delta
 	_note.offset_top = 668 if _panel.visible else 84
 	_note.modulate.a = clampf(_note_time, 0.0, 1.0)
-	_speed.visible = garage.driven != null and not _panel.visible
+	_speed.visible = garage.ride() != null and not _panel.visible
+	if garage.flown:
+		_speed.text = "%d km/h   %d m" % [roundi(garage.flown.linear_velocity.length() * 3.6), roundi(garage.flown.height)]
 	if garage.driven:
 		_speed.text = "%d km/h   %s" % [roundi(absf(garage.driven.speed) * 3.6), "R" if garage.driven.drive.gear < 0 else str(garage.driven.drive.gear)]
-	_hint.visible = garage.car_in_reach() != null and not DisplayServer.is_touchscreen_available()
+	_hint.visible = (garage.car_in_reach() != null or garage.helicopter_in_reach() != null) and not DisplayServer.is_touchscreen_available()
 
 
 func _unhandled_input(event: InputEvent) -> void:
@@ -88,8 +92,8 @@ func _build() -> void:
 	_speed.set_anchors_and_offsets_preset(Control.PRESET_CENTER_BOTTOM)
 	_speed.offset_top = -64
 	_speed.offset_bottom = -20
-	_speed.offset_left = -120
-	_speed.offset_right = 120
+	_speed.offset_left = -160
+	_speed.offset_right = 160
 	_hint.text = "E - get in"
 	_hint.add_theme_font_size_override(&"font_size", 24)
 	_hint.set_anchors_and_offsets_preset(Control.PRESET_CENTER_BOTTOM)

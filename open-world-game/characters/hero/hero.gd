@@ -97,8 +97,8 @@ func view_yaw() -> float:
 	return _yaw
 
 
-## Disappears into a car, which takes over camera and controls and carries the hero along.
-func sit_in(_car: Car) -> void:
+## Disappears into a car or the helicopter, which takes over camera and controls and carries the hero along.
+func sit_in(_vehicle: Node3D) -> void:
 	_set_present(false)
 
 

@@ -7,7 +7,7 @@ extends Node
 signal changed
 signal message(text: String)
 
-const VERSION := 3  # raise it whenever the messages below change
+const VERSION := 4  # raise it whenever the messages below change
 const PORT := 24565
 const MAX_PLAYERS := 6
 const MOMENTS_PER_SECOND := 15.0
@@ -39,6 +39,8 @@ var finder := Finder.new()
 var joining := false
 
 var _day_night: DayNight
+var _helicopter: Helicopter
+var _was_flying := false
 var _relay: RelayPeer  # while playing online or connecting
 var _since_moment := 0.0
 var _since_traffic := 0.0
@@ -62,6 +64,7 @@ func _ready() -> void:
 	add_to_group(&"party")
 	process_mode = PROCESS_MODE_ALWAYS
 	_day_night = get_tree().get_first_node_in_group(&"day_night")
+	_helicopter = get_tree().get_first_node_in_group(&"helicopters")
 	var file := ConfigFile.new()
 	file.load(SAVE_PATH)
 	player_name = clean(str(file.get_value("player", "name", "")))
@@ -319,8 +322,17 @@ func _introduce(version: int, title: String) -> void:
 	message.emit("%s is here." % friend.title)
 	_count_players()
 	if multiplayer.is_server():
-		_welcome.rpc_id(id, _day_night.hour, garage.driven.global_position if garage.driven else hero.global_position, hero.view_yaw())
+		_welcome.rpc_id(id, _day_night.hour, _meeting_place(), hero.view_yaw())
+		if not _helicopter.puppet and garage.flown == null:
+			_helicopter_stands.rpc_id(id, _helicopter.global_transform)
 	changed.emit()
+
+
+## Where a guest is put: next to the host, or at home while he is in the air.
+func _meeting_place() -> Vector3:
+	if garage.flown:
+		return Vector3(-2.0, 0.2, 5.0)
+	return garage.driven.global_position if garage.driven else hero.global_position
 
 
 ## The guest starts next to the host.
@@ -329,7 +341,7 @@ func _welcome(hour: float, near: Vector3, yaw: float) -> void:
 	_set_hour(hour)
 	if not Moment.is_sane(near) or not is_finite(yaw):
 		return
-	if garage.driven:
+	if garage.ride():
 		garage.leave()
 	hero.stand_up(_spot_beside(near), yaw)
 
@@ -385,6 +397,7 @@ func _physics_process(delta: float) -> void:
 	if not Session.online or multiplayer.multiplayer_peer.get_connection_status() != MultiplayerPeer.CONNECTION_CONNECTED:
 		return
 	_watch_car()
+	_watch_helicopter()
 	if friends.is_empty():
 		return
 	_since_moment += delta
@@ -406,6 +419,10 @@ func _moment_now() -> Moment:
 	var moment := Moment.new()
 	moment.time = Time.get_ticks_msec() / 1000.0
 	moment.driving = garage.driven != null
+	if garage.flown:
+		moment.flying = true
+		moment.helicopter = garage.flown.global_transform
+		moment.rotor = garage.flown.rotor
 	moment.place = hero.global_position
 	moment.yaw = hero.model.rotation.y
 	moment.speed = hero.shown_speed()
@@ -425,6 +442,8 @@ func _moment(data: PackedByteArray) -> void:
 	var moment := Moment.unpack(data)
 	if friend and moment:
 		friend.add_moment(moment)
+		if moment.flying and garage.flown and friend.peer < multiplayer.get_unique_id():
+			garage.leave()  # both got in at the same moment: the lower number flies
 
 
 @rpc("any_peer", "reliable")
@@ -496,6 +515,24 @@ func _watch_car() -> void:
 		_my_car.honked.connect(_on_honk)
 		_my_car_info = _describe(_my_car)
 		_send_car(0)
+
+
+## Where it stays when nobody flies it any more, exactly.
+func _watch_helicopter() -> void:
+	if _was_flying and garage.flown == null:
+		_helicopter_stands.rpc(_helicopter.global_transform)
+	_was_flying = garage.flown != null
+
+
+@rpc("any_peer", "reliable")
+func _helicopter_stands(there: Transform3D) -> void:
+	if not Moment.is_sane(there.origin) or not there.basis.is_finite() or absf(there.basis.determinant() - 1.0) > 0.1 or garage.flown:
+		return
+	for friend: Friend in friends.values():
+		if friend.flying and friend.peer != multiplayer.get_remote_sender_id():
+			return
+	_helicopter.release()
+	_helicopter.place(there.orthonormalized())
 
 
 func _on_honk() -> void:

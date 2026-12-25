@@ -91,7 +91,7 @@ func _run() -> void:
 		DirAccess.rename_absolute(SAVE_PATH, SAVE_PATH + ".test")
 	# As if the game had been closed while it built its own car.
 	var save := ConfigFile.new()
-	save.set_value("state", "building", "res://cars/suv.glb")
+	save.set_value("state", "building", "res://cars/kuhl_supra.glb")
 	save.save(SAVE_PATH)
 	var home: Node3D = load("res://world/home.tscn").instantiate()
 	home.get_node(^"Traffic").count = 0  # tests/test_traffic.gd looks at that
@@ -111,7 +111,7 @@ func _run() -> void:
 	_check(garage.add_file(junk) == "" and "not a GLB" in messages[-1], "a wrong file is refused")
 	DirAccess.remove_absolute(junk)
 	var before: int = garage.list().size()
-	var path: String = garage.add_file(ProjectSettings.globalize_path("res://cars/suv.glb"))
+	var path: String = garage.add_file(ProjectSettings.globalize_path("res://tests/data/suv.glb"))
 	_check(garage.list().size() == before + 1 and path.begins_with("user://cars"), "a GLB file joins the garage")
 	_check(await _built() and garage.cars.has(path), "it becomes a car")
 	var car: Node3D = garage.cars[path]

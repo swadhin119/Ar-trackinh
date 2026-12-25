@@ -3,13 +3,13 @@
 importer="scene"
 importer_version=1
 type="PackedScene"
-uid="uid://cr5m1o6m18xin"
-path="res://.godot/imported/sports_car.glb-d2b6771416696623b05443809468fdda.scn"
+uid="uid://cbnxvq1ibbnoq"
+path="res://.godot/imported/lamborghini_aventador.glb-098e45a9350105d10cc545e07bd66790.scn"
 
 [deps]
 
-source_file="res://cars/sports_car.glb"
-dest_files=["res://.godot/imported/sports_car.glb-d2b6771416696623b05443809468fdda.scn"]
+source_file="res://cars/lamborghini_aventador.glb"
+dest_files=["res://.godot/imported/lamborghini_aventador.glb-098e45a9350105d10cc545e07bd66790.scn"]
 
 [params]
 

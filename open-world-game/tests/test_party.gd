@@ -88,7 +88,7 @@ func _guest(report: String) -> void:
 	tell.call("walked", hero.global_position)
 	await _until(func() -> bool: return FileAccess.file_exists(report + ".go1"), 15.0)
 	# In a car of his own, from a GLB file that the host does not have.
-	var path: String = garage.add_file(ProjectSettings.globalize_path("res://cars/suv.glb"))
+	var path: String = garage.add_file(ProjectSettings.globalize_path("res://tests/data/suv.glb"))
 	await _until(func() -> bool: return garage.cars.has(path), 25.0)
 	garage.enter(garage.cars[path])
 	# The host needs a moment to build it, and has to see it being driven.
@@ -103,6 +103,20 @@ func _guest(report: String) -> void:
 	Input.action_release(&"jump")
 	tell.call("parked", garage.driven.global_position)
 	garage.leave()
+	# In the helicopter.
+	var heli: Helicopter = get_first_node_in_group(&"helicopters")
+	garage.fly(heli)
+	heli.rotor = 1.0
+	Input.action_press(&"jump")
+	await _until(func() -> bool: return heli.height > 12.0, 10.0)
+	Input.action_release(&"jump")
+	tell.call("flying", true)
+	await _until(func() -> bool: return FileAccess.file_exists(report + ".go6"), 25.0)
+	heli.linear_velocity = Vector3.ZERO
+	heli.global_position.y -= heli.height - 0.4
+	await _until(func() -> bool: return heli.is_landed() and heli.linear_velocity.length() < 0.2, 5.0)
+	garage.leave()
+	tell.call("landed", heli.global_position)
 	await _until(func() -> bool: return FileAccess.file_exists(report + ".go2"), 25.0)
 	# Takes a car out of the traffic. The cars must be where the host has them.
 	var seen := {}
@@ -149,6 +163,10 @@ func _host() -> void:
 	moment.car.basis = Basis(Vector3.UP, 2.0)
 	var back := Moment.unpack(moment.pack())
 	_check(back != null and back.car.is_equal_approx(moment.car) or back.car.origin.distance_to(moment.car.origin) < 0.01, "a moment survives packing")
+	moment.flying = true
+	moment.helicopter.origin = Vector3(300.0, 60.0, 5.0)
+	back = Moment.unpack(moment.pack())
+	_check(back != null and back.flying and back.has_car and back.helicopter.origin.distance_to(moment.helicopter.origin) < 0.01, "with the helicopter too")
 	moment.place.x = NAN
 	var damaged := moment.pack()
 	_check(Moment.unpack(damaged) == null and Moment.unpack(PackedByteArray([1, 2, 3])) == null, "nonsense from outside is refused")
@@ -223,6 +241,14 @@ func _host() -> void:
 	await _until(func() -> bool: return friend.car.global_position.distance_to(parked) < 0.3 and not friend.driving, 3.0)
 	_check(friend.car.global_position.distance_to(parked) < 0.3 and not friend.driving, "his car stays where he left it (%.2f m, driving %s)" % [friend.car.global_position.distance_to(parked), friend.driving])
 	_check(garage.car_in_reach() != friend.car, "nobody else can take it")
+	var heli: Helicopter = get_first_node_in_group(&"helicopters")
+	_check(await _until(func() -> bool: return told.call("flying") == true and friend.flying and heli.global_position.y > MilitaryBase.helipad().y + 8.0, 20.0), "he is seen flying the helicopter (%.0f m up)" % (heli.global_position.y - MilitaryBase.helipad().y))
+	_check(heli.puppet and heli.rotor > 0.9 and not friend.hero.visible, "with its rotor turning")
+	go.call(6)
+	await _until(func() -> bool: return told.call("landed") != null, 15.0)
+	await _until(func() -> bool: return not heli.puppet and not friend.flying, 5.0)
+	await _until(func() -> bool: return false, 0.5)
+	_check(not heli.puppet and heli.global_position.distance_to(told.call("landed")) < 0.5, "and it stands where he landed (%.2f m)" % heli.global_position.distance_to(told.call("landed")))
 	go.call(2)
 
 	_check(await _until(func() -> bool: return told.call("taken") != null, 20.0), "he takes a car out of the traffic")

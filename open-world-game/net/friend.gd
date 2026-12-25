@@ -15,6 +15,8 @@ var color := COLORS[0]
 var hero: Hero
 var car: Car
 var driving := false
+var flying := false
+var helicopter: Helicopter  # the only one there is
 var late := LATE
 
 var _moments: Array[Moment] = []
@@ -50,6 +52,8 @@ func introduce(new_title: String, new_color: Color) -> void:
 
 ## Where he is, on foot or in the car.
 func place() -> Vector3:
+	if flying and helicopter:
+		return helicopter.global_position
 	return car.global_position if driving and car else hero.global_position
 
 
@@ -95,7 +99,8 @@ func _physics_process(delta: float) -> void:
 	# When packets are late he goes on a little in the same direction.
 	var t := clampf((now - a.time) / maxf(b.time - a.time, 0.001), 0.0, 1.0 + 0.2 / maxf(b.time - a.time, 0.001)) if a != b else 1.0
 	driving = b.driving and b.has_car
-	hero.visible = not driving
+	_show_helicopter(a, b, t, delta)
+	hero.visible = not driving and not flying
 	if a.place.distance_to(b.place) > JUMP:
 		t = 1.0
 	var before := hero.global_position
@@ -114,4 +119,25 @@ func _physics_process(delta: float) -> void:
 			if jumped:
 				car.reset_physics_interpolation()
 	_label.visible = true
-	_label.global_position = place() + Vector3.UP * ((car.model.size.y + 0.7) if driving and car else 2.15)
+	_label.global_position = place() + Vector3.UP * (5.0 if flying else ((car.model.size.y + 0.7) if driving and car else 2.15))
+
+
+## While he flies it, the helicopter goes where he says.
+func _show_helicopter(a: Moment, b: Moment, t: float, delta: float) -> void:
+	if helicopter == null:
+		helicopter = get_tree().get_first_node_in_group(&"helicopters")
+	if helicopter == null:
+		return
+	if flying and not b.flying:
+		helicopter.release()
+	flying = b.flying and helicopter.driver == null
+	if flying:
+		var there := b.helicopter
+		if a.flying and a.helicopter.origin.distance_to(b.helicopter.origin) < JUMP:
+			there = Transform3D(a.helicopter.basis.slerp(b.helicopter.basis, minf(t, 1.0)), a.helicopter.origin.lerp(b.helicopter.origin, t))
+		helicopter.follow(there, b.rotor, delta)
+
+
+func _exit_tree() -> void:
+	if flying and is_instance_valid(helicopter):
+		helicopter.release()

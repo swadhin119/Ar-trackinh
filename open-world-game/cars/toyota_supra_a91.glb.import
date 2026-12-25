@@ -3,13 +3,13 @@
 importer="scene"
 importer_version=1
 type="PackedScene"
-uid="uid://dgdo1afebkbof"
-path="res://.godot/imported/police.glb-1cf8b318f4d4d2b58db09af25941ad7b.scn"
+uid="uid://b0rurskh1raur"
+path="res://.godot/imported/toyota_supra_a91.glb-d1ca45aaf3a5d0255a5a7aac7ea8048d.scn"
 
 [deps]
 
-source_file="res://cars/police.glb"
-dest_files=["res://.godot/imported/police.glb-1cf8b318f4d4d2b58db09af25941ad7b.scn"]
+source_file="res://cars/toyota_supra_a91.glb"
+dest_files=["res://.godot/imported/toyota_supra_a91.glb-d1ca45aaf3a5d0255a5a7aac7ea8048d.scn"]
 
 [params]
 

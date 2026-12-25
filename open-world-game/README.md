@@ -52,7 +52,7 @@ GLB files with Draco, Meshopt or Basis compression cannot be read.
 | Input | Keyboard | Gamepad | Touch |
 |---|---|---|---|
 | Get in / out | E | Y | DRIVE / OUT |
-| Accelerate, brake and reverse, steer | WASD | Left stick | GAS, BRAKE, joystick |
+| Accelerate, brake and reverse, steer | WASD | Left stick | GAS, BRAKE, steering wheel |
 | Handbrake / horn | Space / H | A / X | - / HORN |
 | Garage | C | Back | CARS |
 | Map | M | D-pad down | tap the mini map |
@@ -111,6 +111,27 @@ GLB files with Draco, Meshopt or Basis compression cannot be read.
 - Order of the tools: `import_models.py`, `build_world.py`, `godot --import`, `bake_world.gd`.
 - `tests/test_river.gd` drives a car over the bridge and up the mountain.
 
+## Military base, helicopter and steering wheel
+
+**Step 10**
+
+- East of the ring road lies a military base (`world/base/`). A helicopter stands on its helipad: walk up to it and tap FLY.
+- `vehicles/helicopter/helicopter.gd` - a rigid body that is carried by its rotor: it leans to travel, has inertia, drag and ground
+  effect, and breaks when it hits something hard (repaired after a few seconds). A flight computer holds height and attitude:
+  let go of everything and it hovers; holding DOWN lands it softly.
+
+| Input | Keyboard | Gamepad | Touch |
+|---|---|---|---|
+| Up / down | Space / Shift | A / L3 | UP / DOWN |
+| Lean forward, back, sideways | WASD | Left stick | joystick |
+| Turn | Q / R | L1 / R1 | TURN L / TURN R |
+| Out, after landing | E | Y | OUT |
+
+- In cars the touchscreen shows a steering wheel (`ui/touch_controls.gd`). `CORNERING` in `vehicles/car.gd` is how hard they turn.
+- `tools/import_vehicles.py` makes game models out of heavy ones (hundreds of thousands of triangles, dozens of materials);
+  after an import `tools/bake_cars.gd` makes the cars ready, with a simple version for the distance. `tools/import_base.py` does the base.
+- `tests/test_helicopter.gd` flies.
+
 ## Playing with friends
 
 **Step 6**: up to 6 players in one world.
@@ -122,7 +143,7 @@ GLB files with Draco, Meshopt or Basis compression cannot be read.
   show up, they type the address that the host's panel shows.
 
 - `net/party.gd` - hosting, joining, all messages. Raise `VERSION` when a message changes. The host runs the traffic and the
-  clock; everybody moves his own hero and car. GLB cars that a player added (up to 30 MB) are sent to the others.
+  clock; everybody moves his own hero, car and helicopter (there is one). GLB cars that a player added (up to 30 MB) are sent to the others.
 - `net/relay_peer.gd` - carries the same messages through the relay, collected into 20 messages a second.
 - `net/friend.gd` - another player: shown 0.13 s late (online 0.26 s), so that he moves smoothly. `net/moment.gd` - what is sent 15 times a second.
 - `net/finder.gd` - finds games in the network. `net/session.gd` - menus pause the game only when alone.

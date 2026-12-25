@@ -43,6 +43,11 @@ void fragment() {
 		color = mix(vec3(0.78, 0.74, 0.86), vec3(0.24, 0.14, 0.42), smoothstep(width - 0.5 * px, width + 0.5 * px, edge));
 		color = mix(color, vec3(1.0, 0.2, 0.7), smoothstep(px * 1.5, 0.0, abs(edge - 8.0 - px)) * 0.8);
 	}
+	// The military base: AREA in world/base/base.gd.
+	vec2 yard = abs(place - vec2(375.5, 163.0)) - vec2(51.0);
+	float wall = max(yard.x, yard.y);
+	color = mix(color, vec3(0.52, 0.55, 0.42), smoothstep(px, 0.0, wall));
+	color = mix(color, vec3(0.25, 0.3, 0.15), smoothstep(px * 2.0, px, abs(wall)));
 	if (any(lessThan(uv, vec2(0.0))) || any(greaterThan(uv, vec2(1.0)))) {
 		color = vec3(0.13, 0.15, 0.17);
 	}

@@ -14,6 +14,7 @@ func _ready() -> void:
 	add_to_group(&"blob_shadows")
 	top_level = true
 	cast_shadow = SHADOW_CASTING_SETTING_OFF
+	visibility_range_end = 90.0
 	mesh = PlaneMesh.new()
 	mesh.size = size
 	var fade := Gradient.new()

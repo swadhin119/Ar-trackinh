@@ -20,7 +20,33 @@ The letters on them are drawn with the fonts Orbitron, Bungee, Tilt Neon, Noto S
 
 ## Cars
 
-- `cars/*.glb` - "SUV", "Cop", "Taxi", "NormalCar1/2" and "SportsCar1/2" from the Cars pack by Quaternius (https://quaternius.com), CC0.
+All were changed by `tools/import_vehicles.py`: hidden parts removed, far fewer triangles, one picture each, closed windows.
+
+- `cars/toyota_supra_a91.*` - "2021 Toyota GR Supra A91-CF Edition" by [Ddiaz Design](https://sketchfab.com/ddiaz-design), https://sketchfab.com/3d-models/2021-toyota-gr-supra-a91-cf-edition-a129344a125147e7bcf93f882df25217,
+  [CC BY-NC-SA 4.0](http://creativecommons.org/licenses/by-nc-sa/4.0/). The changed files are under the same licence. **Not for commercial use.**
+- `cars/kuhl_supra.*` - "2025 KUHL Racing A90 GR Supra Spec-D" by [Ddiaz Design](https://sketchfab.com/ddiaz-design), https://sketchfab.com/3d-models/2025-kuhl-racing-a90-gr-supra-spec-d-edcd4f883096409fbca4b77cacfad8a2,
+  [CC BY-NC-SA 4.0](http://creativecommons.org/licenses/by-nc-sa/4.0/). The changed files are under the same licence. **Not for commercial use.**
+- `cars/lamborghini_aventador.*` - "Lamborghini Aventador Roadster" by [vecarz](https://sketchfab.com/heynic), https://sketchfab.com/3d-models/lamborghini-aventador-roadster-wwwvecarzcom-f2d7da886a6840b6a1e9ccc6e09675f4,
+  [CC BY-NC 4.0](http://creativecommons.org/licenses/by-nc/4.0/). **Not for commercial use.**
+- `cars/ferrari_daytona_sp3.*` - "Ferrari Daytona SP3" by [vecarz](https://sketchfab.com/heynic), https://sketchfab.com/3d-models/ferrari-daytona-sp3-wwwvecarzcom-0e2db7979f52452f8705e3ae2068e99d,
+  [CC BY 4.0](http://creativecommons.org/licenses/by/4.0/).
+- `cars/dodge_charger_ev.*` - "Dodge Charger Daytona EV (2026)" by [geyges](https://sketchfab.com/geyges), https://sketchfab.com/3d-models/dodge-charger-daytona-ev-2026-1fe6eaf7873145108e561746ecf0cb7e,
+  Sketchfab Standard licence: it may be part of a game but not be passed on by itself, so it is not in this repository.
+- `tests/data/suv.glb` - "SUV" from the Cars pack by Quaternius (https://quaternius.com), CC0.
+
+Names and shapes of the cars belong to their makers; ask them before selling a game with them.
+
+## Military base and helicopter
+
+- `world/base/` - "Military Base #2 - Truck Masters India Simulator" by [Villanueva-Jonatan-32621](https://sketchfab.com/vj32621), https://sketchfab.com/3d-models/military-base-2-truck-masters-india-simulator-b32496d902194bc48a6485282f1cb5a7,
+  [CC BY 4.0](http://creativecommons.org/licenses/by/4.0/). Changed: trees, rubbish and advertisements removed, ground painted into one picture, merged.
+- `vehicles/helicopter/aw249.*` - "AW249 Fenice" by [Jeyhun1985](https://sketchfab.com/Jeyhun1985), https://sketchfab.com/3d-models/aw249-fenice-69fbb13e37b9418897581442d27baf46,
+  [CC BY 4.0](http://creativecommons.org/licenses/by/4.0/). Changed: far fewer triangles, one picture, rotors as parts of their own.
+- `world/base/rafale.*` - "Rafale C F3 with AASM-250 Hammer" by [Jeyhun1985](https://sketchfab.com/Jeyhun1985), https://sketchfab.com/3d-models/rafale-c-f3-with-aasm-250-hammer-2cffad40b3e6410f8ac362733bb4852b,
+  [CC BY 4.0](http://creativecommons.org/licenses/by/4.0/). Changed: far fewer triangles, one picture.
+
+## Sounds
+
 - All sounds are calculated by `tools/build_sounds.py`; nothing is recorded or taken from elsewhere.
 
 ## Bridge and mountain road

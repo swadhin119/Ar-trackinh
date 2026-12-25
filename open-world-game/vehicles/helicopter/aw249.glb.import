@@ -3,13 +3,13 @@
 importer="scene"
 importer_version=1
 type="PackedScene"
-uid="uid://c1os7a035jvi5"
-path="res://.godot/imported/sports_car_2.glb-ffbd9c6e6d6e111351d168605045e3af.scn"
+uid="uid://cfxpiyedcgkkm"
+path="res://.godot/imported/aw249.glb-5bd36c7db8872640118a2ec2d3be0e7d.scn"
 
 [deps]
 
-source_file="res://cars/sports_car_2.glb"
-dest_files=["res://.godot/imported/sports_car_2.glb-ffbd9c6e6d6e111351d168605045e3af.scn"]
+source_file="res://vehicles/helicopter/aw249.glb"
+dest_files=["res://.godot/imported/aw249.glb-5bd36c7db8872640118a2ec2d3be0e7d.scn"]
 
 [params]
 

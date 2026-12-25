@@ -15,7 +15,7 @@ const SAVE_PATH := "user://cars.cfg"
 const MAX_FILE := 200 * 1024 * 1024
 const MAX_OUT := 3  # cars standing in the world at once
 const ROAD_DISTANCE := 45.0  # so close to the road, cars are delivered there and not between fences
-const SHOULDER := 4.8  # from the middle of the road to a parked car, clear of the traffic
+const SHOULDER := 5.0  # from the middle of the road to a parked car, clear of the traffic
 const ENTER_DISTANCE := 1.9
 const SIZES := [0.6, 0.7, 0.8, 0.9, 1.0, 1.1, 1.2, 1.35, 1.5, 1.75, 2.0]
 ## Compression that Godot cannot read.
@@ -27,6 +27,8 @@ const UNREADABLE := ["KHR_draco_mesh_compression", "EXT_meshopt_compression", "K
 var cars := {}
 ## The car being driven, or null.
 var driven: Car
+## The helicopter while the player flies it, or null.
+var flown: Helicopter
 ## Paths that are waiting or being built.
 var busy: Array[String] = []
 
@@ -35,6 +37,7 @@ var _thread: Thread
 var _result: CarModel
 var _error := ""
 var _nearest: Car
+var _helicopter: Helicopter  # in reach
 ## Path -> where to put the car when it is ready; missing: in front of the hero.
 var _spots := {}
 
@@ -270,6 +273,10 @@ func _build(path: String, flip: bool, size: float, texture_size: int) -> String:
 ## Makes a car of a GLB file: {model: CarModel or null, error}. May run in a thread.
 static func read_model(path: String, flip: bool, size: float, texture_size: int) -> Dictionary:
 	var result := {model = null, error = "This file could not be read."}
+	if not flip and size == 1.0:
+		result.model = CarModel.ready_made(path)
+		if result.model:
+			return result
 	var root: Node
 	if path.begins_with("res://"):
 		var scene := load(path) as PackedScene
@@ -399,7 +406,8 @@ func _free_road(query: PhysicsShapeQueryParameters3D) -> Transform3D:
 
 func _physics_process(_delta: float) -> void:
 	_nearest = null
-	if driven:
+	_helicopter = null
+	if ride():
 		return
 	var closest := ENTER_DISTANCE
 	for car: Car in get_tree().get_nodes_in_group(&"cars"):  # those in the traffic too, once they stand
@@ -412,11 +420,24 @@ func _physics_process(_delta: float) -> void:
 		if gap < closest and absf(local.y) < 2.5:
 			closest = gap
 			_nearest = car
+	for helicopter: Helicopter in get_tree().get_nodes_in_group(&"helicopters"):
+		if not helicopter.puppet and helicopter.gap(hero.global_position) < closest:
+			_nearest = null
+			_helicopter = helicopter
 
 
 func _unhandled_input(event: InputEvent) -> void:
 	if event.is_action_pressed(&"use") and not Session.is_held(get_tree()):
 		use()
+
+
+## The car or helicopter the player sits in, or null.
+func ride() -> Node3D:
+	return driven if driven else flown
+
+
+func helicopter_in_reach() -> Helicopter:
+	return _helicopter
 
 
 ## The car the hero could get into now, or null.
@@ -431,6 +452,13 @@ func use() -> void:
 			leave()
 		else:
 			message.emit("Slow down to get out.")
+	elif flown:
+		if flown.can_leave():
+			leave()
+		else:
+			message.emit("Land first to get out.")
+	elif _helicopter:
+		fly(_helicopter)
 	elif _nearest:
 		enter(_nearest)
 
@@ -443,8 +471,18 @@ func enter(car: Car) -> void:
 	changed.emit()
 
 
+func fly(helicopter: Helicopter) -> void:
+	flown = helicopter
+	helicopter.enter(hero)
+	changed.emit()
+
+
 func leave() -> void:
-	var car := driven
+	var vehicle := ride()
 	driven = null
-	car.leave()
+	flown = null
+	if vehicle is Helicopter:
+		(vehicle as Helicopter).leave()
+	elif vehicle:
+		(vehicle as Car).leave()
 	changed.emit()

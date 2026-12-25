@@ -5,7 +5,8 @@ extends RefCounted
 
 const STATES: Array[StringName] = [&"ground", &"jump", &"fall", &"land"]
 const SIZE := 23
-const SIZE_WITH_CAR := 47
+const CAR_SIZE := 24
+const HELICOPTER_SIZE := 24
 
 var time := 0.0  # seconds on his clock
 var driving := false
@@ -15,15 +16,18 @@ var yaw := 0.0
 var speed := 0.0
 var lean := 0.0
 var state := 0
+var flying := false
 var car := Transform3D.IDENTITY
 var car_speed := 0.0
 var steer := 0.0
+var helicopter := Transform3D.IDENTITY
+var rotor := 0.0
 
 
 func pack() -> PackedByteArray:
 	var out := StreamPeerBuffer.new()
 	out.put_u32(int(time * 1000.0) & 0xFFFFFFFF)
-	out.put_u8(int(driving) | int(has_car) << 1 | state << 2)
+	out.put_u8(int(driving) | int(has_car) << 1 | state << 2 | int(flying) << 4)
 	_put_vector(out, place)
 	for value: float in [yaw, speed, lean]:
 		out.put_half(value)
@@ -31,12 +35,16 @@ func pack() -> PackedByteArray:
 		put_transform(out, car)
 		out.put_half(car_speed)
 		out.put_half(steer)
+	if flying:
+		put_transform(out, helicopter)
+		out.put_half(rotor)
+		out.put_half(0.0)
 	return out.data_array
 
 
 ## Returns null if the data makes no sense.
 static func unpack(data: PackedByteArray) -> Moment:
-	if data.size() != SIZE and data.size() != SIZE_WITH_CAR:
+	if data.size() < SIZE:
 		return null
 	var from := StreamPeerBuffer.new()
 	from.data_array = data
@@ -45,8 +53,9 @@ static func unpack(data: PackedByteArray) -> Moment:
 	var flags := from.get_u8()
 	moment.driving = flags & 1 != 0
 	moment.has_car = flags & 2 != 0
-	moment.state = mini(flags >> 2, STATES.size() - 1)
-	if moment.has_car != (data.size() == SIZE_WITH_CAR):
+	moment.state = flags >> 2 & 3
+	moment.flying = flags & 16 != 0
+	if data.size() != SIZE + int(moment.has_car) * CAR_SIZE + int(moment.flying) * HELICOPTER_SIZE:
 		return null
 	moment.place = _get_vector(from)
 	moment.yaw = from.get_half()
@@ -56,7 +65,10 @@ static func unpack(data: PackedByteArray) -> Moment:
 		moment.car = take_transform(from)
 		moment.car_speed = from.get_half()
 		moment.steer = from.get_half()
-	var sane := is_sane(moment.place) and is_sane(moment.car.origin) \
+	if moment.flying:
+		moment.helicopter = take_transform(from)
+		moment.rotor = from.get_half()
+	var sane := is_sane(moment.place) and is_sane(moment.helicopter.origin) and is_finite(moment.rotor) and is_sane(moment.car.origin) \
 			and is_finite(moment.yaw + moment.speed + moment.lean + moment.car_speed + moment.steer)
 	return moment if sane else null
 

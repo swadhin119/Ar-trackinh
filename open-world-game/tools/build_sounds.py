@@ -109,3 +109,9 @@ water = np.zeros(int(6 * RATE)) + noise(int(6 * RATE), (500, .8, .3)) * .1
 for _ in range(16): s = time(rng.uniform(.7, 1.5)); add_round(water, noise(len(s), (rng.uniform(450, 1100), .8, 1)) * np.sin(np.pi * s / s[-1]) ** 2, rng.uniform(0, 6), rng.uniform(.2, .6))
 save("water", water, .5, True)
 save("click", burst(.05, .006, (1700, .5, 1)) + struck(.05, [(1250, .008, .5)]), .35)
+
+# ------------------------------------------------------------------ helicopter: five blades that chop the air, over a turbine
+t = time(2.0); chop = np.zeros(len(t))
+for k in range(28): add_round(chop, burst(.13, .022, (70, .7, 1), (190, .8, .7), (520, .8, .35)) * (1 + .12 * np.sin(TAU * k / 7)), k / 14, 1.)
+whine = sum(a * np.sin(TAU * f * t) for f, a in ((610, .5), (1220, .3), (1835, .2))) * .05 + noise(len(t), (2400, .8, .12), (120, .8, .3)) * .35
+save("rotor", np.tanh(chop / np.abs(chop).max() * 2.2) + whine, .7, True)

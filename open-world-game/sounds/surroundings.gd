@@ -59,10 +59,10 @@ func _process(delta: float) -> void:
 
 
 func _look_around() -> void:
-	var here := garage.driven.global_position if garage.driven else hero.global_position
+	var here := garage.ride().global_position if garage.ride() else hero.global_position
 	var city := smoothstep(90.0, 0.0, City.distance(here))
 	var night := _day.night_amount()
-	var inside := 0.4 if garage.driven else 1.0  # windows are closed
+	var inside := 0.4 if garage.ride() else 1.0  # windows are closed
 	_strength[&"city"] = city * inside
 	_strength[&"day"] = (1.0 - night) * (1.0 - city * 0.9) * inside
 	_strength[&"night"] = night * (1.0 - city) * inside
