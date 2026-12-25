@@ -48,6 +48,12 @@ func _run() -> void:
 	Input.action_release(&"move_forward")
 	await _wait(1.5)
 	_check(hero.velocity.length() < 0.01, "stops")
+	var lean := 0.0
+	for i in 420:
+		await physics_frame
+		var feet := (skeleton.get_bone_global_pose(skeleton.find_bone("LeftFoot")).origin + skeleton.get_bone_global_pose(skeleton.find_bone("RightFoot")).origin) / 2.0
+		lean = maxf(lean, (skeleton.get_bone_global_pose(skeleton.find_bone("Head")).origin - feet).angle_to(Vector3.UP))
+	_check(lean < deg_to_rad(11.0), "stands upright all the time (%.0f degrees)" % rad_to_deg(lean))
 
 	var floor_y := hero.position.y
 	Input.action_press(&"jump")

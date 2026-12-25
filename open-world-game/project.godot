@@ -78,6 +78,10 @@ cars={
 "deadzone": 0.2,
 "events": [Object(InputEventKey,"physical_keycode":67), Object(InputEventJoypadButton,"button_index":4)]
 }
+map={
+"deadzone": 0.2,
+"events": [Object(InputEventKey,"physical_keycode":77), Object(InputEventJoypadButton,"button_index":12)]
+}
 zoom_in={
 "deadzone": 0.2,
 "events": [Object(InputEventMouseButton,"button_index":4)]

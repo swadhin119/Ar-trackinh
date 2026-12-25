@@ -4,6 +4,9 @@
 [ext_resource type="PackedScene" path="res://world/house/house.tscn" id="house"]
 [ext_resource type="PackedScene" path="res://ui/touch_controls.tscn" id="touch"]
 [ext_resource type="PackedScene" path="res://ui/settings_menu.tscn" id="settings"]
+[ext_resource type="Script" path="res://world/village/village.gd" id="village"]
+[ext_resource type="Script" path="res://vehicles/traffic.gd" id="traffic"]
+[ext_resource type="Script" path="res://ui/mini_map.gd" id="mini_map"]
 [ext_resource type="Material" path="res://world/house/materials/wood.tres" id="wood"]
 [ext_resource type="Texture2D" path="res://world/house/textures/stone.jpg" id="stone"]
 [ext_resource type="Texture2D" path="res://world/house/textures/stone_normal.jpg" id="stone_n"]
@@ -190,6 +193,9 @@ script = ExtResource("grass_gd")
 
 [node name="House" parent="." instance=ExtResource("house")]
 position = Vector3(0, 0, -15)
+
+[node name="Village" type="Node3D" parent="."]
+script = ExtResource("village")
 
 [node name="Garden" type="StaticBody3D" parent="."]
 script = ExtResource("merge")
@@ -436,3 +442,14 @@ hero = NodePath("../Hero")
 [node name="CarMenu" type="CanvasLayer" parent="." node_paths=PackedStringArray("garage")]
 script = ExtResource("car_menu")
 garage = NodePath("../Garage")
+
+[node name="Traffic" type="Node3D" parent="." node_paths=PackedStringArray("hero")]
+script = ExtResource("traffic")
+hero = NodePath("../Hero")
+
+[node name="MiniMap" type="CanvasLayer" parent="." node_paths=PackedStringArray("hero", "garage", "traffic", "village")]
+script = ExtResource("mini_map")
+hero = NodePath("../Hero")
+garage = NodePath("../Garage")
+traffic = NodePath("../Traffic")
+village = NodePath("../Village")

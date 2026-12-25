@@ -15,6 +15,7 @@ const SAVE_PATH := "user://cars.cfg"
 const MAX_FILE := 200 * 1024 * 1024
 const MAX_OUT := 3  # cars standing in the world at once
 const ROAD_DISTANCE := 45.0  # so close to the road, cars are delivered there and not between fences
+const SHOULDER := 4.8  # from the middle of the road to a parked car, clear of the traffic
 const ENTER_DISTANCE := 1.9
 const SIZES := [0.6, 0.7, 0.8, 0.9, 1.0, 1.1, 1.2, 1.35, 1.5, 1.75, 2.0]
 ## Compression that Godot cannot read.
@@ -34,7 +35,6 @@ var _thread: Thread
 var _result: CarModel
 var _error := ""
 var _nearest: Car
-var _road: PackedFloat32Array  # x, y, z of points about 2 m apart
 ## Path -> where to put the car when it is ready; missing: in front of the hero.
 var _spots := {}
 
@@ -42,7 +42,6 @@ var _spots := {}
 func _ready() -> void:
 	add_to_group(&"garage")
 	process_mode = PROCESS_MODE_ALWAYS  # goes on building while the menu is open
-	_road = Terrain.load_floats("res://world/terrain/road.bin")
 	DirAccess.make_dir_recursive_absolute(USER_DIR)
 	_save.load(SAVE_PATH)
 	# A file that ended the game twice in a row is not tried again by itself. Once can be chance:
@@ -67,7 +66,7 @@ func _park() -> void:
 	files.sort_custom(func(a: String, b: String) -> bool: return get_value(a, "used", 0) > get_value(b, "used", 0))
 	files = files.filter(func(file: String) -> bool: return not get_value(file, "broken", false))
 	for i in mini(files.size(), MAX_OUT):
-		_spots[files[i]] = Transform3D(Basis(Vector3.UP, PI / 2.0), Vector3([5.0, -4.0, 14.0][i], 0.0, 28.1))
+		_spots[files[i]] = Transform3D(Basis(Vector3.UP, PI / 2.0), Vector3([4.0, 10.0, -9.0][i], 0.0, 26.0 - SHOULDER))
 		_order(files[i])
 
 
@@ -366,21 +365,17 @@ func _place_near_hero(car: Car) -> void:
 	car.place(best, best_turn)
 
 
-## A free place in the right-hand lane near the hero, or IDENTITY.
+## A free place at the roadside near the hero, or IDENTITY.
 func _free_road(query: PhysicsShapeQueryParameters3D) -> Transform3D:
 	var near: Array[Vector2] = []  # distance, index
-	var points := _road.size() / 3
-	for i in points:
-		var away := Vector2(_road[i * 3] - hero.global_position.x, _road[i * 3 + 2] - hero.global_position.z).length()
+	for i in Road.count():
+		var away := Road.flat(Road.point(i)).distance_to(Road.flat(hero.global_position))
 		if away < ROAD_DISTANCE:
 			near.append(Vector2(away, i))
 	near.sort()
 	for each in near:
-		var i := int(each.y)
-		var here := Vector3(_road[i * 3], 0.0, _road[i * 3 + 2])
-		var next := (i + 1) % points
-		var along := (Vector3(_road[next * 3], 0.0, _road[next * 3 + 2]) - here).normalized()
-		var where := here + along.cross(Vector3.UP) * 1.9
+		var along := Road.direction(int(each.y))
+		var where := Road.point(int(each.y)) - along.cross(Vector3.UP) * SHOULDER
 		where.y = _ground(where)
 		var turn := atan2(along.x, along.z)
 		query.transform = Transform3D(Basis(Vector3.UP, turn), where + Vector3.UP * (query.shape.size.y / 2.0 + 0.5))
@@ -396,7 +391,9 @@ func _physics_process(_delta: float) -> void:
 	if driven:
 		return
 	var closest := ENTER_DISTANCE
-	for car: Car in cars.values():
+	for car: Car in get_tree().get_nodes_in_group(&"cars"):  # those in the traffic too, once they stand
+		if car.autopilot and car.speed > 0.8:
+			continue
 		# Distance to the outline of the car, not to its middle.
 		var local := car.global_transform.affine_inverse() * hero.global_position
 		var half := car.model.size / 2.0
@@ -430,7 +427,8 @@ func use() -> void:
 func enter(car: Car) -> void:
 	driven = car
 	car.enter(hero)
-	_set_value(cars.find_key(car), "used", int(Time.get_unix_time_from_system()))
+	if cars.find_key(car):
+		_set_value(cars.find_key(car), "used", int(Time.get_unix_time_from_system()))
 	changed.emit()
 
 

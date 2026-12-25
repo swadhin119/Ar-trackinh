@@ -54,9 +54,24 @@ GLB files with Draco, Meshopt or Basis compression cannot be read.
 | Accelerate, brake and reverse, steer | WASD | Left stick | GAS, BRAKE, joystick |
 | Handbrake / horn | Space / H | A / X | - / HORN |
 | Garage | C | Back | CARS |
+| Map | M | D-pad down | tap the mini map |
 
 - `vehicles/car.gd` - driving, camera, lights, sound. Handling follows from the size of the model.
 - `vehicles/garage.gd` - files, building in a thread, saved settings. A file that crashes the game is skipped next time.
+
+## Village, traffic and maps
+
+**Step 5**: 16 houses along the road, cars that drive on it, and maps.
+
+- `world/village/` - four designs (villa, bungalow, cottage, shop), made by `tools/build_village.py`. One can enter all of
+  them and walk up to the flat roofs. Where they stand, and their colours, is the list `HOUSES` in `tools/build_world.py`;
+  that script also levels the ground and keeps trees away.
+- `vehicles/traffic.gd` - 4 to 10 cars, depending on the quality, drive on the left around the player. They keep their distance,
+  stop for people, honk, and pass parked cars. When hit, or when the hero gets in (DRIVE / E at a standing car), they become
+  ordinary cars. Which models take part is the list `FILES`. `count = 0` switches the traffic off.
+- `world/road/road.gd` - places on the road as "how far along" and "how far beside".
+- `ui/mini_map.gd` - the round map turns with the view. Tap it (or M) for the whole world; a tap there sets a marker,
+  whose distance is then shown under the small map.
 
 ## Looking good on weak phones
 

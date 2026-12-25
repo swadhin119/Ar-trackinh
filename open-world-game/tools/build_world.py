@@ -10,6 +10,7 @@ Files (little-endian float32):
   plants.bin   x, y, z, turn, scale, kind (0 broadleaf, 1 pine, 2 rock) per plant
   road_distance.bin  1024 x 1024 signed distances to the road as float16, 1 m apart
   lamps.bin    x, y, z, turn per street lamp
+  ../village/houses.bin  x, y, z, turn, design, colour per village house
   road.bin     x, y, z per point of the road's centre line, about 2 m apart
 """
 import os
@@ -97,6 +98,26 @@ def nearest(x, z):
 D, I = nearest(X, Z)
 level = np.interp(I, np.arange(-1, len(ry) + 1), np.r_[ry[-1], ry, ry[0]])
 w = 1 - smooth(6.5, 30, abs(D)); H = H * (1 - w) + level * w
+
+# ------------------------------------------------------------------ village: level ground for every house
+WILD = H.copy()             # plants are chosen on this, so that a new house does not move the whole forest
+DESIGNS = ["villa", "bungalow", "cottage", "shop"]
+SIZES = [(5.4, 6.6, 4.4, 6.6), (7.5, 6.3, 3.9, 6.5), (5, 5, 4, 5), (4.2, 4.2, 3.4, 6)]     # reach to the left, right, back, front
+HOUSES = [  # index along the road (lamps stand at 8, 28, 48, ...), side (1: inside the loop), design, colour
+    (-2, 1, 3, 0), (18, -1, 0, 0), (18, 1, 1, 1), (38, 1, 0, 2), (38, -1, 2, 3), (58, 1, 2, 1), (-22, 1, 2, 4), (-22, -1, 1, 2), (-42, 1, 0, 3), (-42, -1, 0, 4),
+    (178, 1, 2, 0), (278, 1, 3, 3), (298, 1, 1, 0), (418, 1, 0, 1), (438, 1, 2, 2), (558, 1, 1, 4)]
+SETBACK = 16
+RT = np.roll(road, -1, 0) - np.roll(road, 1, 0); RT /= np.hypot(*RT.T)[:, None]; houses = []
+for i, side, kind, colour in HOUSES:
+    i %= len(road); q = road[i] + side * SETBACK * np.array([-RT[i, 1], RT[i, 0]]); inward = road[i] - q
+    houses.append((q[0], ry[i], q[1], np.arctan2(inward[0], inward[1]), kind, colour))
+def local(h, x, z):          # position in front of (z) and beside (x) a house
+    c, s = np.cos(h[3]), np.sin(h[3]); return (x - h[0]) * c - (z - h[2]) * s, (x - h[0]) * s + (z - h[2]) * c
+def yard(h, x, z):           # distance to its outline
+    u, v = local(h, x, z); l, r, b, f = SIZES[h[4]]; return np.hypot(np.maximum(np.maximum(-l - u, u - r), 0), np.maximum(np.maximum(-b - v, v - f), 0))
+for h in houses:
+    w = (1 - smooth(1.5, 13, yard(h, X, Z))) * smooth(5, 8.5, abs(D)); H = H * (1 - w) + h[1] * w
+np.array(houses, "<f4").tofile(os.path.join(OUT, "..", "village", "houses.bin")); print("houses", len(houses), "moved the ground by", abs(H - WILD).max().round(1))
 H.astype("<f4").tofile(os.path.join(OUT, "heights.bin"))
 np.c_[road[:, 0], ry, road[:, 1]].astype("<f4").tofile(os.path.join(OUT, "road.bin"))
 
@@ -125,7 +146,10 @@ np.clip(MD, -20, 20).astype("<f2").tofile(os.path.join(OUT, "road_distance.bin")
 turns = round(LENGTH / 8); ang = MI / len(road) * turns * 2 * np.pi
 drive = np.maximum(abs(MX + 2.05) - 1.1, np.maximum(1 - MZ, MZ - 24))
 house = np.maximum(abs(MX) - 6.2, abs(MZ + 13.4) - 5.8); path = np.maximum(abs(MX + 2.05) - 1, np.maximum(-9 - MZ, MZ - 1.6))
-bare = np.maximum.reduce([1 - smooth(-.4, .8, drive), 1 - smooth(-.5, .3, house), 1 - smooth(-.3, .3, path)])
+yards = []
+for h in houses:
+    u, v = local(h, MX, MZ); f = SIZES[h[4]][3]; yards += [1 - smooth(-.6, .3, yard(h, MX, MZ)), 1 - smooth(-.4, .5, np.maximum(abs(u + (1 if h[4] == 0 else 0)) - 1.2, np.maximum(f - .5 - v, v - SETBACK + 3)))]
+bare = np.maximum.reduce(yards + [1 - smooth(-.4, .8, drive), 1 - smooth(-.5, .3, house), 1 - smooth(-.3, .3, path)])
 mask = np.dstack([np.clip(abs(MD) / 8, 0, 1), np.cos(ang) * .5 + .5, np.sin(ang) * .5 + .5, bare])
 Image.fromarray((mask * 255).round().astype("u1"), "RGBA").save(os.path.join(TEX, "road_mask.png"))
 
@@ -135,7 +159,7 @@ def free(x, z, gap):
     a, b = int(x // 8), int(z // 8)
     return all((x - q[0]) ** 2 + (z - q[1]) ** 2 > gap * gap for i in range(a - 1, a + 2) for j in range(b - 1, b + 2) for q in cell.get((i, j), ()))
 C = rng.uniform(-HALF + 12, HALF - 12, (60000, 2)); cx, cz = C.T
-y = sample(H, cx, cz); gzH, gxH = np.gradient(H, STEP); s = np.hypot(sample(gxH, cx, cz), sample(gzH, cx, cz))
+y = sample(WILD, cx, cz); gzH, gxH = np.gradient(WILD, STEP); s = np.hypot(sample(gxH, cx, cz), sample(gzH, cx, cz))
 f = perlin(cx / 90 + 9, cz / 90 + 4)[0] + .5 * perlin(cx / 35 + 1, cz / 35 + 7)[0]
 d = abs(nearest(cx, cz)[0]); hd = np.maximum(abs(cx), abs(cz + 12))
 count = [0, 0, 0]
@@ -153,6 +177,10 @@ for i in range(len(C)):
     plants.append((C[i][0], y[i] - (.12 if kind < 2 else .25 * size), C[i][1], rng.uniform(0, 2 * np.pi), min(size, 3.2), kind))
 for x, z, k_ in ((-15, -4, 0), (14.5, -20, 0), (13.5, 6, 0), (-14, -27, 0), (6, -31, 1), (-4, -32, 1)):   # around the garden
     plants.append((x, sample(H, np.array([x]), np.array([z]))[0] - .1, z, x, 1.05, k_))
+def in_yard(p):
+    return any(yard(h, p[0], p[2]) < (1.2 if p[5] == 2 else 3.4) or (abs(local(h, p[0], p[2])[0]) < 2.5 and 0 < local(h, p[0], p[2])[1] < SETBACK) for h in houses)
+plants = [p for p in plants if not in_yard(p)]
+plants = [(p[0], p[1] + float(sample(H, np.array([p[0]]), np.array([p[2]]))[0] - sample(WILD, np.array([p[0]]), np.array([p[2]]))[0]), *p[2:]) for p in plants]
 plants.sort(key=lambda p: (p[2] // 128, p[0] // 128))
 np.array(plants, "<f4").tofile(os.path.join(OUT, "plants.bin")); print("plants", count)
 
@@ -171,6 +199,7 @@ for x, _, z, _, size, kind in plants:
     light[ys, xs] *= 1 - (.5, .5, .6)[int(kind)] * smooth(r, r * .25, np.hypot(xs + .5 - u, ys + .5 - v))
 g = (np.arange(2048) + .5) / 2 - HALF; GX, GZ = np.meshgrid(g, g)
 light *= .5 + .5 * smooth(-.6, 1.6, np.maximum(abs(GX) - 5.6, np.where(GZ > -11, GZ + 11, -19 - GZ)))
+for h in houses: light *= .45 + .55 * smooth(-.4, 1.8, yard(h, GX, GZ))
 Image.fromarray((np.clip(light, 0, 1) * 255).astype("u1")).save(os.path.join(HERE, "ground_shade.png"))
 
 T = np.roll(road, -1, 0) - np.roll(road, 1, 0); T /= np.hypot(*T.T)[:, None]; lamps = []

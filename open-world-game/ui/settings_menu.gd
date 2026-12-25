@@ -54,7 +54,7 @@ func _update() -> void:
 
 
 func _build() -> void:
-	_fps.position = Vector2(24, 16)
+	_fps.position = Vector2(232, 16)  # beside the mini map
 	_fps.add_theme_font_size_override(&"font_size", 22)
 	_fps.add_theme_constant_override(&"outline_size", 6)
 	_fps.add_theme_color_override(&"font_outline_color", Color(0, 0, 0, 0.6))

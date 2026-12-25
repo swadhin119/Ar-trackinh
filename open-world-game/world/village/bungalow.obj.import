@@ -1,0 +1,25 @@
+[remap]
+
+importer="wavefront_obj"
+importer_version=1
+type="Mesh"
+uid="uid://ds3qq3po82y8y"
+path="res://.godot/imported/bungalow.obj-31e9e1b972a58c422d73c9ac2dc90068.mesh"
+
+[deps]
+
+files=["res://.godot/imported/bungalow.obj-31e9e1b972a58c422d73c9ac2dc90068.mesh"]
+
+source_file="res://world/village/bungalow.obj"
+dest_files=["res://.godot/imported/bungalow.obj-31e9e1b972a58c422d73c9ac2dc90068.mesh", "res://.godot/imported/bungalow.obj-31e9e1b972a58c422d73c9ac2dc90068.mesh"]
+
+[params]
+
+generate_tangents=true
+generate_lods=false
+generate_shadow_mesh=true
+generate_lightmap_uv2=false
+generate_lightmap_uv2_texel_size=0.2
+scale_mesh=Vector3(1, 1, 1)
+offset_mesh=Vector3(0, 0, 0)
+force_disable_mesh_compression=false

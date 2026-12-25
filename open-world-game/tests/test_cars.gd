@@ -51,6 +51,7 @@ func _run() -> void:
 	save.set_value("state", "building", "res://cars/suv.glb")
 	save.save(SAVE_PATH)
 	var home: Node3D = load("res://world/home.tscn").instantiate()
+	home.get_node(^"Traffic").count = 0  # tests/test_traffic.gd looks at that
 	root.add_child(home)
 	garage = home.get_node(^"Garage")
 	hero = home.get_node(^"Hero")
@@ -120,7 +121,9 @@ func _run() -> void:
 	pad._touch_up(1)
 	_check(not Input.is_action_pressed(&"move_forward"), "let go")
 
-	# Left is left.
+	# Left is left. The houses would be in the way here.
+	for body: StaticBody3D in home.get_node(^"Village").find_children("*", "StaticBody3D", true, false):
+		body.collision_layer = 0
 	car.place(Vector3(-40, 0, 12), PI / 2.0)
 	await _wait(30)
 	var heading: float = car.global_rotation.y

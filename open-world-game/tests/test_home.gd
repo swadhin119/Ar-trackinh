@@ -52,6 +52,7 @@ func _walk(direction: Vector2, done: Callable) -> void:
 func _run() -> void:
 	root.size = Vector2i(1280, 720)
 	var home: Node3D = load("res://world/home.tscn").instantiate()
+	home.get_node(^"Traffic").count = 0  # tests/test_traffic.gd looks at that
 	root.add_child(home)
 	hero = home.get_node(^"Hero")
 	pad = home.get_node(^"TouchControls/Pad")

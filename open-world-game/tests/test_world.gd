@@ -22,6 +22,7 @@ func _wait(frames: int) -> void:
 
 func _run() -> void:
 	var home: Node3D = load("res://world/home.tscn").instantiate()
+	home.get_node(^"Traffic").count = 0  # tests/test_traffic.gd looks at that
 	root.add_child(home)
 	await _wait(5)
 	var terrain: Terrain = home.get_node(^"Terrain")

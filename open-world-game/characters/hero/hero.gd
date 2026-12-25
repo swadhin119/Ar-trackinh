@@ -227,7 +227,15 @@ func _build_animation_tree() -> void:
 
 	tree.add_node(&"gait", gait)
 	tree.add_node(&"rate", AnimationNodeTimeScale.new())
-	tree.add_node(&"idle", clip.call(&"idle"))
+	# Only the calm middle of the recording, forth and back: at its ends he shifts his weight so far
+	# that he seems to tip over.
+	var idle: AnimationNodeAnimation = clip.call(&"idle")
+	idle.use_custom_timeline = true
+	idle.stretch_time_scale = false
+	idle.start_offset = 2.7
+	idle.timeline_length = 1.5
+	idle.loop_mode = Animation.LOOP_PINGPONG
+	tree.add_node(&"idle", idle)
 	tree.add_node(&"moving", moving)
 	tree.add_node(&"state", state)
 	tree.connect_node(&"rate", 0, &"gait")

@@ -16,6 +16,8 @@ static var _shadow_material: StandardMaterial3D
 
 var model: CarModel
 var driver: Hero
+## True while the traffic moves this car along the road; the car itself does nothing then.
+var autopilot := false
 ## Metres per second, negative when reversing.
 var speed := 0.0
 ## 0 by day, 1 at night.
@@ -29,11 +31,15 @@ var _zoom := 1.0
 var _look_time := 10.0
 var _upside_down := 0.0
 var _idle := 0.0
-var _pivot := Node3D.new()
-var _arm := SpringArm3D.new()
-var _camera := Camera3D.new()
+# Made when somebody gets in: most cars never need a camera.
+var _pivot: Node3D
+var _arm: SpringArm3D
+var _camera: Camera3D
+var _body: MeshInstance3D
+var _roll := 0.0
 var _headlight := SpotLight3D.new()
 var _glow := {}  # &"front" / &"rear" -> material
+var _lamps := {&"front": [], &"rear": []}  # the meshes
 var _engine := AudioStreamPlayer3D.new()
 var _horn := AudioStreamPlayer3D.new()
 
@@ -63,7 +69,7 @@ func _build() -> void:
 	shape.shape = ConvexPolygonShape3D.new()
 	shape.shape.points = model.hull
 	add_child(shape)
-	_add_mesh(self, model.body)
+	_body = _add_mesh(self, model.body)
 
 	for i in model.wheel_positions.size():
 		var wheel := VehicleWheel3D.new()
@@ -89,7 +95,6 @@ func _build() -> void:
 	shadow.visible = false
 	add_child(shadow)
 	_add_lights()
-	_add_camera()
 	_engine.stream = CarSounds.engine()
 	_horn.stream = CarSounds.horn()
 	for sound: AudioStreamPlayer3D in [_engine, _horn]:
@@ -103,7 +108,7 @@ func _axle_middle() -> float:
 	return (model.wheel_positions[0].z + model.wheel_positions[-1].z) / 2.0
 
 
-func _add_mesh(parent: Node3D, mesh: Mesh) -> void:
+func _add_mesh(parent: Node3D, mesh: Mesh) -> MeshInstance3D:
 	var instance := MeshInstance3D.new()
 	instance.mesh = mesh
 	instance.visibility_range_end = VISIBLE_DISTANCE
@@ -120,6 +125,7 @@ func _add_mesh(parent: Node3D, mesh: Mesh) -> void:
 	shadow.visibility_range_end = 60.0
 	shadow.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY
 	parent.add_child(shadow)
+	return instance
 
 
 func _add_lights() -> void:
@@ -152,6 +158,8 @@ func _add_lights() -> void:
 			lamp.position = (model.headlight if side == &"front" else model.taillight) * Vector3(x, 1.0, 1.0)
 			lamp.position.z += 0.08 if side == &"front" else -0.08
 			add_child(lamp)
+			lamp.visible = false
+			_lamps[side].append(lamp)
 	# One lamp in the middle lights the road for both. It hangs higher than the real ones:
 	# from bumper height the light would only graze the road and hardly show.
 	_headlight.position = Vector3(0.0, 2.0, model.headlight.z + 0.1)
@@ -166,7 +174,16 @@ func _add_lights() -> void:
 	add_child(_headlight)
 
 
+func _shine(side: StringName, color: Color) -> void:
+	_glow[side].albedo_color = color
+	for lamp: MeshInstance3D in _lamps[side]:
+		lamp.visible = color.r > 0.01
+
+
 func _add_camera() -> void:
+	_camera = Camera3D.new()
+	_pivot = Node3D.new()
+	_arm = SpringArm3D.new()
 	_pivot.top_level = true
 	_pivot.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
 	_arm.shape = SphereShape3D.new()
@@ -183,6 +200,9 @@ func _add_camera() -> void:
 
 func enter(hero: Hero) -> void:
 	driver = hero
+	release(speed)
+	if _camera == null:
+		_add_camera()
 	hero.sit_in(self)
 	_wake()
 	_yaw = global_rotation.y + PI
@@ -190,6 +210,62 @@ func enter(hero: Hero) -> void:
 	_place_camera(1.0)
 	_camera.make_current()
 	_engine.play()
+
+
+## Gives the main colour of the body another one.
+func paint(color: Color) -> void:
+	var most := 0
+	var chosen := -1
+	for surface in model.body.get_surface_count():
+		var material := model.body.surface_get_material(surface) as StandardMaterial3D
+		var amount := model.body.surface_get_array_index_len(surface)
+		if material and material.albedo_color.v > 0.4 and amount > most:
+			most = amount
+			chosen = surface
+	if chosen >= 0:
+		var material: StandardMaterial3D = model.body.surface_get_material(chosen).duplicate()
+		material.albedo_color = color
+		_body.set_surface_override_material(chosen, material)
+
+
+# ---------------------------------------------------------------- in the traffic
+
+## Hands the car over to the traffic, which calls follow() every physics frame.
+func start_autopilot() -> void:
+	autopilot = true
+	freeze_mode = FREEZE_MODE_KINEMATIC
+	freeze = true
+	_engine.volume_db = -16.0
+	_engine.play()
+
+
+func follow(there: Transform3D, new_speed: float, steer: float, delta: float) -> void:
+	_shine(&"front", Color(1.0, 0.92, 0.75) * night)
+	_shine(&"rear", Color(1.0, 0.06, 0.03) * maxf(night * 0.6, 1.0 if new_speed < speed - 1.5 * delta or new_speed < 0.2 else 0.0))
+	speed = new_speed
+	global_transform = there
+	_engine.pitch_scale = 0.6 + absf(speed) * 0.045
+	_roll = fposmod(_roll + speed * delta / model.wheel_radii[0], TAU)
+	for i in _wheels.size():
+		var turn := Basis(Vector3.UP, steer if model.wheel_steers[i] == 1 else 0.0)
+		_wheels[i].transform = Transform3D(turn * Basis(Vector3.RIGHT, _roll * model.wheel_radii[0] / model.wheel_radii[i]), model.wheel_positions[i])
+
+
+## Back to real physics, moving on at the given speed: after a crash, or when somebody gets in.
+func release(with_speed: float) -> void:
+	if not autopilot:
+		return
+	autopilot = false
+	freeze_mode = FREEZE_MODE_STATIC
+	_engine.stop()
+	for i in _wheels.size():
+		_wheels[i].transform = Transform3D(Basis.IDENTITY, model.wheel_positions[i] + Vector3.UP * (REST - SAG - 0.04))
+	_wake()
+	linear_velocity = global_basis.z * with_speed
+
+
+func honk() -> void:
+	_horn.play()
 
 
 ## Parked cars are frozen: they cost nothing and cannot creep away.
@@ -232,6 +308,8 @@ func _free_spot() -> Vector3:
 # ---------------------------------------------------------------- driving
 
 func _physics_process(delta: float) -> void:
+	if autopilot:
+		return
 	_idle = _idle + delta if driver == null and linear_velocity.length() < 0.15 else 0.0
 	if _idle > 1.5:
 		freeze = true
@@ -276,8 +354,8 @@ func _physics_process(delta: float) -> void:
 
 	var braking := driver != null and (stopping > 5.0)
 	var lamps := (0.15 if driver == null else 1.0) * night
-	_glow[&"front"].albedo_color = Color(1.0, 0.92, 0.75) * (lamps if driver else 0.0)
-	_glow[&"rear"].albedo_color = Color(1.0, 0.06, 0.03) * maxf(lamps * 0.6, 1.0 if braking else 0.0)
+	_shine(&"front", Color(1.0, 0.92, 0.75) * (lamps if driver else 0.0))
+	_shine(&"rear", Color(1.0, 0.06, 0.03) * maxf(lamps * 0.6, 1.0 if braking else 0.0))
 	_headlight.visible = driver != null and night > 0.3
 
 
@@ -355,3 +433,8 @@ func look(angles: Vector2) -> void:
 ## Multiplies the camera distance.
 func zoom(factor: float) -> void:
 	_zoom = clampf(_zoom * factor, 0.6, 2.2)
+
+
+## Direction of the view around y; 0 looks along -Z.
+func view_yaw() -> float:
+	return _yaw
