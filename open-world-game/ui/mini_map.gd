@@ -27,6 +27,7 @@ const MARKER_COLOR := Color(1.0, 0.25, 0.75)
 var marker := Vector2.INF
 
 var _reach := REACH
+var _skip := false
 var _small := Button.new()
 var _big := Control.new()
 var _views: Array[Control] = []  # small, big
@@ -145,6 +146,9 @@ func _process(delta: float) -> void:
 	if marker.is_finite() and here.distance_to(marker) < MARKER_REACHED:
 		marker = Vector2.INF
 	_reach = lerpf(_reach, REACH_IN_CAR if garage.driven else REACH, 1.0 - exp(-3.0 * delta))
+	_skip = not _skip and Graphics.values.detail == 0  # weak phones draw it in every other frame
+	if _skip:
+		return
 	for view in _views:
 		if view.is_visible_in_tree():
 			view.queue_redraw()

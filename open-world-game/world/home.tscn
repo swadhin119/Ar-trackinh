@@ -8,6 +8,7 @@
 [ext_resource type="Script" path="res://vehicles/traffic.gd" id="traffic"]
 [ext_resource type="Script" path="res://world/lake/lake.gd" id="lake"]
 [ext_resource type="Script" path="res://world/city/city.gd" id="city"]
+[ext_resource type="Script" path="res://sounds/surroundings.gd" id="surroundings"]
 [ext_resource type="Script" path="res://net/party.gd" id="party"]
 [ext_resource type="Script" path="res://ui/party_menu.gd" id="party_menu"]
 [ext_resource type="Script" path="res://ui/mini_map.gd" id="mini_map"]
@@ -483,3 +484,8 @@ hero = NodePath("../Hero")
 garage = NodePath("../Garage")
 traffic = NodePath("../Traffic")
 village = NodePath("../Village")
+
+[node name="Surroundings" type="Node" parent="." node_paths=PackedStringArray("hero", "garage")]
+script = ExtResource("surroundings")
+hero = NodePath("../Hero")
+garage = NodePath("../Garage")

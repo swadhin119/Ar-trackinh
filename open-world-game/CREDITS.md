@@ -21,4 +21,4 @@ The letters on them are drawn with the fonts Orbitron, Bungee, Tilt Neon, Noto S
 ## Cars
 
 - `cars/*.glb` - "SUV", "Cop", "Taxi", "NormalCar1/2" and "SportsCar1/2" from the Cars pack by Quaternius (https://quaternius.com), CC0.
-- Engine and horn sounds are calculated by `vehicles/car_sounds.gd`.
+- All sounds are calculated by `tools/build_sounds.py`; nothing is recorded or taken from elsewhere.

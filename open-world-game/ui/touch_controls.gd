@@ -2,7 +2,7 @@ class_name TouchControls
 extends Control
 ## On-screen controls, shown only on touchscreens.
 ## Left side: floating joystick. Right side: drag to look, pinch to zoom. Buttons: jump and run.
-## In a car: joystick steers, GAS and BRAKE (then reverse), HORN and OUT.
+## In a car: joystick steers, GAS and BRAKE (then reverse), DRIFT (handbrake), HORN and OUT.
 ## It presses the same input actions as the keyboard and gamepad, so the hero needs no touch code
 ## apart from look() and zoom().
 
@@ -56,6 +56,7 @@ func _buttons() -> Dictionary:
 			&"BRAKE": {at = size - Vector2(295, 105), radius = 64.0},
 			&"HORN": {at = size - Vector2(90, 305), radius = 44.0},
 			&"OUT": {at = size - Vector2(205, 300), radius = 44.0},
+			&"DRIFT": {at = size - Vector2(345, 245), radius = 50.0},
 		}
 	var buttons := {
 		&"JUMP": {at = _jump_position(), radius = BUTTON_RADIUS},
@@ -130,7 +131,7 @@ func _press(name: StringName, finger: int) -> void:
 
 
 func _action(name: StringName) -> StringName:
-	return {&"JUMP": &"jump", &"GAS": &"move_forward", &"BRAKE": &"move_back", &"HORN": &"horn"}[name]
+	return {&"JUMP": &"jump", &"GAS": &"move_forward", &"BRAKE": &"move_back", &"HORN": &"horn", &"DRIFT": &"jump"}[name]
 
 
 func _touch_up(finger: int) -> void:

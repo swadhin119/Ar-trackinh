@@ -142,6 +142,11 @@ func shown_speed() -> float:
 	return Vector2(real.x, real.z).length() if model.visible else 0.0
 
 
+## Metres per two steps at the present speed.
+func stride() -> float:
+	return _stride_at(shown_speed())
+
+
 func state() -> StringName:
 	return _state
 

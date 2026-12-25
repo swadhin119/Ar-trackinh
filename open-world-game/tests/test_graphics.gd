@@ -25,7 +25,7 @@ func _run() -> void:
 	var lamp: Light3D = get_first_node_in_group(&"lamps")
 
 	graphics.set_preset(0)
-	_check(not sun.shadow_enabled and not lamp.shadow_enabled and absf(grass.multimesh.visible_instance_count - grass.multimesh.instance_count * 0.3) < 2.0 and is_equal_approx(root.scaling_3d_scale, 0.7)
+	_check(not sun.shadow_enabled and not lamp.shadow_enabled and absf(grass.multimesh.visible_instance_count - grass.multimesh.instance_count * graphics.PRESETS.grass[0]) < 2.0 and is_equal_approx(root.scaling_3d_scale, graphics.PRESETS.resolution[0])
 			and get_first_node_in_group(&"blob_shadows").visible, "low")
 	graphics.set_preset(3)
 	_check(sun.shadow_enabled and lamp.shadow_enabled and grass.visible and root.msaa_3d == Viewport.MSAA_4X
@@ -69,6 +69,9 @@ func _run() -> void:
 	for i in 1200:
 		graphics._adapt(0.1, 20.0)
 	_check(graphics.preset == 0 and is_equal_approx(graphics.values.resolution, graphics.MIN_RESOLUTION), "auto goes down to the lowest")
+	_check(Engine.max_fps == 30, "and then keeps an even 30")
+	graphics.set_fps_limit(60)
+	_check(Engine.max_fps == 60, "unless the player wants something else")
 
 	graphics.set_compatibility_mode(true)
 	_check(graphics.is_compatibility_mode_chosen(), "old phone mode on")

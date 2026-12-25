@@ -86,11 +86,11 @@ func _build() -> void:
 	_panel.grow_vertical = Control.GROW_DIRECTION_BOTH
 	add_child(_panel)
 	var rows := VBoxContainer.new()
-	rows.add_theme_constant_override(&"separation", 6)
+	rows.add_theme_constant_override(&"separation", 3)
 	_panel.add_child(rows)
 
 	var title := HBoxContainer.new()
-	title.add_child(_label("Graphics settings", 28, true))
+	title.add_child(_label("Settings", 28, true))
 	var done := _button("Close")
 	done.custom_minimum_size.x = 130
 	done.pressed.connect(close)
@@ -113,6 +113,10 @@ func _build() -> void:
 	_value_row(rows, "Glow effects", &"effects", ["Off", "On"], [false, true])
 	_row(rows, "FPS limit", ["30", "45", "60", "90", "120", "No limit"], [30, 45, 60, 90, 120, 0],
 			func() -> int: return Graphics.fps_limit, Graphics.set_fps_limit)
+	_row(rows, "Sound", ["Off", "25 %", "50 %", "75 %", "100 %"], [0.0, 0.25, 0.5, 0.75, 1.0],
+			Sounds.get_volume, func(value: float) -> void:
+				Sounds.set_volume(value)
+				_update())
 	_row(rows, "Show FPS", ["Off", "On"], [false, true], func() -> bool: return Graphics.show_fps, Graphics.set_show_fps)
 	_row(rows, "Old phone mode (OpenGL)", ["Off", "On"], [false, true],
 			Graphics.is_compatibility_mode_chosen, Graphics.set_compatibility_mode)

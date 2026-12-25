@@ -88,6 +88,18 @@ GLB files with Draco, Meshopt or Basis compression cannot be read.
 - `world/sky/day_night.gd` turns sky, fog and light violet while the camera is in the city.
 - `Road` knows two loops, the ring and the city's (`s` from 10000); traffic drives on the one nearest to the player.
 
+## Driving, sounds and speed
+
+**Step 8**
+
+- `vehicles/drivetrain.gd` - engine and five-speed automatic. `vehicles/car.gd` - tyres with limited grip (less on grass),
+  weight that leans and dives, handbrake (Space, DRIFT on the touchscreen), drag, crash sounds. Low cars are quicker than tall ones.
+- `tools/build_sounds.py` calculates every sound into `sounds/`; `sounds/sounds.gd` plays them and keeps the volume;
+  `sounds/surroundings.gd` has birds, crickets, city, lake and steps.
+- `TREES` in `tools/build_world.py` is the number of trees. After changing it run `tools/bake_world.gd` too.
+- `settings/graphics.gd`: phones that miss 60 FPS even at the lowest quality get an even 30.
+- Traffic moves in every physics frame but thinks only in every third.
+
 ## Playing with friends
 
 **Step 6**: up to 6 players in one world.

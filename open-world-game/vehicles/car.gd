@@ -1,16 +1,18 @@
 class_name Car
 extends VehicleBody3D
 ## A drivable car made from a CarModel. The front is +Z. Handling follows from size and weight,
-## so every model drives sensibly without settings.
+## so every model drives sensibly without settings: low cars are quick, tall ones lean and are slow.
+## Tyres have only so much grip, less on grass. Asked for more they slide: the front pushes wide
+## when a bend is too fast, the handbrake lets the rear break away.
 
 signal honked
 
 const LAYER := 2  # solid for everybody, ignored by the hero's camera
-const TOP_SPEED := 36.0
 const REVERSE_SPEED := 9.0
-const ACCELERATION := 6.5
-const MAX_CORNERING := 8.0  # sideways m/s2
-const SAG := 0.06  # how far the springs give under the weight
+const GRIP := 0.98  # of the tyres on a road; times gravity that is the most they hold
+const GRIP_OFF_ROAD := 0.62
+const BRAKING := 9.0
+const SAG := 0.085  # how far the springs give under the weight
 const REST := 0.16
 const VISIBLE_DISTANCE := 260.0
 ## Fastest turning of a wheel that is shown, in radians per second. Really they turn up to five times
@@ -44,6 +46,8 @@ var _zoom := 1.0
 var _look_time := 10.0
 var _upside_down := 0.0
 var _idle := 0.0
+var _nap := 0
+var _is_near := true  # so close that one sees its wheels turn
 # Made when somebody gets in: most cars never need a camera.
 var _pivot: Node3D
 var _arm: SpringArm3D
@@ -55,8 +59,33 @@ var _rims: Array[Node3D] = []  # what one sees of the wheels
 var _headlight := SpotLight3D.new()
 var _glow := {}  # &"front" / &"rear" -> material
 var _lamps := {&"front": [], &"rear": []}  # the meshes
-var _engine := AudioStreamPlayer3D.new()
-var _horn := AudioStreamPlayer3D.new()
+## Engine and gearbox.
+var drive := Drivetrain.new()
+## 0 to 1: how much the tyres slide, for the sound.
+var sliding := 0.0
+var paved := true
+
+var _grip := GRIP
+var _gas := 0.0  # the pedals take a moment
+var _brake := 0.0
+var _look_at_ground := 0
+var _s := -1.0  # place on the road, to find it again quickly
+var _last_velocity := Vector3.ZERO
+var _since_crash := 1.0
+var _shake := 0.0
+var _placed := 0  # frames since it was put somewhere
+var _engine: AudioStreamPlayer3D
+var _horn: AudioStreamPlayer3D
+var _hit: AudioStreamPlayer3D
+# Only for whoever drives.
+var _engine_high: AudioStreamPlayer3D
+var _tyres: AudioStreamPlayer3D
+var _rolling: AudioStreamPlayer3D
+var _stones: AudioStreamPlayer3D
+var _wind: AudioStreamPlayer3D
+var _starter: AudioStreamPlayer3D
+var _door: AudioStreamPlayer3D
+var _gear: AudioStreamPlayer3D
 
 
 static func create(from: CarModel) -> Car:
@@ -75,8 +104,13 @@ func _build() -> void:
 	collision_mask = 3
 	mass = clampf(model.size.x * model.size.y * model.size.z * 120.0, 700.0, 9000.0)
 	center_of_mass_mode = CENTER_OF_MASS_MODE_CUSTOM
-	center_of_mass = Vector3(0.0, model.wheel_radii[0] * 0.4, _axle_middle())
-	angular_damp = 0.4
+	center_of_mass = Vector3(0.0, model.wheel_radii[0] * 0.9, _axle_middle() + 0.06 * (model.wheel_positions[0].z - model.wheel_positions[-1].z))
+	angular_damp = 0.25
+	linear_damp_mode = DAMP_MODE_REPLACE  # the air and the tyres do that, see _drive()
+	linear_damp = 0.0
+	var low := clampf(inverse_lerp(1.5, 1.15, model.size.y / maxf(model.size.z, 1.0) * 4.4), 0.0, 1.0)
+	drive.strength = lerpf(0.85, 1.35, low) * clampf(1500.0 / mass, 0.75, 1.1)
+	drive.top_speed = lerpf(31.0, 40.0, low)
 	physics_material_override = PhysicsMaterial.new()
 	physics_material_override.friction = 0.35
 
@@ -94,10 +128,10 @@ func _build() -> void:
 		wheel.suspension_travel = 0.25
 		wheel.suspension_stiffness = 9.8 / (SAG * model.wheel_positions.size())
 		wheel.suspension_max_force = mass * 40.0
-		wheel.damping_compression = 0.45 * 2.0 * sqrt(wheel.suspension_stiffness)
-		wheel.damping_relaxation = 0.6 * 2.0 * sqrt(wheel.suspension_stiffness)
-		wheel.wheel_friction_slip = 2.6
-		wheel.wheel_roll_influence = 0.03
+		wheel.damping_compression = 0.35 * 2.0 * sqrt(wheel.suspension_stiffness)
+		wheel.damping_relaxation = 0.5 * 2.0 * sqrt(wheel.suspension_stiffness)
+		wheel.wheel_friction_slip = GRIP
+		wheel.wheel_roll_influence = 0.3
 		wheel.use_as_traction = true
 		wheel.use_as_steering = model.wheel_steers[i] == 1
 		add_child(wheel)
@@ -114,13 +148,11 @@ func _build() -> void:
 	shadow.visible = false
 	add_child(shadow)
 	_add_lights()
-	_engine.stream = CarSounds.engine()
-	_horn.stream = CarSounds.horn()
-	for sound: AudioStreamPlayer3D in [_engine, _horn]:
-		sound.position = Vector3(0.0, 0.7, model.size.z * 0.3)
-		sound.unit_size = 6.0
-		sound.max_distance = 90.0
-		add_child(sound)
+	var bonnet := Vector3(0.0, 0.7, model.size.z * 0.3)
+	_engine = Sounds.add(self, "engine_low", bonnet, 70.0)
+	_horn = Sounds.add(self, "horn", bonnet, 110.0)
+	_hit = Sounds.add(self, "bump", Vector3(0.0, 0.6, 0.0), 90.0)
+	_hit.max_polyphony = 2
 
 
 func _axle_middle() -> float:
@@ -194,9 +226,23 @@ func _add_lights() -> void:
 
 
 func _shine(side: StringName, color: Color) -> void:
+	if _glow[side].albedo_color == color:
+		return
 	_glow[side].albedo_color = color
 	for lamp: MeshInstance3D in _lamps[side]:
 		lamp.visible = color.r > 0.01
+
+
+func _add_driver_sounds() -> void:
+	var middle := Vector3(0.0, 0.7, 0.0)
+	_engine_high = Sounds.add(self, "engine_high", _engine.position, 90.0, Sounds.SILENT)
+	_tyres = Sounds.add(self, "squeal", middle, 70.0, Sounds.SILENT)
+	_rolling = Sounds.add(self, "road", middle, 30.0, Sounds.SILENT)
+	_stones = Sounds.add(self, "offroad", middle, 40.0, Sounds.SILENT)
+	_wind = Sounds.add(self, "wind", middle, 30.0, Sounds.SILENT)
+	_starter = Sounds.add(self, "starter", _engine.position, 50.0, -3.0)
+	_door = Sounds.add(self, "door", Vector3(model.size.x * 0.4, 0.8, 0.0), 40.0, 2.0)
+	_gear = Sounds.add(self, "gear", middle, 15.0, -8.0)
 
 
 func _add_camera() -> void:
@@ -222,12 +268,19 @@ func enter(hero: Hero) -> void:
 	release(speed)
 	if _camera == null:
 		_add_camera()
+		_add_driver_sounds()
 	hero.sit_in(self)
 	_wake()
 	_yaw = global_rotation.y + PI
 	_look_time = 10.0
 	_place_camera(1.0)
 	_camera.make_current()
+	_gas = 0.0
+	_brake = 0.0
+	_door.play()
+	if absf(speed) < 1.0:
+		_starter.play()
+	_engine.volume_db = -30.0
 	_engine.play()
 
 
@@ -254,8 +307,7 @@ func start_autopilot() -> void:
 	autopilot = true
 	freeze_mode = FREEZE_MODE_KINEMATIC
 	freeze = true
-	_engine.volume_db = -16.0
-	_engine.play()
+	_engine.volume_db = -14.0
 
 
 ## Lets a friend's car look and sound used or parked.
@@ -265,6 +317,15 @@ func set_manned(on: bool) -> void:
 		_shine(&"rear", Color.BLACK)
 	if _engine.playing != on:
 		_engine.playing = on
+
+
+## The traffic is heard only from close by; a player that nobody hears would still cost time.
+func set_heard(on: bool) -> void:
+	_is_near = on
+	if autopilot and _engine.playing != on:
+		_engine.playing = on
+		if on:
+			_engine.seek(randf())
 
 
 ## Metres per second in the world, whoever moves the car.
@@ -281,8 +342,10 @@ func follow(there: Transform3D, new_speed: float, steer: float, delta: float) ->
 	_shine(&"rear", Color(1.0, 0.06, 0.03) * maxf(night * 0.6, 1.0 if new_speed < speed - 1.5 * delta or new_speed < 0.2 else 0.0))
 	speed = new_speed
 	global_transform = there
-	_engine.pitch_scale = 0.6 + absf(speed) * 0.045
-	_turn_wheels(steer, delta, false)
+	drive.follow(speed)
+	_engine.pitch_scale = lerpf(_engine.pitch_scale, drive.rpm / 1500.0, 1.0 - exp(-6.0 * delta))
+	if _is_near:
+		_turn_wheels(steer, delta, false)
 
 
 ## Shows the wheels rolling, steering and following the bumps.
@@ -303,10 +366,13 @@ func release(with_speed: float) -> void:
 	if not autopilot:
 		return
 	autopilot = false
+	_is_near = true
 	freeze_mode = FREEZE_MODE_STATIC
 	_engine.stop()
 	_wake()
 	linear_velocity = global_basis.z * with_speed
+	_last_velocity = linear_velocity
+	_s = -1.0
 
 
 func honk() -> void:
@@ -325,7 +391,10 @@ func _wake() -> void:
 func leave() -> void:
 	var hero := driver
 	driver = null
-	_engine.stop()
+	for sound: AudioStreamPlayer3D in [_engine, _engine_high, _tyres, _rolling, _stones, _wind]:
+		sound.stop()
+	sliding = 0.0
+	_door.play()
 	_headlight.visible = false
 	hero.stand_up(_free_spot(), _yaw)
 
@@ -356,6 +425,10 @@ func _free_spot() -> Vector3:
 func _physics_process(delta: float) -> void:
 	if autopilot:
 		return
+	if freeze and driver == null:  # parked: only the lamps change, with the time of day
+		_nap = (_nap + 1) % 30
+		if _nap:
+			return
 	_idle = _idle + delta if driver == null and linear_velocity.length() < 0.15 else 0.0
 	if _idle > 1.5:
 		freeze = true
@@ -368,28 +441,9 @@ func _physics_process(delta: float) -> void:
 		turn = Input.get_axis(&"move_right", &"move_left")
 		handbrake = Input.is_action_pressed(&"jump")
 
-	var force := 0.0
-	var stopping := 0.0
-	if handbrake:
-		stopping = 9.0
-	elif gas > 0.05 and speed < -0.6 or gas < -0.05 and speed > 0.6:
-		stopping = 10.0 * absf(gas)
-	elif gas > 0.05:
-		# Strong at first, then limited by power, and nothing left at top speed.
-		force = gas * minf(ACCELERATION, 75.0 / maxf(speed, 1.0)) * clampf((TOP_SPEED - speed) / 6.0, 0.0, 1.0)
-	elif gas < -0.05:
-		force = gas * 4.0 * clampf((REVERSE_SPEED + speed) / 3.0, 0.0, 1.0)
-	else:
-		stopping = 0.8 if absf(speed) > 0.5 else 4.0
-	engine_force = force * mass / _wheels.size()
-	brake = stopping * mass / _wheels.size() * delta
-	apply_central_force(-linear_velocity * linear_velocity.length() * mass * 0.0011)
-
-	# Full lock when parking; at speed only as much as the tyres can take, whatever the wheelbase.
-	var wheelbase := model.wheel_positions[0].z - model.wheel_positions[-1].z
-	var lock := minf(0.62, atan(wheelbase * MAX_CORNERING / maxf(speed * speed, 1.0)))
-	_steer = move_toward(_steer, turn * lock, delta * lerpf(2.2, 0.5, clampf(absf(speed) / 25.0, 0.0, 1.0)))
-	steering = _steer
+	_feel_ground()
+	_feel_crash(delta)
+	_drive(gas, turn, handbrake, delta)
 	if not freeze:
 		_turn_wheels(signf(turn) * maxf(absf(_steer), absf(turn) * SHOWN_STEER * lerpf(1.0, 0.6, clampf(absf(speed) / 25.0, 0.0, 1.0))) if turn else _steer, delta, true)
 	# Small and tall models would tip over in fast turns; push them back.
@@ -400,11 +454,108 @@ func _physics_process(delta: float) -> void:
 	if driver:
 		driver.global_position = global_position
 
-	var braking := driver != null and (stopping > 5.0)
+	var braking := driver != null and (_brake > 0.2 or handbrake)
 	var lamps := (0.15 if driver == null else 1.0) * night
 	_shine(&"front", Color(1.0, 0.92, 0.75) * (lamps if driver else 0.0))
 	_shine(&"rear", Color(1.0, 0.06, 0.03) * maxf(lamps * 0.6, 1.0 if braking else 0.0))
 	_headlight.visible = driver != null and night > 0.3
+
+
+## Pedals and steering wheel become forces at the wheels.
+func _drive(gas: float, turn: float, handbrake: bool, delta: float) -> void:
+	# The brake pedal is the same as the one for reversing: it depends on where the car rolls.
+	var wants_brake := gas > 0.05 and speed < -0.6 or gas < -0.05 and speed > 0.6
+	_brake = move_toward(_brake, absf(gas) if wants_brake else 0.0, delta * 7.0)
+	_gas = move_toward(_gas, 0.0 if wants_brake else absf(gas), delta * (4.0 if absf(gas) > _gas else 9.0))
+	var side := linear_velocity.dot(global_basis.x)
+	var turning := angular_velocity.dot(global_basis.y)
+	var front_z := model.wheel_positions[0].z
+	var rear_z := model.wheel_positions[-1].z
+	var front_slip := absf((side + turning * front_z) * cos(_steer) - speed * sin(_steer))
+	var rear_slip := absf(side + turning * rear_z)
+	var touching := 0
+	for wheel in _wheels:
+		touching += int(wheel.is_in_contact())
+
+	var push := drive.update(speed, _gas if driver else 0.0, gas < -0.05 and speed < 0.6 or drive.gear < 0 and gas <= 0.05 and speed < -0.6, rear_slip > 2.5, delta)
+	if drive.gear < 0:
+		push *= clampf((REVERSE_SPEED + speed) / 3.0, 0.0, 1.0)
+	if handbrake and driver:
+		push = 0.0  # the clutch is pressed
+	var hold := _grip * 9.8
+	var spin := maxf(absf(push) - hold, 0.0)  # more than the tyres can take: they spin
+	push = clampf(push, -hold, hold)
+	var stopping := _brake * minf(BRAKING, hold)
+	if driver == null:
+		stopping = 9.0
+	elif absf(gas) < 0.05 and absf(speed) < 0.5:
+		stopping = 4.0  # the automatic holds it
+	# In the air, on two wheels: only what touches the ground does anything.
+	var share := mass / _wheels.size()
+	engine_force = push * share if stopping == 0.0 else 0.0
+	# Under braking the weight moves forward, so the front wheels do more of it.
+	for i in _wheels.size():
+		var is_front := model.wheel_positions[i].z > (front_z + rear_z) / 2.0
+		var effort := stopping * (1.0 if driver == null else (1.25 if is_front else 0.75))
+		var holds := _grip * (1.0 if is_front else 1.06)
+		if handbrake and driver and not is_front:
+			effort = 11.0
+			holds = _grip * 0.5
+		elif not is_front and rear_slip > 3.0:
+			holds = _grip * 0.88  # a tyre that slides holds less
+		_wheels[i].brake = effort * share * delta
+		_wheels[i].wheel_friction_slip = holds
+	if touching > 0:
+		var resistance := 0.12 if paved else 0.9
+		apply_central_force(-linear_velocity.limit_length(1.0) * mass * resistance)
+	apply_central_force(-linear_velocity * linear_velocity.length() * mass * 0.0009)
+
+	# Full lock when parking; at speed a little more than the tyres can take, whatever the wheelbase.
+	var wheelbase := front_z - rear_z
+	var lock := minf(0.6, atan(wheelbase * hold * 1.12 / maxf(speed * speed, 1.0)) + 0.015)
+	var wanted := turn * lock
+	# When the rear comes round, the driver steers into the slide by himself.
+	if speed > 5.0 and rear_slip > 1.2:
+		wanted = clampf(wanted + atan2(side, speed) * 0.75, -0.6, 0.6)
+	_steer = move_toward(_steer, wanted, delta * (2.6 if absf(wanted) < absf(_steer) else lerpf(2.2, 0.7, clampf(absf(speed) / 25.0, 0.0, 1.0))))
+	steering = _steer
+
+	var slide := smoothstep(1.4, 4.5, maxf(front_slip * 0.8, rear_slip)) * smoothstep(2.0, 6.0, linear_velocity.length())
+	slide = maxf(slide, 0.5 * smoothstep(0.82, 1.0, absf(turning * speed) / hold))  # tyres sing before they let go
+	slide = maxf(slide, clampf(spin / 3.0, 0.0, 0.8))
+	if _brake > 0.9 and speed > 6.0:
+		slide = maxf(slide, 0.45)
+	if handbrake and speed > 3.0:
+		slide = maxf(slide, 0.6)
+	sliding = lerpf(sliding, slide if touching > 1 and driver else 0.0, 1.0 - exp(-12.0 * delta))
+
+
+## Road or grass? Now and then is enough.
+func _feel_ground() -> void:
+	_look_at_ground -= 1
+	if _look_at_ground > 0 or driver == null:
+		return
+	_look_at_ground = 8
+	if City.distance(global_position) > 0.0:
+		_s = Road.locate(global_position, _s if Road.loop_of(_s) == 0 else -1.0).x
+	paved = Road.is_paved(global_position, _s)
+	_grip = GRIP if paved else GRIP_OFF_ROAD
+
+
+## A sudden change of the motion that no tyre could cause is a crash.
+func _feel_crash(delta: float) -> void:
+	var change := (linear_velocity - _last_velocity).length()
+	_last_velocity = linear_velocity
+	_since_crash += delta
+	_placed += 1
+	if _placed < 40 or freeze or change < 1.6 or _since_crash < 0.18:
+		return
+	_since_crash = 0.0
+	_hit.stream = Sounds.stream("bump" if change < 4.0 else "crash_%d" % randi_range(1, 2))
+	_hit.volume_db = lerpf(-10.0, 5.0, clampf(change / 12.0, 0.0, 1.0))
+	_hit.pitch_scale = randf_range(0.9, 1.1)
+	_hit.play()
+	_shake = clampf(change / 14.0, _shake, 1.0)
 
 
 ## Turns the car back on its wheels, and lifts it out if it got below the ground.
@@ -425,6 +576,9 @@ func place(where: Vector3, turn: float) -> void:
 	PhysicsServer3D.body_set_state(get_rid(), PhysicsServer3D.BODY_STATE_TRANSFORM, there)
 	linear_velocity = Vector3.ZERO
 	angular_velocity = Vector3.ZERO
+	_last_velocity = Vector3.ZERO
+	_placed = 0
+	_s = -1.0
 	_wake()
 	reset_physics_interpolation()
 
@@ -437,12 +591,27 @@ func _process(delta: float) -> void:
 	look(Input.get_vector(&"look_left", &"look_right", &"look_up", &"look_down") * 2.4 * delta)
 	_look_time += delta
 	_place_camera(delta)
-	# Pretend to have five gears: the pitch climbs and drops again.
-	var way := absf(speed) / TOP_SPEED * 5.0
-	var turns := 0.35 + 0.65 * (way - floorf(minf(way, 4.0))) if way > 1.0 else 0.25 + 0.75 * way
-	var effort := absf(engine_force) / mass * _wheels.size() / ACCELERATION
-	_engine.pitch_scale = lerpf(_engine.pitch_scale, 0.6 + 1.1 * turns, 1.0 - exp(-7.0 * delta))
-	_engine.volume_db = lerpf(_engine.volume_db, lerpf(-15.0, -7.0, clampf(effort + turns * 0.4, 0.0, 1.0)), 1.0 - exp(-6.0 * delta))
+	_sound(delta)
+
+
+func _sound(delta: float) -> void:
+	var rpm := drive.rpm + (sin(Time.get_ticks_msec() * 0.06) * 90.0 if drive.rpm > Drivetrain.LIMIT - 200.0 else 0.0)
+	var high := smoothstep(2000.0, 3700.0, rpm)
+	var load := 0.55 + 0.45 * _gas * (0.3 if drive.shifting > 0.0 else 1.0)
+	_engine.pitch_scale = rpm / 1500.0
+	Sounds.fade(_engine, sqrt(1.0 - high) * load + 0.02, -5.0, delta)
+	_engine_high.pitch_scale = rpm / 4200.0
+	Sounds.fade(_engine_high, sqrt(high) * load, -5.0, delta)
+	var fast := absf(speed)
+	_tyres.pitch_scale = 0.85 + 0.25 * clampf(fast / 30.0, 0.0, 1.0)
+	Sounds.fade(_tyres, sliding if paved else 0.0, -4.0, delta)
+	_rolling.pitch_scale = 0.7 + fast * 0.022
+	Sounds.fade(_rolling, clampf(fast / 28.0, 0.0, 1.0) if paved else 0.0, -7.0, delta)
+	_stones.pitch_scale = 0.75 + fast * 0.02
+	Sounds.fade(_stones, 0.0 if paved else clampf(fast / 9.0, 0.0, 1.0), -4.0, delta)
+	Sounds.fade(_wind, clampf((fast - 11.0) / 24.0, 0.0, 1.0), -7.0, delta)
+	if drive.clicked:
+		_gear.play()
 
 
 func _place_camera(delta: float) -> void:
@@ -450,10 +619,16 @@ func _place_camera(delta: float) -> void:
 	# Swing back behind the car a moment after the last look around.
 	if _look_time > 1.6 and absf(speed) > 1.0:
 		var behind := atan2(here.basis.z.x, here.basis.z.z) + (PI if speed > -3.0 else 0.0)
+		# In a slide it looks where the car goes, not where the nose points.
+		if speed > 6.0:
+			behind += clampf(atan2(linear_velocity.dot(here.basis.x), speed), -0.6, 0.6) * 0.5
 		_yaw = lerp_angle(_yaw, behind, 1.0 - exp(-minf(absf(speed), 8.0) * 0.45 * delta))
 		_pitch = lerpf(_pitch, -0.2, 1.0 - exp(-1.5 * delta))
 	_pivot.global_position = here.origin + Vector3.UP * (model.size.y * 0.85 + 0.25)
-	_pivot.rotation = Vector3(_pitch, _yaw, 0.0)
+	_shake = move_toward(_shake, 0.0, delta * 2.2)
+	var shaken := _shake * _shake * 0.07
+	_pivot.rotation = Vector3(_pitch + randf_range(-shaken, shaken), _yaw + randf_range(-shaken, shaken), 0.0)
+	_camera.fov = lerpf(_camera.fov, lerpf(62.0, 74.0, clampf(absf(speed) / 36.0, 0.0, 1.0)), 1.0 - exp(-3.0 * delta))
 	_arm.spring_length = (model.size.z * 0.95 + 2.0 + absf(speed) * 0.035) * _zoom
 
 

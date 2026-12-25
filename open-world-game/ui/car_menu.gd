@@ -34,7 +34,7 @@ func _process(delta: float) -> void:
 	_note.modulate.a = clampf(_note_time, 0.0, 1.0)
 	_speed.visible = garage.driven != null and not _panel.visible
 	if garage.driven:
-		_speed.text = "%d km/h" % roundi(absf(garage.driven.speed) * 3.6)
+		_speed.text = "%d km/h   %s" % [roundi(absf(garage.driven.speed) * 3.6), "R" if garage.driven.drive.gear < 0 else str(garage.driven.drive.gear)]
 	_hint.visible = garage.car_in_reach() != null and not DisplayServer.is_touchscreen_available()
 
 

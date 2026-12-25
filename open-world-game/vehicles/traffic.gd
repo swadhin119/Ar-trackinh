@@ -16,6 +16,7 @@ const NEW_FROM := 110.0  # new ones appear beyond this distance, or beyond SEEN_
 const SEEN_FROM := 185.0
 const ACCELERATION := 2.4
 const BRAKING := 4.0
+const THINK := 3  # physics frames
 const WAIT_GAP := 6.0  # left in front of an obstacle, enough to steer around it
 
 
@@ -61,6 +62,8 @@ var _names: Array[String] = []
 var _thread: Thread
 var _places := {}  # node -> s, to find it again quickly
 var _next_look := 0.0
+var _beat := 0
+var _aside := {}  # node -> beats until it is looked at again; it is far from any road
 var _terrain: Terrain
 var _started := false
 ## True while a friend hosts: his device decides, this one only shows.
@@ -116,16 +119,27 @@ func _physics_process(delta: float) -> void:
 		_keep_up()
 	if rides.is_empty():
 		return
-	var things := _things()
+	# All cars move in every frame, but they look around and think only in every third.
+	_beat = (_beat + 1) % THINK
+	var things: Array[Thing] = []
+	var movers: Array[Car] = []
+	if _beat == 0:
+		things = _things()
+	elif _beat == 1:
+		for car: Car in get_tree().get_nodes_in_group(&"cars"):
+			if car.puppet or not car.autopilot and not car.freeze:
+				movers.append(car)
 	for ride in rides:
-		if ride.car.autopilot:
-			if _is_hit(ride):
-				ride.car.release(ride.speed)
-				ride.loose = 0.0
-			else:
-				_drive(ride, things, delta)
-		else:
+		if not ride.car.autopilot:
 			_rest(ride, delta)
+			continue
+		if movers and _is_hit(ride, movers):
+			ride.car.release(ride.speed)
+			ride.loose = 0.0
+			continue
+		if _beat == 0:
+			_drive(ride, things, delta * THINK)
+		_place(ride, delta)
 
 
 # ---------------------------------------------------------------- coming and going
@@ -162,6 +176,8 @@ func _keep_up() -> void:
 		if useless and ride.car.driver == null:
 			rides.remove_at(i)
 			ride.car.queue_free()
+	for ride in rides:
+		ride.car.set_heard(ride.car.global_position.distance_to(spots[0]) < 60.0)
 	var enough := true
 	for spot in spots:
 		var near := rides.filter(func(ride: Ride) -> bool: return ride.car.global_position.distance_to(spot) < FAR).size()
@@ -256,13 +272,20 @@ func _things() -> Array[Thing]:
 			thing.half_length = ride.car.model.size.z / 2.0
 			things.append(thing)
 	var known := {}
+	var aside := {}
 	var others: Array[Node] = get_tree().get_nodes_in_group(&"people")
 	others.append_array(get_tree().get_nodes_in_group(&"cars"))
 	for node: Node3D in others:
 		var car := node as Car
 		if car and car.autopilot and not car.puppet or node is Hero and not node.model.visible:
 			continue
+		var rest: int = _aside.get(node, 0)
+		if rest > 0:
+			aside[node] = rest - 1
+			continue
 		var place := Road.locate(node.global_position, _places.get(node, -1.0))
+		if absf(place.y) > 28.0:
+			aside[node] = 7
 		known[node] = place.x
 		if absf(place.y) > 7.0:
 			continue
@@ -280,6 +303,7 @@ func _things() -> Array[Thing]:
 			thing.half_length = lerpf(half.x, half.z, turned)
 		things.append(thing)
 	_places = known
+	_aside = aside
 	return things
 
 
@@ -337,7 +361,6 @@ func _drive(ride: Ride, things: Array[Thing], delta: float) -> void:
 			_try_to_pass(ride, blocker, things)
 	elif ride.speed > 2.0:
 		ride.waited = 0.0
-	_place(ride, delta)
 
 
 ## Steers around whatever blocks the lane, on the side of the middle line, if nobody is coming.
@@ -385,9 +408,9 @@ func _place(ride: Ride, delta: float) -> void:
 # ---------------------------------------------------------------- crashes
 
 ## Is a car that moves freely about to touch this one? It gets real physics just before.
-func _is_hit(ride: Ride) -> bool:
-	for car: Car in get_tree().get_nodes_in_group(&"cars"):
-		if (car.autopilot or car.freeze) and not car.puppet or car.global_position.distance_squared_to(ride.car.global_position) > 144.0:
+func _is_hit(ride: Ride, movers: Array[Car]) -> bool:
+	for car in movers:
+		if car == ride.car or car.global_position.distance_squared_to(ride.car.global_position) > 144.0:
 			continue
 		var relative := car.motion() - ride.car.global_basis.z * ride.speed
 		if relative.length() < 0.5:
@@ -395,7 +418,7 @@ func _is_hit(ride: Ride) -> bool:
 		var inverse := ride.car.global_transform.affine_inverse()
 		var half := ride.car.model.size / 2.0
 		var size := car.model.size / 2.0
-		var soon := relative * 0.05
+		var soon := relative * 0.08  # until the next look, and a little
 		for x: float in [-1.0, 0.0, 1.0]:
 			for z: float in [-1.0, -0.5, 0.0, 0.5, 1.0]:
 				var corner := inverse * (car.global_transform * Vector3(size.x * x, 0.5, size.z * z) + soon)
@@ -544,6 +567,10 @@ func apply_snapshot(data: PackedByteArray) -> void:
 ## Moves the host's cars on between two snapshots.
 func _show_remote(delta: float) -> void:
 	var party: Party = get_tree().get_first_node_in_group(&"party")
+	var movers: Array[Car] = []
+	for car: Car in get_tree().get_nodes_in_group(&"cars"):
+		if car.puppet or not car.autopilot and not car.freeze:
+			movers.append(car)
 	for i in range(rides.size() - 1, -1, -1):
 		var ride := rides[i]
 		if ride.car.driver:  # this player got in: from now on it is his car
@@ -568,8 +595,9 @@ func _show_remote(delta: float) -> void:
 		if jump:
 			_place(ride, 0.0)
 			ride.car.reset_physics_interpolation()
+		ride.car.set_heard(ride.car.global_position.distance_to(hero.global_position) < 60.0)
 		ride.reported = maxf(ride.reported - delta, 0.0)
-		if ride.reported == 0.0 and _is_hit(ride):
+		if ride.reported == 0.0 and _is_hit(ride, movers):
 			ride.reported = 0.5
 			party.traffic_hit(ride.id)
 	_strays = _strays.filter(func(car: Car) -> bool: return is_instance_valid(car))

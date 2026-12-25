@@ -17,20 +17,23 @@ const START_SECONDS := 6.0
 const PRESET_NAMES: Array[String] = ["Low", "Medium", "High", "Ultra"]
 ## One value per preset, in the same order as PRESET_NAMES.
 const PRESETS := {
-	resolution = [0.7, 0.85, 1.0, 1.0],
+	resolution = [0.65, 0.85, 1.0, 1.0],
 	shadows = [0, 1, 2, 3],
-	grass = [0.3, 0.6, 0.9, 1.0],
+	grass = [0.2, 0.5, 0.9, 1.0],
 	detail = [0, 1, 2, 3],
 	antialiasing = [0, 1, 1, 2],
 	effects = [false, true, true, true],
 }
 const CUSTOM := 4
-const VERSION := 2  # of the presets; raise it when they change
+const VERSION := 3  # of the presets; raise it when they change
 const MIN_RESOLUTION := 0.4
 ## 3D is never drawn with more lines than this: on a small, very sharp screen nobody can tell.
 const MAX_LINES := 1080.0
 ## The automatic mode first lowers the resolution to this share, unseen by most, then the preset.
 const MIN_ADAPTED := 0.7
+## Phones that cannot reach 60 even at the lowest quality get an even 30, which looks smoother
+## than something that jumps between 35 and 55.
+const STEADY_FPS := 30
 
 ## Directional shadow map size, filter, distance in metres, number of splits.
 const SHADOW_LEVELS := [
@@ -43,8 +46,8 @@ const SHADOW_LEVELS := [
 ## Distances in metres: up to where trees are real models, and where the ground gets coarser.
 ## mesh_error: by how many pixels simplified models may differ. city: up to where its small things are.
 const DETAIL_LEVELS := [
-	{trees = 20.0, ground_near = 100.0, ground_far = 200.0, mesh_error = 4.0, city = 26.0},
-	{trees = 40.0, ground_near = 130.0, ground_far = 280.0, mesh_error = 2.0, city = 45.0},
+	{trees = 14.0, ground_near = 100.0, ground_far = 200.0, mesh_error = 4.0, city = 26.0},
+	{trees = 32.0, ground_near = 130.0, ground_far = 280.0, mesh_error = 2.0, city = 45.0},
 	{trees = 60.0, ground_near = 180.0, ground_far = 380.0, mesh_error = 1.0, city = 75.0},
 	{trees = 80.0, ground_near = 260.0, ground_far = 550.0, mesh_error = 1.0, city = 120.0},
 ]
@@ -63,6 +66,7 @@ var adapted := 1.0
 var _slow_time := 0.0
 var _good_time := 0.0
 var _good_needed := 12.0
+var _steady := false
 var _settle_time := 4.0
 
 
@@ -104,6 +108,7 @@ func start_succeeded() -> void:
 func set_auto() -> void:
 	auto = true
 	adapted = 1.0
+	_steady = false
 	_good_needed = 12.0
 	preset = guess_preset()
 	_use_preset()
@@ -112,6 +117,7 @@ func set_auto() -> void:
 func set_preset(index: int) -> void:
 	auto = false
 	adapted = 1.0
+	_steady = false
 	preset = index
 	_use_preset()
 
@@ -127,6 +133,7 @@ func set_value(key: StringName, value: Variant) -> void:
 
 func set_fps_limit(limit: int) -> void:
 	fps_limit = limit
+	_steady = false
 	_commit()
 
 
@@ -159,14 +166,16 @@ func is_compatibility_mode_running() -> bool:
 func guess_preset() -> int:
 	var memory_gb: float = OS.get_memory_info().physical / 1073741824.0
 	if OS.has_feature("mobile"):
-		if is_compatibility_mode_running() or OS.has_feature("arm32") or memory_gb < 3.5 or OS.get_processor_count() < 8:
+		if is_compatibility_mode_running() or OS.has_feature("arm32") or memory_gb < 5.0 or OS.get_processor_count() < 8:
 			return 0
-		return 1 if memory_gb < 7.0 else 2
+		return 1 if memory_gb < 9.0 else 2
 	return 1 if is_compatibility_mode_running() or memory_gb < 6.0 else 3
 
 
 func apply() -> void:
-	Engine.max_fps = fps_limit
+	Engine.max_fps = STEADY_FPS if _steady else fps_limit
+	# A phone that is too slow for the physics slows down a little instead of getting stuck.
+	Engine.max_physics_steps_per_frame = 4
 	var viewport := get_viewport()
 	var lines := maxf(get_window().size.y, 1.0)
 	viewport.scaling_3d_scale = clampf(values.resolution * adapted * minf(1.0, MAX_LINES / lines), 0.25, 1.0)
@@ -233,14 +242,17 @@ func _adapt(delta: float, fps: float) -> void:
 		_good_time = 0.0
 		return
 	var target := 60.0 if fps_limit == 0 else minf(fps_limit, 60.0)
+	if _steady:
+		target = STEADY_FPS
 	_slow_time = _slow_time + delta if fps < target * 0.85 else maxf(_slow_time - delta, 0.0)
 	_good_time = _good_time + delta if fps > target * 0.95 else 0.0
 	if _slow_time >= 2.0:
 		_slow_time = 0.0
 		_good_needed = minf(_good_needed * 2.0, 300.0)
 		_settle_time = 1.0
-		if adapted > MIN_ADAPTED + 0.01:
-			adapted -= 0.1
+		var far_off := fps < target * 0.5  # then small steps would take too long
+		if adapted > MIN_ADAPTED + 0.01 and not (far_off and preset > 0 and preset < CUSTOM):
+			adapted = maxf(adapted - (0.2 if far_off else 0.1), MIN_ADAPTED)
 			apply()
 		elif preset > 0:
 			_settle_time = 3.0
@@ -250,6 +262,9 @@ func _adapt(delta: float, fps: float) -> void:
 		elif values.resolution > MIN_RESOLUTION:
 			values.resolution = maxf(values.resolution - 0.1, MIN_RESOLUTION)
 			_commit()
+		elif not _steady and target > STEADY_FPS:
+			_steady = true
+			apply()
 	elif _good_time >= _good_needed and adapted < 1.0:
 		_good_time = 0.0
 		_settle_time = 1.0

@@ -55,6 +55,14 @@ static func point(i: int) -> Vector3:
 	return _loops[loop][posmod(i - loop * CITY, count(loop))] if _loops else _first(i)
 
 
+## Is a place on the ring road, in the city or on the street that leads there? `near` is a place on
+## the road close by, or -1.
+static func is_paved(place: Vector3, near := -1.0) -> bool:
+	if City.distance(place) == 0.0 or absf(place.x - City.CROSSING.x) < 8.0 and place.z > City.AREA.end.y - 1.0 and place.z < 24.0:
+		return true
+	return absf(locate(place, near).y) < HALF_WIDTH + 0.7
+
+
 static func _first(i: int) -> Vector3:
 	_load()
 	return point(i)

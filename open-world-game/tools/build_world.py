@@ -177,25 +177,25 @@ Image.fromarray((mask * 255).round().astype("u1"), "RGBA").save(os.path.join(TEX
 plants = []; cell = {}
 def free(x, z, gap):
     a, b = int(x // 8), int(z // 8)
-    return all((x - q[0]) ** 2 + (z - q[1]) ** 2 > gap * gap for i in range(a - 1, a + 2) for j in range(b - 1, b + 2) for q in cell.get((i, j), ()))
+    return all((x - q[0]) ** 2 + (z - q[1]) ** 2 > gap * gap for i in range(a - 2, a + 3) for j in range(b - 2, b + 3) for q in cell.get((i, j), ()))
 C = rng.uniform(-HALF + 12, HALF - 12, (60000, 2)); cx, cz = C.T
 y = sample(WILD, cx, cz); gzH, gxH = np.gradient(WILD, STEP); s = np.hypot(sample(gxH, cx, cz), sample(gzH, cx, cz))
 f = perlin(cx / 90 + 9, cz / 90 + 4)[0] + .5 * perlin(cx / 35 + 1, cz / 35 + 7)[0]
 d = abs(nearest(cx, cz)[0]); hd = np.maximum(abs(cx), abs(cz + 12))
-count = [0, 0, 0]
+count = [0, 0, 0]; TREES = 1500                         # more look better and make weak phones stutter
 for i in range(len(C)):
-    if d[i] < 8.5 or hd[i] < 17: continue
+    if d[i] < 13 or hd[i] < 22: continue
     high = (y[i] - 22) / 25 + rng.normal(0, .5); u = rng.random()
     if s[i] > .45 and u < .05 and count[2] < 500: kind, size, gap = 2, rng.lognormal(.1, .5), 5
-    elif s[i] < .8 and y[i] < 120 + rng.normal(0, 10) and f[i] > -.02 + rng.normal(0, .08) and count[0] + count[1] < 5200:
-        kind = int(high > .5); size, gap = rng.uniform(.75, 1.25), 3.6 if kind else 5.2
-    elif u < .004 and s[i] < .4: kind, size, gap = (0, rng.uniform(.9, 1.3), 9) if y[i] < 40 else (1, rng.uniform(.8, 1.2), 9)
+    elif s[i] < .8 and y[i] < 120 + rng.normal(0, 10) and f[i] > -.02 + rng.normal(0, .08) and count[0] + count[1] < TREES:
+        kind = int(high > .5); size, gap = rng.uniform(.75, 1.25), 7.5 if kind else 10
+    elif u < .0012 and s[i] < .4: kind, size, gap = (0, rng.uniform(.9, 1.3), 14) if y[i] < 40 else (1, rng.uniform(.8, 1.2), 14)
     elif u > .997 and s[i] < .5: kind, size, gap = 2, rng.uniform(.3, .9), 6
     else: continue
     if not free(*C[i], gap): continue
     cell.setdefault((int(C[i][0] // 8), int(C[i][1] // 8)), []).append(C[i]); count[kind] += 1
     plants.append((C[i][0], y[i] - (.12 if kind < 2 else .25 * size), C[i][1], rng.uniform(0, 2 * np.pi), min(size, 3.2), kind))
-for x, z, k_ in ((-15, -4, 0), (14.5, -20, 0), (13.5, 6, 0), (-14, -27, 0), (6, -31, 1), (-4, -32, 1)):   # around the garden
+for x, z, k_ in ((-15, -4, 0), (14.5, -20, 0), (6, -31, 1)):   # around the garden
     plants.append((x, sample(H, np.array([x]), np.array([z]))[0] - .1, z, x, 1.05, k_))
 def in_yard(p):
     if shore(p[0], p[2]) < 1.1 or city(p[0], p[2]) < 5 or avenue(p[0], p[2]) < 4: return True

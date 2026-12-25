@@ -124,8 +124,8 @@ func _run() -> void:
 	_check(absf(car.global_position.y - ground) < 0.06, "at the right height (%.3f)" % (car.global_position.y - ground))
 
 	# On the open road.
-	car.place(Vector3(5, 0, 26), PI / 2.0)
-	hero.global_position = Vector3(5, 0.1, 23.9)
+	car.place(Vector3(-14, 0, 26), PI / 2.0)
+	hero.global_position = Vector3(-14, 0.1, 23.9)
 	await _wait(60)
 	_check(garage.car_in_reach() == car, "the hero stands next to it")
 	garage.use()
@@ -136,7 +136,7 @@ func _run() -> void:
 	while car.speed < 60 / 3.6 and time < 900:
 		time += 1
 		await physics_frame
-	_check(time > 90 and time < 420, "0 to 60 km/h in %.1f s" % (time / 60.0))
+	_check(time > 130 and time < 480, "0 to 60 km/h in %.1f s" % (time / 60.0))
 	_check(car.global_position.x > start.x + 5.0 and absf(car.global_position.z - 26.0) < 2.0, "drives straight ahead, nose first")
 	_check(hero.global_position.distance_to(car.global_position) < 1.0, "the hero comes along")
 	garage.use()
@@ -152,12 +152,52 @@ func _run() -> void:
 	_check(car.speed < -1.0, "then reverses")
 	Input.action_release(&"move_back")
 
+	# Gears, drift, grass and sounds, on a long street of the city.
+	car.place(Vector3(56, 0, -72), PI)
+	await _wait(40)
+	var gears := []
+	var shifts := 0
+	Input.action_press(&"move_forward")
+	for i in 330:
+		await physics_frame
+		if gears.is_empty() or gears[-1] != car.drive.gear:
+			gears.append(car.drive.gear)
+			shifts += 1
+	_check(gears == [1, 2, 3] or gears == [1, 2, 3, 4], "shifts up through the gears: %s at %.0f km/h" % [gears, car.speed * 3.6])
+	_check(car.paved and car._engine_high.playing and car._rolling.playing and not car._stones.playing, "engine and tyres are heard")
+	Input.action_release(&"move_forward")
+	car.place(Vector3(56, 0, -72), PI)
+	await _wait(10)
+	car.linear_velocity = Vector3(0, 0, -15)
+	await _wait(5)
+	Input.action_press(&"move_left")
+	await _wait(12)
+	Input.action_press(&"jump")
+	var slip := 0.0
+	var loud := 0.0
+	for i in 40:
+		await physics_frame
+		slip = maxf(slip, absf(atan2(car.linear_velocity.dot(car.global_basis.x), car.speed)))
+		loud = maxf(loud, car.sliding)
+	Input.action_release(&"jump")
+	Input.action_release(&"move_left")
+	_check(rad_to_deg(slip) > 15.0 and loud > 0.5 and car.global_basis.y.y > 0.9, "the handbrake lets it drift (%.0f degrees)" % rad_to_deg(slip))
+	car.place(Vector3(20, 0, 5), PI / 2.0)
+	await _wait(60)
+	_check(not car.paved and car._grip < 0.7, "grass is slippery")
+	car.place(Vector3(56, 0, -140), PI / 2.0)
+	await _wait(60)
+	car.linear_velocity = Vector3(12, 0, 0)
+	_check(await _until(func() -> bool: return car._hit.playing, 120), "a crash into a wall is heard")
+
 	# The same with fingers.
 	var pad: Control = home.get_node(^"TouchControls/Pad")
 	root.size = Vector2i(1280, 720)
 	await _wait(5)
 	var pedals: Dictionary = pad._buttons()
-	_check(pedals.has(&"GAS") and pedals.has(&"OUT"), "pedals on the touchscreen")
+	_check(pedals.has(&"GAS") and pedals.has(&"OUT") and pedals.has(&"DRIFT"), "pedals on the touchscreen")
+	car.place(Vector3(-40, 0, 26), PI / 2.0)
+	await _wait(30)
 	pad._touch_down(1, pedals[&"GAS"].at)
 	await _wait(150)
 	_check(car.speed > 3.0, "GAS button")
