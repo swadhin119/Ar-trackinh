@@ -69,7 +69,6 @@ var _grip := GRIP
 var _gas := 0.0  # the pedals take a moment
 var _brake := 0.0
 var _look_at_ground := 0
-var _s := -1.0  # place on the road, to find it again quickly
 var _last_velocity := Vector3.ZERO
 var _since_crash := 1.0
 var _shake := 0.0
@@ -372,7 +371,6 @@ func release(with_speed: float) -> void:
 	_wake()
 	linear_velocity = global_basis.z * with_speed
 	_last_velocity = linear_velocity
-	_s = -1.0
 
 
 func honk() -> void:
@@ -536,9 +534,7 @@ func _feel_ground() -> void:
 	if _look_at_ground > 0 or driver == null:
 		return
 	_look_at_ground = 8
-	if City.distance(global_position) > 0.0:
-		_s = Road.locate(global_position, _s if Road.loop_of(_s) == 0 else -1.0).x
-	paved = Road.is_paved(global_position, _s)
+	paved = Road.is_paved(global_position)
 	_grip = GRIP if paved else GRIP_OFF_ROAD
 
 
@@ -578,7 +574,6 @@ func place(where: Vector3, turn: float) -> void:
 	angular_velocity = Vector3.ZERO
 	_last_velocity = Vector3.ZERO
 	_placed = 0
-	_s = -1.0
 	_wake()
 	reset_physics_interpolation()
 

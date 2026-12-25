@@ -79,7 +79,7 @@ func _ready() -> void:
 	legend.position = Vector2(24, 60)
 	legend.add_theme_constant_override(&"separation", 10)
 	_big.add_child(legend)
-	for entry: Array in [["You", ME], ["Your house", HOME_COLOR], ["Houses", HOUSE_COLOR], ["Shops", SHOP_COLOR], ["Neon Nagar", CITY_COLOR], ["Your cars", CAR_COLOR],
+	for entry: Array in [["You", ME], ["Your house", HOME_COLOR], ["Houses", HOUSE_COLOR], ["Shops", SHOP_COLOR], ["Kata Nagar", CITY_COLOR], ["Your cars", CAR_COLOR],
 			["Traffic", TRAFFIC_COLOR], ["Marker", MARKER_COLOR], ["\nTap the map to\nset the marker.\nTap it again to\nremove it.", Color.WHITE]]:
 		var label := Label.new()
 		label.text = entry[0] if entry[1] == Color.WHITE and entry[0] != "You" else "●  " + entry[0]
@@ -97,6 +97,8 @@ func _add_view(parent: Control, terrain: Terrain, size: float) -> Control:
 	for parameter: Array in [[&"ground", &"ground_map"], [&"road_distance", &"road_distance"]]:
 		material.set_shader_parameter(parameter[0], terrain.light_material.get_shader_parameter(parameter[1]))
 	material.set_shader_parameter(&"heights", terrain.height_texture)
+	River.banks(0.0)
+	material.set_shader_parameter(&"river", River.level)
 	material.set_shader_parameter(&"lake", Vector4(Lake.place[0], Lake.place[1], Lake.place[2], Lake.place[3]) if Lake.place else Vector4.ZERO)
 	picture.material = material
 	parent.add_child(picture)
@@ -201,7 +203,10 @@ func _draw_marks(view: Control, picture: ColorRect) -> void:
 		if small:
 			_dot(view, at, 6.0, CITY_COLOR)
 		else:
-			_text(view, at, "NEON NAGAR", 22, CITY_COLOR)
+			_text(view, at, "KATA NAGAR", 22, CITY_COLOR)
+	if not small:
+		_text(view, spot.call(Vector2(-405, 175)), "GHAT ROAD", 18, Color.WHITE)
+		_text(view, spot.call(Vector2(-60, -92)), "RIVER", 16, Color(0.8, 0.92, 1.0))
 	if marker.is_finite():
 		var at: Vector2 = pinned.call(marker)
 		_dot(view, at, 7.0, MARKER_COLOR)

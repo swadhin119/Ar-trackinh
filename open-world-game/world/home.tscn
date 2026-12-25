@@ -7,6 +7,9 @@
 [ext_resource type="Script" path="res://world/village/village.gd" id="village"]
 [ext_resource type="Script" path="res://vehicles/traffic.gd" id="traffic"]
 [ext_resource type="Script" path="res://world/lake/lake.gd" id="lake"]
+[ext_resource type="Script" path="res://world/lake/river.gd" id="river"]
+[ext_resource type="Script" path="res://world/bridge/bridge.gd" id="bridge"]
+[ext_resource type="Script" path="res://world/road/mountain_road.gd" id="mountain_road"]
 [ext_resource type="Script" path="res://world/city/city.gd" id="city"]
 [ext_resource type="Script" path="res://sounds/surroundings.gd" id="surroundings"]
 [ext_resource type="Script" path="res://net/party.gd" id="party"]
@@ -211,6 +214,15 @@ script = ExtResource("city")
 
 [node name="Lake" type="MeshInstance3D" parent="."]
 script = ExtResource("lake")
+
+[node name="River" type="MeshInstance3D" parent="."]
+script = ExtResource("river")
+
+[node name="Bridge" type="StaticBody3D" parent="."]
+script = ExtResource("bridge")
+
+[node name="MountainRoad" type="StaticBody3D" parent="."]
+script = ExtResource("mountain_road")
 
 [node name="House" parent="." instance=ExtResource("house")]
 position = Vector3(0, 0, -15)

@@ -1,16 +1,16 @@
 class_name City
 extends Node3D
-## The neon city behind the hero's house, made by tools/build_city.py. What it is built of:
+## Kata Nagar, the neon city across the river, made by tools/build_city.py. What it is built of:
 ## one mesh per block with its towers and signs, always there; street furniture that is loaded in the
 ## background only for the blocks around the camera and given up again when it leaves; and one simple
 ## mesh of the whole city for looking at it from far away. All of it shares one material.
 
 const DIR := "res://world/city/"
 ## Level ground: x, z, width, depth. The plan is also in ui/map.gdshader and world/terrain/ground.gdshaderinc.
-const AREA := Rect2(-126.0, -248.0, 312.0, 192.0)
+const AREA := Rect2(-126.0, -352.0, 312.0, 192.0)
 const BLOCK := 52.0
-const CROSSING := Vector2(56.0, -66.0)
-const FAR_VIEW := 230.0  # from here on the simple mesh is enough
+const CROSSING := Vector2(56.0, -170.0)
+const FAR_VIEW := 140.0  # from here on the simple mesh is enough
 const MOOD_FROM := 48.0  # the sky takes on the colours of the city within this distance ...
 const MOOD_FULL := 6.0  # ... completely here
 const FLYERS := 44
@@ -197,7 +197,7 @@ func _add_solid() -> void:
 		PhysicsServer3D.body_add_shape(body.get_rid(), box.get_rid(), Transform3D(Basis(), (low + high) / 2.0))
 
 
-## The level ground, and the avenue that leads to it from the ring road.
+## The level ground, and the street between the ring road and the bridge.
 func _add_ground() -> void:
 	var tool := SurfaceTool.new()
 	tool.begin(Mesh.PRIMITIVE_TRIANGLES)
@@ -208,11 +208,11 @@ func _add_ground() -> void:
 			[middle.call(AREA.position.x, AREA.position.y), middle.call(end.x, AREA.position.y), middle.call(end.x, end.y), middle.call(AREA.position.x, end.y)])
 	# Only the part of the picture between two crossings, again and again.
 	var terrain: Terrain = get_tree().get_first_node_in_group(&"terrain")
-	var z := end.y
+	var z := Bridge.NEAR_END.z
 	var stop := Road.point(Road.nearest_s(Vector3(CROSSING.x, 0, end.y), 0)).z - Road.HALF_WIDTH + 0.7
 	while z < stop:
 		var next := minf(z + 2.0, stop)
-		var v := 0.5 + (12.0 + fposmod(z - end.y, 28.0)) / BLOCK
+		var v := 0.5 + (12.0 + fposmod(z - Bridge.NEAR_END.z, 28.0)) / BLOCK
 		var corners: Array[Vector3] = []
 		for corner: Vector2 in [Vector2(-8, z), Vector2(8, z), Vector2(8, next), Vector2(-8, next)]:
 			corners.append(Vector3(CROSSING.x + corner.x, terrain.height_at(CROSSING.x + corner.x, corner.y) + 0.03, corner.y))

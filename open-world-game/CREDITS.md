@@ -22,3 +22,10 @@ The letters on them are drawn with the fonts Orbitron, Bungee, Tilt Neon, Noto S
 
 - `cars/*.glb` - "SUV", "Cop", "Taxi", "NormalCar1/2" and "SportsCar1/2" from the Cars pack by Quaternius (https://quaternius.com), CC0.
 - All sounds are calculated by `tools/build_sounds.py`; nothing is recorded or taken from elsewhere.
+
+## Bridge and mountain road
+
+- "Bridge Road Lowpoly 2" by [00amza](https://sketchfab.com/00amza), https://sketchfab.com/3d-models/bridge-road-lowpoly-2-d49a8a3eeb4d4a6aae34c50017ac68a2,
+  [CC BY 4.0](http://creativecommons.org/licenses/by/4.0/). Changed: shortened, narrower between the carriageways, other proportions.
+- "Mountain road" by [Metazeon](https://sketchfab.com/Metazeon), https://sketchfab.com/3d-models/mountain-road-5a7164248a244671953ebde24a7a876b,
+  [CC BY 4.0](http://creativecommons.org/licenses/by/4.0/). Changed: turned into height and colour maps without its trees, smaller, with a road painted by the game.

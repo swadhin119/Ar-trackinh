@@ -27,8 +27,7 @@ func _enter_tree() -> void:
 	heights = load_floats(DIR + "heights.bin")
 	height_texture = ImageTexture.create_from_image(
 			Image.create_from_data(POINTS, POINTS, false, Image.FORMAT_RF, heights.to_byte_array()))
-	var road_distance := ImageTexture.create_from_image(
-			Image.create_from_data(1024, 1024, false, Image.FORMAT_RH, FileAccess.get_file_as_bytes(DIR + "road_distance.bin")))
+	var road_distance := ImageTexture.create_from_image(Road.distances())
 	for each: ShaderMaterial in [material, light_material]:
 		each.set_shader_parameter(&"heights", height_texture)
 		each.set_shader_parameter(&"road_distance", road_distance)

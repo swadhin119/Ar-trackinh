@@ -16,9 +16,9 @@ varying highp vec3 world;
 void vertex() {
 	float skirt = VERTEX.y;
 	VERTEX.y = texelFetch(heights, ivec2(round((VERTEX.xz + 512.0) / 2.0)), 0).r + skirt * 5.0;
-	// Under the city and its avenue the ground makes room for theirs (AREA in world/city/city.gd).
-	vec2 in_city = abs(VERTEX.xz - vec2(30.0, -152.0)) - vec2(156.0, 96.0);
-	vec2 in_avenue = abs(VERTEX.xz - vec2(56.0, -18.0)) - vec2(8.0, 38.0);
+	// Under the city and the street before the bridge the ground makes room for theirs (AREA in world/city/city.gd).
+	vec2 in_city = abs(VERTEX.xz - vec2(30.0, -256.0)) - vec2(156.0, 96.0);
+	vec2 in_avenue = abs(VERTEX.xz - vec2(56.0, 14.0)) - vec2(8.0, 7.0);
 	VERTEX.y -= max(in_city.x, in_city.y) < -0.5 || max(in_avenue.x, in_avenue.y) < -0.5 ? 0.4 : 0.0;
 	NORMAL = vec3(0.0, 1.0, 0.0);
 	world = VERTEX;

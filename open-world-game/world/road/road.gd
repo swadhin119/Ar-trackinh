@@ -12,6 +12,7 @@ const LANE := 1.85
 
 static var _loops: Array[PackedVector3Array] = []
 static var _steps: Array[float] = []
+static var _distances: Image
 
 
 static func _load() -> void:
@@ -55,12 +56,18 @@ static func point(i: int) -> Vector3:
 	return _loops[loop][posmod(i - loop * CITY, count(loop))] if _loops else _first(i)
 
 
-## Is a place on the ring road, in the city or on the street that leads there? `near` is a place on
-## the road close by, or -1.
-static func is_paved(place: Vector3, near := -1.0) -> bool:
-	if City.distance(place) == 0.0 or absf(place.x - City.CROSSING.x) < 8.0 and place.z > City.AREA.end.y - 1.0 and place.z < 24.0:
+## Metres to the middle of the ring road or the mountain road, for every square metre.
+static func distances() -> Image:
+	if _distances == null:
+		_distances = Image.create_from_data(1024, 1024, false, Image.FORMAT_RH, FileAccess.get_file_as_bytes(Terrain.DIR + "road_distance.bin"))
+	return _distances
+
+
+## Is a place on a road, on the bridge or in the city?
+static func is_paved(place: Vector3) -> bool:
+	if City.distance(place) == 0.0 or Bridge.carries(place):
 		return true
-	return absf(locate(place, near).y) < HALF_WIDTH + 0.7
+	return absf(distances().get_pixel(clampi(int(place.x + 512.0), 0, 1023), clampi(int(place.z + 512.0), 0, 1023)).r) < HALF_WIDTH + 0.7
 
 
 static func _first(i: int) -> Vector3:

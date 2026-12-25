@@ -1,6 +1,6 @@
 extends SceneTree
 ## Photographs the ground from above into world/terrain/textures/ground_map.png: its colour, with
-## the shade of trees, hollows and the house in the alpha channel (from ground_shade.png).
+## the scanned mountain (ground_photo.png), and the shade of trees, hollows and the house in the alpha channel (from ground_shade.png).
 ## Phones then read this one picture instead of mixing many textures.
 ## Run (needs a display) after tools/build_world.py:
 ##   godot --path . --rendering-method forward_plus -s tools/bake_world.gd
@@ -44,10 +44,14 @@ func _run() -> void:
 			part.convert(Image.FORMAT_RGBA8)
 			part.resize(PIXELS / TILES, PIXELS / TILES, Image.INTERPOLATE_BILINEAR)
 			picture.blit_rect(part, Rect2i(Vector2i.ZERO, part.get_size()), Vector2i(x, y) * PIXELS / TILES)
+	var photo := Image.load_from_file(ProjectSettings.globalize_path("res://tools/ground_photo.png"))
 	var shade := Image.load_from_file(ProjectSettings.globalize_path("res://tools/ground_shade.png"))
 	for y in PIXELS:
 		for x in PIXELS:
 			var color := picture.get_pixel(x, y)
+			var seen := photo.get_pixel(x, y)
+			if seen.a > 0.0:
+				color = color.lerp(Color(seen, 1.0), seen.a)
 			color.a = shade.get_pixel(x, y).r
 			picture.set_pixel(x, y, color)
 	picture.save_png(DIR + "ground_map.png")

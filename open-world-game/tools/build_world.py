@@ -12,6 +12,9 @@ Files (little-endian float32):
   lamps.bin    x, y, z, turn per street lamp
   lake.bin     x, z, reach and level of the lake
   ../village/houses.bin  x, y, z, turn, design, colour per village house
+  river.bin    level of the water, then x, z of its north bank and z of its south bank, every 8 m
+  mountain_road.bin  x, y, z per point of the road up the mountain, 2 m apart, and parapets.bin: x, y, z, turn per stone beside it
+  tools/ground_photo.png  the scanned mountain's colours, for bake_world.gd
   road.bin     x, y, z per point of the road's centre line, about 2 m apart
 """
 import os
@@ -100,6 +103,38 @@ D, I = nearest(X, Z)
 level = np.interp(I, np.arange(-1, len(ry) + 1), np.r_[ry[-1], ry, ry[0]])
 w = 1 - smooth(6.5, 30, abs(D)); H = H * (1 - w) + level * w
 
+# ------------------------------------------------------------------ the scanned mountain west of the ring, with its road (see import_models.py)
+SCAN, SCALE = (-500.0, 53.0), .62                       # where its corner lies; metres per metre of the model. Heights are kept.
+load = lambda name: np.asarray(Image.open(os.path.join(HERE, name))).astype(float)
+def scan(a, cell, x, z):    # looks up a map of the model at places in the world
+    u, v = np.clip((x - SCAN[0]) / SCALE / cell - .5, 0, a.shape[1] - 1.001), np.clip((z - SCAN[1]) / SCALE / cell - .5, 0, a.shape[0] - 1.001); i, j = u.astype(int), v.astype(int); fu, fv = u - i, v - j
+    if a.ndim == 3: fu, fv = fu[..., None], fv[..., None]
+    return (a[j, i] * (1 - fu) + a[j, i + 1] * fu) * (1 - fv) + (a[j + 1, i] * (1 - fu) + a[j + 1, i + 1] * fu) * fv
+q = np.loadtxt(os.path.join(HERE, "mountain_road.txt")); q = np.c_[SCAN[0] + q[:, 0] * SCALE, q[:, 1], SCAN[1] + q[:, 2] * SCALE]
+JOIN = int(((road - q[0, [0, 2]]) ** 2).sum(1).argmin()); out_ = q[0, [0, 2]] - road[JOIN]; away_ = np.hypot(*out_); out_ /= away_
+LIFT = ry[JOIN] + 1.0 - q[0, 1]; start = road[JOIN] + out_ * 2.6; q = np.vstack([[start[0], ry[JOIN] - LIFT, start[1]], q])
+fine_ = np.concatenate([np.array([.5 * (2 * b + (c - a) * t + (2 * a - 5 * b + 4 * c - d) * t * t + (3 * b - a - 3 * c + d) * t ** 3) for t in np.arange(24) / 24]) for a, b, c, d in zip(np.vstack([q[:1], q[:-2]]), q[:-1], q[1:], np.vstack([q[2:], q[-1:]]))])
+s_ = np.r_[0, np.cumsum(np.hypot(*np.diff(fine_[:, [0, 2]], axis=0).T))]; n = int(s_[-1] / .5); t = np.arange(n + 1) * s_[-1] / n
+ghat = np.c_[[np.interp(t, s_, fine_[:, k]) for k in range(3)]].T                          # every half metre
+k = np.exp(-.5 * (np.arange(-60, 61) / 20) ** 2); k /= k.sum(); ghat[:, 1] = np.convolve(np.r_[2 * ghat[0, 1] - ghat[60:0:-1, 1], ghat[:, 1], np.full(60, ghat[-1, 1])], k, "valid") + LIFT
+ROUND = 9.0                 # radius of the turning place at the top
+def to_ghat(x, z, floor=False):
+    """Distance to the middle of the mountain road, and the height it wants there."""
+    d, h = np.full(x.shape, 1e6), np.zeros(x.shape); m = (x > ghat[:, 0].min() - 25) & (x < ghat[:, 0].max() + 25) & (z > ghat[:, 2].min() - 25) & (z < ghat[:, 2].max() + 25); p = np.c_[x[m], z[m]]; a, b = np.zeros(len(p)), np.zeros(len(p))
+    for s in range(0, len(p), 8000):
+        r = (p[s:s + 8000, None, 0] - ghat[None, :, 0]) ** 2 + (p[s:s + 8000, None, 1] - ghat[None, :, 2]) ** 2; r[:, -1] = np.maximum(np.sqrt(r[:, -1]) - (ROUND - ROAD_HALF_WIDTH), 0) ** 2
+        a[s:s + 8000] = np.sqrt(r.min(1)); w = 1 / (r + .5) ** 3; b[s:s + 8000] = (w * ghat[:, 1]).sum(1) / w.sum(1)
+    d[m], h[m] = a, b; return d, h
+ground_, trees_ = load("mountain_ground.png") / 256 - 40, load("mountain_trees.png") / 10
+def in_scan(x, z):          # 1 where the scan is the ground, 0 outside
+    return smooth(0, 32, np.minimum(np.minimum(x - SCAN[0] + 12, SCAN[0] + 338 * SCALE - x), np.minimum(z - SCAN[1], SCAN[1] + 353 * SCALE - z)))
+out_ = np.hypot(X - np.clip(X, SCAN[0], SCAN[0] + 335 * SCALE), Z - np.clip(Z, SCAN[1] + 5, SCAN[1] + 350 * SCALE))      # the mountains around it rise from its edges instead of standing there like walls
+H = np.minimum(H, scan(ground_, 1, X, Z) + LIFT + .75 * out_ + .002 * out_ ** 2 + 400 * smooth(140, 260, out_) + 400 * (1 - smooth(0, 1, np.maximum(-285 - X, 0) / 25)))
+w = in_scan(X, Z) * smooth(8, 45, abs(D)); H = H * (1 - w) + (scan(ground_, 1, X, Z) + LIFT) * w
+H = H + 24 * smooth(0, 20, -491 - X) * smooth(20, 60, Z) * (1 - smooth(300, 380, Z))         # hides the end of the world
+G, gh = to_ghat(X, Z); w = (1 - smooth(5.5, 15, G)) * smooth(3.5, 8, abs(D)); H = H * (1 - w) + gh * w
+print("mountain road %.0f m, climbs %.0f m, joins the ring at %d (%s)" % (len(ghat) / 2, np.ptp(ghat[:, 1]), JOIN, road[JOIN].round()))
+
 # ------------------------------------------------------------------ village: level ground for every house
 WILD = H.copy()             # plants are chosen on this, so that a new house does not move the whole forest
 DESIGNS = ["villa", "bungalow", "cottage", "shop"]
@@ -117,14 +152,27 @@ def local(h, x, z):          # position in front of (z) and beside (x) a house
 def yard(h, x, z):           # distance to its outline
     u, v = local(h, x, z); l, r, b, f = SIZES[h[4]]; return np.hypot(np.maximum(np.maximum(-l - u, u - r), 0), np.maximum(np.maximum(-b - v, v - f), 0))
 # ------------------------------------------------------------------ level ground for the neon city (see tools/build_city.py)
-CITY = (-126, 186, -248, -56); AVENUE = 56.0            # x and z of its sides; x of the street that leads there
+CITY = (-126, 186, -352, -160); AVENUE = 56.0            # x and z of its sides; x of the street that leads there
 def city(x, z): return np.hypot(np.maximum(np.maximum(CITY[0] - x, x - CITY[1]), 0), np.maximum(np.maximum(CITY[2] - z, z - CITY[3]), 0))
-def avenue(x, z): return np.hypot(np.maximum(abs(x - AVENUE) - 8, 0), np.maximum(np.maximum(CITY[3] - z, z - 26), 0))
+def avenue(x, z): return np.hypot(np.maximum(abs(x - AVENUE) - 8, 0), np.maximum(np.maximum(-12 - z, z - 26), 0))
 w = (1 - smooth(3, 125, city(X, Z))) * smooth(6.5, 30, abs(D)); H = H * (1 - w)
-end = float(sample(H, np.array([AVENUE]), np.array([20.]))[0]); w = (1 - smooth(1, 10, avenue(X, Z))) * smooth(3, 7, abs(D)); H = H * (1 - w) + end * smooth(-50, 10, Z) * w
+end = float(sample(H, np.array([AVENUE]), np.array([20.]))[0]); w = (1 - smooth(1, 10, avenue(X, Z))) * smooth(3, 7, abs(D)); H = H * (1 - w) + end * smooth(8, 24, Z) * w
 print("avenue rises by %.2f m" % end)
 for h in houses:
     w = (1 - smooth(1.5, 13, yard(h, X, Z))) * smooth(5, 8.5, abs(D)) * smooth(1, 4, avenue(X, Z)); H = H * (1 - w) + h[1] * w
+# ------------------------------------------------------------------ river between house and city. Its north bank is too steep to climb: only the bridge leads across
+RIVER = -7.0                                            # level of the water
+def banks(x):
+    far = smooth(160, 300, abs(x - 30)); north = -156 + 24 * np.sin(x / 60) * far; return north, north + 106 - 52 * far
+def river(x, z):            # metres from the nearest bank, negative on land
+    north, south = banks(x); return np.minimum(np.minimum(z - north, south - z), (478 - abs(x)) * 1.5)
+north, south = banks(X); w = 1 - smooth(474, 480, abs(X)); d = Z - north; e = Z - south
+bed = RIVER - 1.0 - .35 * smooth(0, 6, river(X, Z))
+top = np.clip(-d - 4, 0, None); cliff = np.where(d > -4, bed * smooth(-4, 0, d), np.clip(H, -.6 * top, 1.1 * top + .004 * top ** 2))
+shoal = np.minimum(H, RIVER - 1 + .35 * np.clip(e, 0, None) + .006 * np.clip(e, 0, None) ** 2); shoal = np.where(e < 40, np.maximum(shoal, np.minimum(RIVER - 1 + .35 * e, 0)), shoal)
+new = np.where(d <= 0, cliff, np.where(e >= 0, shoal, bed)); near_ = (d > -190) & (e < 90); H = np.where(near_, H * (1 - w) + new * w, H)
+w = (1 - smooth(9, 16, abs(X - AVENUE))) * (1 - smooth(4, 12, Z)) * (Z > -100); H = H - np.maximum(H, 0) * w    # nothing sticks out of the bridge
+x_ = np.arange(-480, 481, 8.0); np.concatenate([[RIVER], np.c_[x_, banks(x_)[0], banks(x_)[1]].ravel()]).astype("<f4").tofile(os.path.join(OUT, "river.bin"))
 # ------------------------------------------------------------------ lake in the middle of the ring
 LAKE = (-15.0, 185.0, 74.0)                 # x, z, mean radius
 def shore(x, z):                            # 1 on the shore, less inside
@@ -133,7 +181,8 @@ def shore(x, z):                            # 1 on the shore, less inside
 f = shore(X, Z); LAKE_LEVEL = float(np.percentile(H[f < 1.15], 35))
 bed = LAKE_LEVEL + np.where(f < 1, -1.35 * smooth(1, .72, f), 2.6 * np.clip(f - 1, 0, 1)); w = 1 - smooth(1.05, 1.75, f); H = H * (1 - w) + bed * w
 r = LAKE[2] * 1.32 + 4; square = np.maximum(abs(X - LAKE[0]), abs(Z - LAKE[1])) < r   # no second pond in a hollow beside it
-H = np.where(square & (f > 1), np.maximum(H, LAKE_LEVEL + np.minimum((f - 1) * 2.6, .3)), H)
+H = np.where(square & (f > 1), np.maximum(H, LAKE_LEVEL + np.minimum((f - 1) * 2.6, .3)), H); out_ = np.maximum(abs(X - LAKE[0]), abs(Z - LAKE[1])) - r
+H = np.where((out_ >= 0) & (out_ < 40), np.maximum(H, LAKE_LEVEL + .3 - .2 * out_), H)
 np.array([LAKE[0], LAKE[1], LAKE[2] * 1.32, LAKE_LEVEL], "<f4").tofile(os.path.join(OUT, "lake.bin")); print("lake level", round(LAKE_LEVEL, 2))
 np.array(houses, "<f4").tofile(os.path.join(OUT, "..", "village", "houses.bin")); print("houses", len(houses), "moved the ground by", abs(H - WILD).max().round(1))
 H.astype("<f4").tofile(os.path.join(OUT, "heights.bin"))
@@ -152,6 +201,7 @@ gz, gx = np.gradient(MH); steep = np.hypot(gx, gz)
 crag = eroded(MX / 14, MZ / 14, 5) * 5 * smooth(.45, .9, steep)
 gz2, gx2 = np.gradient(MH + crag); nrm = np.dstack([-gx2, np.ones_like(gx), -gz2]); nrm /= np.linalg.norm(nrm, axis=2, keepdims=True)
 Image.fromarray(((nrm * .5 + .5) * 255).round().astype("u1")).save(os.path.join(TEX, "normals.png"))
+MG, _ = to_ghat(MX, MZ)
 # finer distance next to the road, as half floats: 8 bits would make the painted lines jagged
 fine, _ = even(road, .125); near = abs(MD) < 11; q = np.c_[MX[near], MZ[near]]; best = np.full(len(q), 1e9); pick = np.zeros(len(q), int)
 base = (MI[near] * len(fine) / len(road)).round().astype(int)
@@ -159,6 +209,7 @@ for o in range(-24, 25):
     k = (base + o) % len(fine); dd = ((q - fine[k]) ** 2).sum(1); m = dd < best; best[m], pick[m] = dd[m], k[m]
 FT = np.roll(fine, -4, 0) - np.roll(fine, 4, 0); FT /= np.hypot(*FT.T)[:, None]; rel = q - fine[pick]
 MD[near] = FT[pick, 0] * rel[:, 1] - FT[pick, 1] * rel[:, 0]
+joined = MG < abs(MD); MD[joined] = -np.maximum(MG[joined], .4)       # outside the ring all distances are negative, and this road has no middle line
 np.clip(MD, -20, 20).astype("<f2").tofile(os.path.join(OUT, "road_distance.bin"))
 # R: distance to the road up to 8 m; G, B: position along it as an angle (8 m per turn); A: bare ground
 turns = round(LENGTH / 8); ang = MI / len(road) * turns * 2 * np.pi
@@ -168,6 +219,7 @@ yards = []
 for h in houses:
     u, v = local(h, MX, MZ); f = SIZES[h[4]][3]; yards += [1 - smooth(-.6, .3, yard(h, MX, MZ)), 1 - smooth(-.4, .5, np.maximum(abs(u + (1 if h[4] == 0 else 0)) - 1.2, np.maximum(f - .5 - v, v - SETBACK + 3)))]
 yards.append(1 - smooth(1.02, 1.12, shore(MX, MZ) + .05 * (perlin(MX / 6, MZ / 6)[0])))
+yards.append((river(MX, MZ) > -12) * (1 - smooth(RIVER + .4, RIVER + .9, MH)))
 yards.append(1 - smooth(.5, 1.5, np.minimum(city(MX, MZ), avenue(MX, MZ))))
 bare = np.maximum.reduce(yards + [1 - smooth(-.4, .8, drive), 1 - smooth(-.5, .3, house), 1 - smooth(-.3, .3, path)])
 mask = np.dstack([np.clip(abs(MD) / 8, 0, 1), np.cos(ang) * .5 + .5, np.sin(ang) * .5 + .5, bare])
@@ -181,13 +233,14 @@ def free(x, z, gap):
 C = rng.uniform(-HALF + 12, HALF - 12, (60000, 2)); cx, cz = C.T
 y = sample(WILD, cx, cz); gzH, gxH = np.gradient(WILD, STEP); s = np.hypot(sample(gxH, cx, cz), sample(gzH, cx, cz))
 f = perlin(cx / 90 + 9, cz / 90 + 4)[0] + .5 * perlin(cx / 35 + 1, cz / 35 + 7)[0]
-d = abs(nearest(cx, cz)[0]); hd = np.maximum(abs(cx), abs(cz + 12))
+d = np.minimum(abs(nearest(cx, cz)[0]), to_ghat(cx, cz)[0] + 5); hd = np.maximum(abs(cx), abs(cz + 12))
+on_scan = in_scan(cx, cz) > .5; wood = scan(trees_, 1, cx, cz) > 2.2       # there trees stand where the scan has some
 count = [0, 0, 0]; TREES = 1500                         # more look better and make weak phones stutter
 for i in range(len(C)):
     if d[i] < 13 or hd[i] < 22: continue
     high = (y[i] - 22) / 25 + rng.normal(0, .5); u = rng.random()
     if s[i] > .45 and u < .05 and count[2] < 500: kind, size, gap = 2, rng.lognormal(.1, .5), 5
-    elif s[i] < .8 and y[i] < 120 + rng.normal(0, 10) and f[i] > -.02 + rng.normal(0, .08) and count[0] + count[1] < TREES:
+    elif s[i] < (1.1 if on_scan[i] else .8) and y[i] < 120 + rng.normal(0, 10) and (wood[i] if on_scan[i] else f[i] > -.02 + rng.normal(0, .08)) and count[0] + count[1] < TREES:
         kind = int(high > .5); size, gap = rng.uniform(.75, 1.25), 7.5 if kind else 10
     elif u < .0012 and s[i] < .4: kind, size, gap = (0, rng.uniform(.9, 1.3), 14) if y[i] < 40 else (1, rng.uniform(.8, 1.2), 14)
     elif u > .997 and s[i] < .5: kind, size, gap = 2, rng.uniform(.3, .9), 6
@@ -198,7 +251,7 @@ for i in range(len(C)):
 for x, z, k_ in ((-15, -4, 0), (14.5, -20, 0), (6, -31, 1)):   # around the garden
     plants.append((x, sample(H, np.array([x]), np.array([z]))[0] - .1, z, x, 1.05, k_))
 def in_yard(p):
-    if shore(p[0], p[2]) < 1.1 or city(p[0], p[2]) < 5 or avenue(p[0], p[2]) < 4: return True
+    if shore(p[0], p[2]) < 1.1 or city(p[0], p[2]) < 5 or avenue(p[0], p[2]) < 4 or river(p[0], p[2]) > -7 or -170 < p[2] < 24 and abs(p[0] - AVENUE) < (27 if -48 < p[2] < -10 else 14): return True
     return any(yard(h, p[0], p[2]) < (1.2 if p[5] == 2 else 3.4) or (abs(local(h, p[0], p[2])[0]) < 2.5 and 0 < local(h, p[0], p[2])[1] < SETBACK) for h in houses)
 plants = [p for p in plants if not in_yard(p)]
 plants = [(p[0], p[1] + float(sample(H, np.array([p[0]]), np.array([p[2]]))[0] - sample(WILD, np.array([p[0]]), np.array([p[2]]))[0]), *p[2:]) for p in plants]
@@ -223,9 +276,24 @@ light *= .5 + .5 * smooth(-.6, 1.6, np.maximum(abs(GX) - 5.6, np.where(GZ > -11,
 for h in houses: light *= .45 + .55 * smooth(-.4, 1.8, yard(h, GX, GZ))
 Image.fromarray((np.clip(light, 0, 1) * 255).astype("u1")).save(os.path.join(HERE, "ground_shade.png"))
 
+# the colours of the scan; the road and its verge are painted by the game
+photo = 255 * (scan(load("mountain_color.jpg"), .5, GX, GZ) / 255) ** 1.75 * np.array([1, 1.1, .78]); photo = np.clip(photo + (photo - photo.mean(2, keepdims=True)) * .35, 0, 255); w = in_scan(GX, GZ) * smooth(4.2, 5.6, to_ghat(GX, GZ)[0])
+Image.fromarray(np.dstack([photo * (w > 0)[..., None], w * 255]).round().astype("u1"), "RGBA").save(os.path.join(HERE, "ground_photo.png"), optimize=True)
+# stones beside the mountain road, where it goes down
+stones = []; run = ghat[::5]; TG = np.gradient(run[:, [0, 2]], axis=0); TG /= np.hypot(*TG.T)[:, None]
+for i in range(5, len(run) - 5):
+    for side in (-1, 1):
+        o = side * np.array([-TG[i, 1], TG[i, 0]]); q = run[i, [0, 2]] + o * 4.7; r = run[i, [0, 2]] + o * 11
+        if to_ghat(q[:1], q[1:])[0][0] > 4.4 and run[i, 1] - sample(H, r[:1], r[1:])[0] > 1.0: stones.append((q[0], sample(H, q[:1], q[1:])[0], q[1], np.arctan2(TG[i, 0], TG[i, 1])))
+for a in np.arange(0, 2 * np.pi, .28):                  # around the turning place
+    q = ghat[-1, [0, 2]] + (ROUND + 1.1) * np.array([np.sin(a), np.cos(a)])
+    if to_ghat(q[:1], q[1:])[0][0] > 4.4: stones.append((q[0], sample(H, q[:1], q[1:])[0], q[1], a + np.pi / 2))
+np.array(stones, "<f4").tofile(os.path.join(OUT, "parapets.bin")); ghat[::4].astype("<f4").tofile(os.path.join(OUT, "mountain_road.bin")); print("stones", len(stones))
+
 T = np.roll(road, -1, 0) - np.roll(road, 1, 0); T /= np.hypot(*T.T)[:, None]; lamps = []
 for n, i in enumerate(range(8, len(road) - 6, 20)):
     side = 1 if n % 2 else -1; q = road[i] + side * 5.0 * np.array([-T[i, 1], T[i, 0]]); inward = road[i] - q
+    if to_ghat(q[:1], q[1:])[0][0] < 8: continue
     lamps.append((q[0], sample(H, q[:1], q[1:])[0] - .05, q[1], np.arctan2(inward[0], inward[1])))
 np.array(lamps, "<f4").tofile(os.path.join(OUT, "lamps.bin")); print("lamps", len(lamps), "highest", H.max().round(), "max slope at home", abs(H[(abs(X) < 30) & (abs(Z + 6) < 26)]).max())
 

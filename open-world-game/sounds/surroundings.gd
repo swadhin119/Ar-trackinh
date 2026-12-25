@@ -1,6 +1,6 @@
 class_name Surroundings
 extends Node
-## What one hears of the world: birds or crickets, the city, the lake, the hero's steps, and a
+## What one hears of the world: birds or crickets, the city, the water, the hero's steps, and a
 ## click for every button.
 
 const LOUD := {&"day": -9.0, &"night": -13.0, &"city": -8.0, &"water": -7.0}
@@ -13,7 +13,6 @@ var _steps := {}  # &"step" / &"grass" -> streams
 var _step := AudioStreamPlayer3D.new()
 var _click := AudioStreamPlayer.new()
 var _day: DayNight
-var _lake: Node3D
 var _walked := 0.0
 var _was_on_floor := true
 var _wait := 0.0
@@ -23,7 +22,6 @@ var _strength := {}
 func _ready() -> void:
 	Sounds.get_volume()
 	_day = get_tree().get_first_node_in_group(&"day_night")
-	_lake = get_tree().get_first_node_in_group(&"water")
 	for name: StringName in LOUD:
 		var player := AudioStreamPlayer.new()
 		player.stream = Sounds.stream(name)
@@ -68,7 +66,8 @@ func _look_around() -> void:
 	_strength[&"city"] = city * inside
 	_strength[&"day"] = (1.0 - night) * (1.0 - city * 0.9) * inside
 	_strength[&"night"] = night * (1.0 - city) * inside
-	_strength[&"water"] = smoothstep(75.0, 25.0, Road.flat(here).distance_to(Road.flat(_lake.global_position))) * inside if _lake else 0.0
+	var shore := minf(maxf(Road.flat(here).distance_to(Vector2(Lake.place[0], Lake.place[1])) - 25.0, 0.0), River.distance(here)) if Lake.place else INF
+	_strength[&"water"] = smoothstep(50.0, 0.0, shore) * inside
 
 
 func _physics_process(delta: float) -> void:

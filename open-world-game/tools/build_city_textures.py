@@ -219,7 +219,7 @@ def ads_portrait():
 def ads_wide():
     out = []
     for text, kind, c, h, bg in (("HARDMODE", "tech", WHITE, CYAN, (10, 12, 26)), ("FUTURE NOW", "tech", WHITE, PINK, (60, 10, 90)), ("KAIJU MOTORS", "fat", YELLOW, ORANGE, (90, 10, 30)), ("NOVA BANK", "tech", CYAN, BLUE, (6, 24, 70)),
-                                 ("PIXEL ARCADE", "fat", PINK, VIOLET, (30, 6, 60)), ("NEON NAGAR", "tech", WHITE, PINK, (90, 20, 140)), ("MASALA BYTES", "fat", ORANGE, RED, (60, 14, 10)), ("ZEN PHARMA", "tech", GREEN, GREEN, (4, 40, 40))):
+                                 ("PIXEL ARCADE", "fat", PINK, VIOLET, (30, 6, 60)), ("KATA NAGAR", "tech", WHITE, PINK, (90, 20, 140)), ("MASALA BYTES", "fat", ORANGE, RED, (60, 14, 10)), ("ZEN PHARMA", "tech", GREEN, GREEN, (4, 40, 40))):
         l = picture(1024, 256, [(0, bg), (.55, tuple(min(255, int(v * 2.2)) for v in bg)), (1, bg)], 170)
         for _ in range(7): x = R(0, 1000); l.line([(x, 0), (x - 130, 256)], h, R(2, 12), 130)
         size = 170

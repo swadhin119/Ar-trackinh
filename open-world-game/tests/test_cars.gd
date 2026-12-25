@@ -153,7 +153,7 @@ func _run() -> void:
 	Input.action_release(&"move_back")
 
 	# Gears, drift, grass and sounds, on a long street of the city.
-	car.place(Vector3(56, 0, -72), PI)
+	car.place(Vector3(56, 0, -176), PI)
 	await _wait(40)
 	var gears := []
 	var shifts := 0
@@ -166,7 +166,7 @@ func _run() -> void:
 	_check(gears == [1, 2, 3] or gears == [1, 2, 3, 4], "shifts up through the gears: %s at %.0f km/h" % [gears, car.speed * 3.6])
 	_check(car.paved and car._engine_high.playing and car._rolling.playing and not car._stones.playing, "engine and tyres are heard")
 	Input.action_release(&"move_forward")
-	car.place(Vector3(56, 0, -72), PI)
+	car.place(Vector3(56, 0, -176), PI)
 	await _wait(10)
 	car.linear_velocity = Vector3(0, 0, -15)
 	await _wait(5)
@@ -185,7 +185,7 @@ func _run() -> void:
 	car.place(Vector3(20, 0, 5), PI / 2.0)
 	await _wait(60)
 	_check(not car.paved and car._grip < 0.7, "grass is slippery")
-	car.place(Vector3(56, 0, -140), PI / 2.0)
+	car.place(Vector3(56, 0, -244), PI / 2.0)
 	await _wait(60)
 	car.linear_velocity = Vector3(12, 0, 0)
 	_check(await _until(func() -> bool: return car._hit.playing, 120), "a crash into a wall is heard")

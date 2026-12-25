@@ -76,7 +76,7 @@ GLB files with Draco, Meshopt or Basis compression cannot be read.
 
 ## Neon city
 
-**Step 7**: Neon Nagar, a city of 62 towers behind the hero's house. The avenue starts at the ring road east of the house.
+**Step 7**: Kata Nagar, a city of 62 towers across the river from the hero's house. The way there leads over the bridge (step 9).
 
 - `tools/build_city_textures.py` paints walls, advertisements and streets; `tools/build_city.py` builds the towers, their solid
   parts, the light of the signs on the ground and the traffic loop. The plan is at the top of that file.
@@ -99,6 +99,17 @@ GLB files with Draco, Meshopt or Basis compression cannot be read.
 - `TREES` in `tools/build_world.py` is the number of trees. After changing it run `tools/bake_world.gd` too.
 - `settings/graphics.gd`: phones that miss 60 FPS even at the lowest quality get an even 30.
 - Traffic moves in every physics frame but thinks only in every third.
+
+## Bridge, river and mountain road
+
+**Step 9**
+
+- A river separates the house from Kata Nagar. Its north bank is too steep to climb: the bridge (`world/bridge/`) is the only way.
+- West of the ring road a road with two hairpin bends climbs 48 m to a turning place. It comes from a scan with a million
+  triangles; `tools/import_models.py` turns that into maps, and `tools/build_world.py` makes them part of the ground, so
+  that it costs no frame rate. `world/road/mountain_road.gd` adds the stones beside it.
+- Order of the tools: `import_models.py`, `build_world.py`, `godot --import`, `bake_world.gd`.
+- `tests/test_river.gd` drives a car over the bridge and up the mountain.
 
 ## Playing with friends
 

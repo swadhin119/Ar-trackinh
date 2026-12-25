@@ -46,7 +46,7 @@ func _run() -> void:
 
 	var uneven := 0.0
 	for x in range(-124, 186, 6):
-		for z in range(-246, -56, 6):
+		for z in range(-350, -162, 6):
 			uneven = maxf(uneven, absf(terrain.height_at(x, z)))
 	_check(uneven < 0.01, "level ground under the city (%.3f m)" % uneven)
 	var in_way := 0
@@ -60,19 +60,19 @@ func _run() -> void:
 	_check(day._mood == 0.0, "the sky at home is the usual one")
 
 	# The avenue: from the ring road to the gate and on, sprinting.
-	hero.global_position = Vector3(56, 0.5, 22)
+	hero.global_position = Vector3(59, 0.5, 20)
 	Input.action_press(&"sprint")
 	Input.action_press(&"move_forward")
 	hero._yaw = 0.0
 	var most := 0
-	for i in 60 * 50:
+	for i in 60 * 75:
 		await physics_frame
 		most = maxi(most, city.near_count())
-		if hero.position.z < -190.0:
+		if hero.position.z < -294.0:
 			break
 	Input.action_release(&"move_forward")
 	Input.action_release(&"sprint")
-	_check(hero.position.z < -190.0 and absf(hero.position.x - 56.0) < 3.0, "ran up the avenue and through the city")
+	_check(hero.position.z < -294.0 and absf(hero.position.x - 59.0) < 3.0, "ran over the bridge and through the city")
 	_check(most >= 2 and most <= 9, "only the blocks nearby had their small things: %d of 18 at most" % most)
 	_check(day._mood > 0.99, "the sky is violet there")
 
@@ -93,7 +93,7 @@ func _run() -> void:
 	_check(is_inf(Road.way(5, Road.CITY + 5)) and Road.loop_of(Road.around(Road.CITY - 3.0)) == 1 and Road.loop_of(Road.around(-3.0)) == 0, "the two roads are kept apart")
 
 	# Into a wall.
-	hero.global_position = Vector3(56, 0.2, -144)
+	hero.global_position = Vector3(56, 0.2, -248)
 	hero._yaw = -PI / 2.0
 	Input.action_press(&"move_forward")
 	await _wait(300)

@@ -20,13 +20,18 @@ func _ready() -> void:
 	position = Vector3(place[0], place[3], place[1])
 	cast_shadow = SHADOW_CASTING_SETTING_OFF
 	var terrain: Terrain = get_tree().get_first_node_in_group(&"terrain")
+	material_override = make_water(terrain, place[3])
+	add_to_group(&"water")
+
+
+## The look of water at some height. DayNight keeps its colours up to date (group "water").
+static func make_water(terrain: Terrain, height: float) -> ShaderMaterial:
 	var water := ShaderMaterial.new()
 	water.shader = preload("res://world/lake/water.gdshader")
 	water.set_shader_parameter(&"heights", terrain.height_texture)
 	water.set_shader_parameter(&"noise", preload("res://world/terrain/textures/clouds.png"))
-	water.set_shader_parameter(&"level", place[3])
-	material_override = water
-	add_to_group(&"water")
+	water.set_shader_parameter(&"level", height)
+	return water
 
 
 ## Metres of water above the ground at a place, 0 on land.

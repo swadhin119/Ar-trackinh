@@ -8,7 +8,7 @@ render_mode specular_disabled;
 uniform sampler2D street : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
 uniform sampler2D light_map : source_color, filter_linear, repeat_disable;
 uniform sampler2D grain : source_color, filter_linear_mipmap, repeat_enable;
-uniform vec4 area = vec4(-126.0, -248.0, 312.0, 192.0);  // x, z, width, depth
+uniform vec4 area = vec4(-126.0, -352.0, 312.0, 192.0);  // x, z, width, depth
 uniform float night = 0.0;
 uniform vec3 haze = vec3(0.5, 0.3, 0.8);
 
@@ -21,7 +21,7 @@ void vertex() {
 void fragment() {
 	vec4 ground = texture(street, UV);
 	vec2 spot = (world.xz - area.xy) / area.zw;
-	float inside = smoothstep(1.12, 1.0, spot.y);  // the avenue leaves the picture
+	float inside = smoothstep(1.12, 1.0, spot.y);  // the street before the bridge is not in the picture
 	vec3 neon = texture(light_map, spot).rgb * inside;
 	float away = length(VERTEX);
 	vec3 color = ground.rgb * encode(vec3(0.62));

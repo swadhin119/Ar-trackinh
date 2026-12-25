@@ -51,6 +51,11 @@ void fragment() {
 		rough = mix(rough, 0.9, rocky);
 	}
 	color = mix(color, encode(vec3(0.86, 0.89, 0.94)), snow);
+	vec2 on_scan = abs(world.xz - vec2(-395.0, 162.0)) - vec2(105.0, 109.0);  // the scanned mountain keeps its own colours
+	float scanned = smoothstep(0.0, -30.0, max(on_scan.x, on_scan.y));
+	if (scanned > 0.0) {
+		color = mix(color, textureLod(ground_map, map_uv, 0.0).rgb * mix(vec3(1.0), color / max(texture(ground_map, map_uv).rgb, vec3(0.05)), 0.25), scanned * 0.9);
+	}
 
 	float side_of_road = texture(road_distance, map_uv).r;
 	float away = abs(side_of_road);

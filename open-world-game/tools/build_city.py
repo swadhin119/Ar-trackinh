@@ -1,10 +1,10 @@
-"""Builds the neon city's models, solid parts, light on the ground and traffic loop into world/city/.
+"""Builds the neon city Kata Nagar's models, solid parts, light on the ground and traffic loop into world/city/.
 
 Run after tools/build_city_textures.py:  python3 tools/build_city.py
 
-The city lies behind the hero's house: streets every 52 m, 5 x 3 blocks, and a row of towers around
+The city lies behind the hero's house, across the river: streets every 52 m, 5 x 3 blocks, and a row of towers around
 them. PLAN (also in world/city/city.gd, ui/map.gdshader and tools/build_world.py):
-streets at x = -100 ... 160 and z = -222 ... -66, level ground x -126 ... 186, z -248 ... -56.
+streets at x = -100 ... 160 and z = -326 ... -170, level ground x -126 ... 186, z -352 ... -160.
 Files:
   city.bin    length and JSON text of the list of parts, then each part, gzipped. For every block a "base" (towers
               and big signs, always there) and a "near" (street furniture, loaded only close by), and
@@ -25,6 +25,8 @@ DARK, ORANGE_STEEL, LILAC, METAL, WHITE, CYAN, PINK, ORANGE, BLUE, VIOLET, YELLO
 STEADY, FLICKER = 1, 2                      # how something glows; 0: windows, dim by day
 atlas = np.asarray(Image.open(os.path.join(OUT, "atlas.png"))).astype(float) / 255
 
+SHIFT = -104                                # everything is written this much farther north than it is planned below
+
 class Mesh:
     def __init__(self): self.p, self.n, self.u, self.k, self.t = [], [], [], [], []
     def quad(self, pts, uvs, layer, effect=0, tint=(1, 1, 1), normal=None):
@@ -37,7 +39,7 @@ class Mesh:
         for o in others: self.p += o.p; self.n += o.n; self.u += o.u; self.k += o.k; self.t += o.t
         return self
     def pack(self):
-        v = np.c_[np.array(self.p, "f4")]; low, high = v.min(0), v.max(0); t = np.clip(np.array(self.t) * 127.5, 0, 255).round().astype("u1"); t = np.c_[t, np.full(len(t), 255, "u1")]
+        v = np.array(self.p, "f4"); v[:, 2] += SHIFT; low, high = v.min(0), v.max(0); t = np.clip(np.array(self.t) * 127.5, 0, 255).round().astype("u1"); t = np.c_[t, np.full(len(t), 255, "u1")]
         i = (np.arange(0, len(v), 4)[:, None] + np.array([0, 1, 2, 0, 2, 3])).astype("<i4")
         return len(v), [low.tolist(), high.tolist()], [v.astype("<f4").tobytes(), np.array(self.n, "<f4").tobytes(), np.array(self.u, "<f4").tobytes(), np.array(self.k, "<f4").tobytes(), t.tobytes(), i.tobytes()]
 def cell(i): c = ((i % 4 + .5) / 4, (i // 4 + .5) / 4); return [c] * 4
@@ -233,7 +235,7 @@ for name, m in parts.items():
     print("%-7s %6d triangles" % (name, n // 2), end="   " if len(head) % 4 else "\n")
 head = json.dumps(head).encode()
 with open(os.path.join(OUT, "city.bin"), "wb") as f: f.write(len(head).to_bytes(4, "little") + head + b"".join(data))
-np.array(solid, "<f4").tofile(os.path.join(OUT, "solid.bin"))
+(np.array(solid) + [0, 0, SHIFT] * 2).astype("<f4").tofile(os.path.join(OUT, "solid.bin"))
 print("\nsolid boxes", len(solid), " bytes", at)
 grey = glow.mean(2, keepdims=True); glow = np.clip(grey + (glow - grey) * 1.7, 0, None); glow = glow / (1 + 1.1 * glow.max(2, keepdims=True))     # keeps the colours where much light meets
 print("light on the ground: mean", glow.mean((0, 1)).round(2), "most", glow.max().round(2))
@@ -244,4 +246,4 @@ x0, x1, z0, z1, r = -48, 108, -222, -66, 7; pts = []
 for cx_, cz_, a0 in ((x1 - r, z0 + r, -90), (x1 - r, z1 - r, 0), (x0 + r, z1 - r, 90), (x0 + r, z0 + r, 180)):
     pts += [(cx_ + r * math.cos(math.radians(a0 + a)), cz_ + r * math.sin(math.radians(a0 + a))) for a in range(0, 91, 5)]
 q = np.array(pts + pts[:1]); s_ = np.r_[0, np.cumsum(np.hypot(*np.diff(q, axis=0).T))]; n = round(s_[-1] / 2); t = np.arange(n) * s_[-1] / n
-np.c_[np.interp(t, s_, q[:, 0]), np.zeros(n), np.interp(t, s_, q[:, 1])].astype("<f4").tofile(os.path.join(OUT, "road.bin")); print("traffic loop", round(s_[-1]), "m")
+np.c_[np.interp(t, s_, q[:, 0]), np.zeros(n), np.interp(t, s_, q[:, 1]) + SHIFT].astype("<f4").tofile(os.path.join(OUT, "road.bin")); print("traffic loop", round(s_[-1]), "m")
