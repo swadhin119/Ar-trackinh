@@ -1,39 +1,63 @@
 class_name Road
 extends RefCounted
-## The ring road as a line of points about 2 m apart. Places on it are given by `s`, the number of
-## points along the line (with a fraction), and `side`, the metres to the right of its middle.
+## The roads that the traffic drives: the ring and the loop through the city, each a closed line of
+## points about 2 m apart. Places are given by `s`, the number of points along the line (with a
+## fraction), and `side`, the metres to the right of its middle. The city's points start at CITY.
 
-const PATH := "res://world/terrain/road.bin"
+const PATHS: Array[String] = ["res://world/terrain/road.bin", "res://world/city/road.bin"]
+const CITY := 10000
 const HALF_WIDTH := 3.6
 ## Middle of a lane. People drive on the left.
 const LANE := 1.85
 
-static var _points: PackedVector3Array
-static var _step := 0.0
+static var _loops: Array[PackedVector3Array] = []
+static var _steps: Array[float] = []
 
 
 static func _load() -> void:
-	var data := Terrain.load_floats(PATH)
-	for i in range(0, data.size(), 3):
-		_points.append(Vector3(data[i], data[i + 1], data[i + 2]))
-	for i in _points.size():
-		_step += _points[i].distance_to(_points[(i + 1) % _points.size()]) / _points.size()
+	for path in PATHS:
+		var points := PackedVector3Array()
+		var data := Terrain.load_floats(path)
+		for i in range(0, data.size(), 3):
+			points.append(Vector3(data[i], data[i + 1], data[i + 2]))
+		var length := 0.0
+		for i in points.size():
+			length += points[i].distance_to(points[(i + 1) % points.size()])
+		_loops.append(points)
+		_steps.append(length / points.size())
 
 
-static func count() -> int:
-	if _points.is_empty():
+## 0: the ring, 1: the city.
+static func loop_of(s: float) -> int:
+	return 0 if s < CITY / 2.0 else 1
+
+
+static func count(loop := 0) -> int:
+	if _loops.is_empty():
 		_load()
-	return _points.size()
+	return _loops[loop].size()
 
 
 ## Metres between two points.
-static func step() -> float:
+static func step(s := 0.0) -> float:
 	count()
-	return _step
+	return _steps[loop_of(s)]
+
+
+## Brings `s` back into its loop.
+static func around(s: float) -> float:
+	var loop := loop_of(s)
+	return loop * CITY + fposmod(s - loop * CITY, count(loop))
 
 
 static func point(i: int) -> Vector3:
-	return _points[posmod(i, count())]
+	var loop := loop_of(i)
+	return _loops[loop][posmod(i - loop * CITY, count(loop))] if _loops else _first(i)
+
+
+static func _first(i: int) -> Vector3:
+	_load()
+	return point(i)
 
 
 static func direction(i: int) -> Vector3:
@@ -54,24 +78,42 @@ static func heading(s: float) -> Vector3:
 	return direction(i).lerp(direction(i + 1), s - i)
 
 
-## Signed way from one place to another, the short way round, in metres.
+## Signed way from one place to another, the short way round, in metres. INF between different roads.
 static func way(from: float, to: float) -> float:
-	var n := float(count())
-	return (fposmod(to - from + n / 2.0, n) - n / 2.0) * _step
+	var loop := loop_of(from)
+	if loop != loop_of(to):
+		return INF
+	var n := float(count(loop))
+	return (fposmod(to - from + n / 2.0, n) - n / 2.0) * _steps[loop]
 
 
-## (s, side) of a place. `near` is where it was a moment ago, or -1 to search the whole road.
-static func locate(place: Vector3, near := -1.0) -> Vector2:
+## The point that is nearest to a place, as `s`, of one loop or (-1) of all.
+static func nearest_s(place: Vector3, only := -1) -> int:
 	var best := INF
 	var found := 0
-	var from := 0 if near < 0.0 else int(near) - 12
-	for i in range(from, count() if near < 0.0 else from + 25):
-		var away := flat(point(i)).distance_squared_to(flat(place))
-		if away < best:
-			best = away
-			found = i
-	if near >= 0.0 and best > 900.0:
-		return locate(place)
+	for loop: int in (range(PATHS.size()) if only < 0 else [only]):
+		for i in count(loop):
+			var away := flat(_loops[loop][i]).distance_squared_to(flat(place))
+			if away < best:
+				best = away
+				found = loop * CITY + i
+	return found
+
+
+## (s, side) of a place. `near` is where it was a moment ago, or -1 to search all roads.
+static func locate(place: Vector3, near := -1.0) -> Vector2:
+	var found := 0
+	if near < 0.0:
+		found = nearest_s(place)
+	else:
+		var best := INF
+		for i in range(int(near) - 12, int(near) + 13):
+			var away := flat(point(i)).distance_squared_to(flat(place))
+			if away < best:
+				best = away
+				found = i
+		if best > 900.0:
+			return locate(place)
 	var along := direction(found)
 	var offset := place - point(found)
-	return Vector2(fposmod(found + offset.dot(along) / _step, count()), offset.dot(along.cross(Vector3.UP)))
+	return Vector2(around(found + offset.dot(along) / step(found)), offset.dot(along.cross(Vector3.UP)))

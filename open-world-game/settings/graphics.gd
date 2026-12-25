@@ -41,12 +41,12 @@ const SHADOW_LEVELS := [
 ]
 
 ## Distances in metres: up to where trees are real models, and where the ground gets coarser.
-## mesh_error: by how many pixels simplified models may differ.
+## mesh_error: by how many pixels simplified models may differ. city: up to where its small things are.
 const DETAIL_LEVELS := [
-	{trees = 20.0, ground_near = 100.0, ground_far = 200.0, mesh_error = 4.0},
-	{trees = 40.0, ground_near = 130.0, ground_far = 280.0, mesh_error = 2.0},
-	{trees = 60.0, ground_near = 180.0, ground_far = 380.0, mesh_error = 1.0},
-	{trees = 80.0, ground_near = 260.0, ground_far = 550.0, mesh_error = 1.0},
+	{trees = 20.0, ground_near = 100.0, ground_far = 200.0, mesh_error = 4.0, city = 26.0},
+	{trees = 40.0, ground_near = 130.0, ground_far = 280.0, mesh_error = 2.0, city = 45.0},
+	{trees = 60.0, ground_near = 180.0, ground_far = 380.0, mesh_error = 1.0, city = 75.0},
+	{trees = 80.0, ground_near = 260.0, ground_far = 550.0, mesh_error = 1.0, city = 120.0},
 ]
 
 ## True: `preset` is chosen, and adjusted while playing, by the game.
@@ -203,6 +203,9 @@ func apply() -> void:
 	for terrain: Terrain in get_tree().get_nodes_in_group(&"terrain"):
 		terrain.set_detail(detail.ground_near, detail.ground_far)
 		terrain.set_look(values.detail >= 2, shadow.distance if shadow else 0.0)
+
+	for city: City in get_tree().get_nodes_in_group(&"city"):
+		city.set_near_distance(detail.city)
 
 	var world := viewport.find_world_3d()
 	if world and world.environment:

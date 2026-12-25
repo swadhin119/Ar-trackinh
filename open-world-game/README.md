@@ -74,6 +74,20 @@ GLB files with Draco, Meshopt or Basis compression cannot be read.
 - `ui/mini_map.gd` - the round map turns with the view. Tap it (or M) for the whole world; a tap there sets a marker,
   whose distance is then shown under the small map.
 
+## Neon city
+
+**Step 7**: Neon Nagar, a city of 62 towers behind the hero's house. The avenue starts at the ring road east of the house.
+
+- `tools/build_city_textures.py` paints walls, advertisements and streets; `tools/build_city.py` builds the towers, their solid
+  parts, the light of the signs on the ground and the traffic loop. The plan is at the top of that file.
+- `world/city/city.gd` - one mesh per block with towers and signs. The small things of a street (`near` parts) are loaded in the
+  background only for blocks around the camera, how far depends on `city` in `DETAIL_LEVELS`, and given up again. From far
+  away one simple mesh stands for the whole city.
+- Everything is one material and needs no lamps: `city.gdshader` lets signs and windows glow, `street.gdshader` adds their
+  light and its reflection in puddles from `glow.png`. The flying cars are moved by the graphics card (`flyers.gdshader`).
+- `world/sky/day_night.gd` turns sky, fog and light violet while the camera is in the city.
+- `Road` knows two loops, the ring and the city's (`s` from 10000); traffic drives on the one nearest to the player.
+
 ## Playing with friends
 
 **Step 6**: up to 6 players in one world.

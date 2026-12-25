@@ -32,6 +32,15 @@ void fragment() {
 	float width = max(3.6, px * 2.2);
 	color = mix(color, vec3(0.12), smoothstep(width + 1.2 * px, width, away - 1.4 * px));
 	color = mix(color, vec3(0.86, 0.85, 0.8), smoothstep(width + 0.5 * px, width - 0.5 * px, away));
+	// The city: AREA, BLOCK and CROSSING in world/city/city.gd.
+	vec2 city = abs(place - vec2(30.0, -152.0)) - vec2(156.0, 96.0);
+	vec2 avenue = abs(place - vec2(56.0, -18.0)) - vec2(8.0, 40.0);
+	if (max(city.x, city.y) < 0.0 || max(avenue.x, avenue.y) < 0.0 && away > width) {
+		vec2 street = abs(fract((place - vec2(56.0, -66.0)) / 52.0 + 0.5) - 0.5) * 52.0;
+		float edge = max(city.x, city.y) < 0.0 ? min(street.x, street.y) : street.x;
+		color = mix(vec3(0.78, 0.74, 0.86), vec3(0.24, 0.14, 0.42), smoothstep(width - 0.5 * px, width + 0.5 * px, edge));
+		color = mix(color, vec3(1.0, 0.2, 0.7), smoothstep(px * 1.5, 0.0, abs(edge - 8.0 - px)) * 0.8);
+	}
 	if (any(lessThan(uv, vec2(0.0))) || any(greaterThan(uv, vec2(1.0)))) {
 		color = vec3(0.13, 0.15, 0.17);
 	}

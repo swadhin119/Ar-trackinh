@@ -15,6 +15,7 @@ const SHOP_COLOR := Color(1.0, 0.4, 0.35)
 const HOME_COLOR := Color(0.35, 0.9, 0.45)
 const CAR_COLOR := Color(0.35, 0.7, 1.0)
 const TRAFFIC_COLOR := Color(1.0, 0.88, 0.3)
+const CITY_COLOR := Color(1.0, 0.45, 0.85)
 const MARKER_COLOR := Color(1.0, 0.25, 0.75)
 
 @export var hero: Hero
@@ -77,7 +78,7 @@ func _ready() -> void:
 	legend.position = Vector2(24, 60)
 	legend.add_theme_constant_override(&"separation", 10)
 	_big.add_child(legend)
-	for entry: Array in [["You", ME], ["Your house", HOME_COLOR], ["Houses", HOUSE_COLOR], ["Shops", SHOP_COLOR], ["Your cars", CAR_COLOR],
+	for entry: Array in [["You", ME], ["Your house", HOME_COLOR], ["Houses", HOUSE_COLOR], ["Shops", SHOP_COLOR], ["Neon Nagar", CITY_COLOR], ["Your cars", CAR_COLOR],
 			["Traffic", TRAFFIC_COLOR], ["Marker", MARKER_COLOR], ["\nTap the map to\nset the marker.\nTap it again to\nremove it.", Color.WHITE]]:
 		var label := Label.new()
 		label.text = entry[0] if entry[1] == Color.WHITE and entry[0] != "You" else "●  " + entry[0]
@@ -190,6 +191,13 @@ func _draw_marks(view: Control, picture: ColorRect) -> void:
 		if car != garage.driven:
 			_dot(view, pinned.call(Road.flat(car.global_position)), 5.0, CAR_COLOR)
 	_house(view, pinned.call(HOME), turn if inside.call(HOME) else 0.0, 13.0, HOME_COLOR)
+	var city := City.AREA.get_center()
+	if not small or not inside.call(city) and City.distance(Vector3(here.x, 0.0, here.y)) > 0.0:
+		var at: Vector2 = pinned.call(city)
+		if small:
+			_dot(view, at, 6.0, CITY_COLOR)
+		else:
+			_text(view, at, "NEON NAGAR", 22, CITY_COLOR)
 	if marker.is_finite():
 		var at: Vector2 = pinned.call(marker)
 		_dot(view, at, 7.0, MARKER_COLOR)

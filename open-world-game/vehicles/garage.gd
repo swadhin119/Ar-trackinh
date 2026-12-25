@@ -378,7 +378,8 @@ func _place_near_hero(car: Car) -> void:
 ## A free place at the roadside near the hero, or IDENTITY.
 func _free_road(query: PhysicsShapeQueryParameters3D) -> Transform3D:
 	var near: Array[Vector2] = []  # distance, index
-	for i in Road.count():
+	var places := range(Road.count()) + range(Road.CITY, Road.CITY + Road.count(1))
+	for i: int in places:
 		var away := Road.flat(Road.point(i)).distance_to(Road.flat(hero.global_position))
 		if away < ROAD_DISTANCE:
 			near.append(Vector2(away, i))

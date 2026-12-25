@@ -7,6 +7,7 @@
 [ext_resource type="Script" path="res://world/village/village.gd" id="village"]
 [ext_resource type="Script" path="res://vehicles/traffic.gd" id="traffic"]
 [ext_resource type="Script" path="res://world/lake/lake.gd" id="lake"]
+[ext_resource type="Script" path="res://world/city/city.gd" id="city"]
 [ext_resource type="Script" path="res://net/party.gd" id="party"]
 [ext_resource type="Script" path="res://ui/party_menu.gd" id="party_menu"]
 [ext_resource type="Script" path="res://ui/mini_map.gd" id="mini_map"]
@@ -203,6 +204,9 @@ cast_shadow = 0
 script = ExtResource("grass_gd")
 tufts = 1500
 flowers = true
+
+[node name="City" type="Node3D" parent="."]
+script = ExtResource("city")
 
 [node name="Lake" type="MeshInstance3D" parent="."]
 script = ExtResource("lake")

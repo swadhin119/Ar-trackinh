@@ -20,6 +20,18 @@ const AMBIENT_ENERGY := [1.15, 1.15, 1.25, 1.15, 1.05]
 const SUNLIGHT := [Color(1, 0.4, 0.15), Color(1, 0.4, 0.15), Color(1, 0.5, 0.22), Color(1, 0.8, 0.58), Color(1, 0.95, 0.87)]
 const MOONLIGHT := Color(0.55, 0.68, 1.0)
 
+## Above the neon city the sky is violet: by day, at night.
+const CITY_TOP := [Color(0.3, 0.2, 0.64), Color(0.045, 0.02, 0.14)]
+const CITY_HORIZON := [Color(0.72, 0.42, 0.86), Color(0.3, 0.075, 0.36)]
+const CITY_CLOUD := [Color(1.0, 0.68, 0.92), Color(0.34, 0.12, 0.4)]
+const CITY_CLOUD_SHADE := [Color(0.5, 0.36, 0.78), Color(0.09, 0.04, 0.17)]
+const CITY_AMBIENT := [Color(0.8, 0.66, 0.98), Color(0.62, 0.4, 0.88)]
+const CITY_AMBIENT_ENERGY := [1.1, 1.05]
+const CITY_LIGHT := Color(1.0, 0.72, 0.92)
+const CITY_FOG := 0.0022
+
+var _mood := 0.0  # how much of that is mixed in where the camera is
+var _clear_fog := 0.0
 var _skip := 0.0
 var _sky: ShaderMaterial
 
@@ -27,6 +39,7 @@ var _sky: ShaderMaterial
 func _ready() -> void:
 	add_to_group(&"day_night")
 	_sky = environment.sky.sky_material
+	_clear_fog = environment.fog_density
 	light.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
 	update()
 
@@ -76,23 +89,29 @@ func update() -> void:
 	var t := clampf(inverse_lerp(HEIGHTS[k], HEIGHTS[k + 1], sun.y), 0.0, 1.0)
 	var night := night_amount()
 
-	var horizon: Color = HORIZON[k].lerp(HORIZON[k + 1], t)
-	_sky.set_shader_parameter(&"top_color", TOP[k].lerp(TOP[k + 1], t))
+	var camera := get_viewport().get_camera_3d()
+	_mood = City.mood_at(camera.global_position) if camera and get_tree().get_first_node_in_group(&"city") else 0.0
+	var top: Color = _mix(TOP[k].lerp(TOP[k + 1], t), CITY_TOP, night)
+	var horizon: Color = _mix(HORIZON[k].lerp(HORIZON[k + 1], t), CITY_HORIZON, night)
+	_sky.set_shader_parameter(&"top_color", top)
 	_sky.set_shader_parameter(&"horizon_color", horizon)
 	_sky.set_shader_parameter(&"glow_color", GLOW[k].lerp(GLOW[k + 1], t))
-	_sky.set_shader_parameter(&"cloud_color", CLOUD[k].lerp(CLOUD[k + 1], t))
-	_sky.set_shader_parameter(&"cloud_shade", CLOUD_SHADE[k].lerp(CLOUD_SHADE[k + 1], t))
+	_sky.set_shader_parameter(&"cloud_color", _mix(CLOUD[k].lerp(CLOUD[k + 1], t), CITY_CLOUD, night))
+	_sky.set_shader_parameter(&"cloud_shade", _mix(CLOUD_SHADE[k].lerp(CLOUD_SHADE[k + 1], t), CITY_CLOUD_SHADE, night))
 	_sky.set_shader_parameter(&"sun", sun)
 	_sky.set_shader_parameter(&"moon", moon)
 	_sky.set_shader_parameter(&"stars", smoothstep(0.02, -0.15, sun.y))
 	_sky.set_shader_parameter(&"drift", Vector2(hour * 0.05, hour * 0.021))
-	environment.ambient_light_color = AMBIENT[k].lerp(AMBIENT[k + 1], t)
-	environment.ambient_light_energy = lerpf(AMBIENT_ENERGY[k], AMBIENT_ENERGY[k + 1], t)
+	environment.ambient_light_color = _mix(AMBIENT[k].lerp(AMBIENT[k + 1], t), CITY_AMBIENT, night)
+	environment.ambient_light_energy = lerpf(lerpf(AMBIENT_ENERGY[k], AMBIENT_ENERGY[k + 1], t), lerpf(CITY_AMBIENT_ENERGY[0], CITY_AMBIENT_ENERGY[1], night), _mood)
 	environment.fog_light_color = horizon * lerpf(0.7, 1.0, smoothstep(0.0, 0.3, sun.y))
+	environment.fog_density = lerpf(_clear_fog, CITY_FOG, _mood)
+	for city: City in get_tree().get_nodes_in_group(&"city"):
+		city.set_haze(horizon)
 
 	for water: MeshInstance3D in get_tree().get_nodes_in_group(&"water"):
 		var look: ShaderMaterial = water.material_override
-		look.set_shader_parameter(&"sky_top", TOP[k].lerp(TOP[k + 1], t))
+		look.set_shader_parameter(&"sky_top", top)
 		look.set_shader_parameter(&"sky_horizon", horizon)
 		look.set_shader_parameter(&"ambient", environment.ambient_light_color * environment.ambient_light_energy)
 
@@ -100,7 +119,14 @@ func update() -> void:
 	var by_day := sun.y > -0.02
 	light.light_color = SUNLIGHT[k].lerp(SUNLIGHT[k + 1], t) if by_day else MOONLIGHT
 	light.light_energy = 2.1 * smoothstep(-0.02, 0.12, sun.y) if by_day else 0.6 * smoothstep(0.02, 0.2, moon.y)
+	light.light_color = light.light_color.lerp(CITY_LIGHT, _mood * 0.7)
+	light.light_energy *= 1.0 - 0.35 * _mood
 	light.look_at_from_position(Vector3.ZERO, -(sun if by_day else moon))
 	for lamp: Node in get_tree().get_nodes_in_group(&"night_lights"):
 		if lamp.get(&"night") != night:
 			lamp.set(&"night", night)
+
+
+## A colour of the open country, turned into that of the city as far as the camera is in it.
+func _mix(color: Color, city: Array, night: float) -> Color:
+	return color.lerp((city[0] as Color).lerp(city[1], night), _mood)

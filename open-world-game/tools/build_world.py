@@ -116,8 +116,15 @@ def local(h, x, z):          # position in front of (z) and beside (x) a house
     c, s = np.cos(h[3]), np.sin(h[3]); return (x - h[0]) * c - (z - h[2]) * s, (x - h[0]) * s + (z - h[2]) * c
 def yard(h, x, z):           # distance to its outline
     u, v = local(h, x, z); l, r, b, f = SIZES[h[4]]; return np.hypot(np.maximum(np.maximum(-l - u, u - r), 0), np.maximum(np.maximum(-b - v, v - f), 0))
+# ------------------------------------------------------------------ level ground for the neon city (see tools/build_city.py)
+CITY = (-126, 186, -248, -56); AVENUE = 56.0            # x and z of its sides; x of the street that leads there
+def city(x, z): return np.hypot(np.maximum(np.maximum(CITY[0] - x, x - CITY[1]), 0), np.maximum(np.maximum(CITY[2] - z, z - CITY[3]), 0))
+def avenue(x, z): return np.hypot(np.maximum(abs(x - AVENUE) - 8, 0), np.maximum(np.maximum(CITY[3] - z, z - 26), 0))
+w = (1 - smooth(3, 125, city(X, Z))) * smooth(6.5, 30, abs(D)); H = H * (1 - w)
+end = float(sample(H, np.array([AVENUE]), np.array([20.]))[0]); w = (1 - smooth(1, 10, avenue(X, Z))) * smooth(3, 7, abs(D)); H = H * (1 - w) + end * smooth(-50, 10, Z) * w
+print("avenue rises by %.2f m" % end)
 for h in houses:
-    w = (1 - smooth(1.5, 13, yard(h, X, Z))) * smooth(5, 8.5, abs(D)); H = H * (1 - w) + h[1] * w
+    w = (1 - smooth(1.5, 13, yard(h, X, Z))) * smooth(5, 8.5, abs(D)) * smooth(1, 4, avenue(X, Z)); H = H * (1 - w) + h[1] * w
 # ------------------------------------------------------------------ lake in the middle of the ring
 LAKE = (-15.0, 185.0, 74.0)                 # x, z, mean radius
 def shore(x, z):                            # 1 on the shore, less inside
@@ -161,6 +168,7 @@ yards = []
 for h in houses:
     u, v = local(h, MX, MZ); f = SIZES[h[4]][3]; yards += [1 - smooth(-.6, .3, yard(h, MX, MZ)), 1 - smooth(-.4, .5, np.maximum(abs(u + (1 if h[4] == 0 else 0)) - 1.2, np.maximum(f - .5 - v, v - SETBACK + 3)))]
 yards.append(1 - smooth(1.02, 1.12, shore(MX, MZ) + .05 * (perlin(MX / 6, MZ / 6)[0])))
+yards.append(1 - smooth(.5, 1.5, np.minimum(city(MX, MZ), avenue(MX, MZ))))
 bare = np.maximum.reduce(yards + [1 - smooth(-.4, .8, drive), 1 - smooth(-.5, .3, house), 1 - smooth(-.3, .3, path)])
 mask = np.dstack([np.clip(abs(MD) / 8, 0, 1), np.cos(ang) * .5 + .5, np.sin(ang) * .5 + .5, bare])
 Image.fromarray((mask * 255).round().astype("u1"), "RGBA").save(os.path.join(TEX, "road_mask.png"))
@@ -190,7 +198,7 @@ for i in range(len(C)):
 for x, z, k_ in ((-15, -4, 0), (14.5, -20, 0), (13.5, 6, 0), (-14, -27, 0), (6, -31, 1), (-4, -32, 1)):   # around the garden
     plants.append((x, sample(H, np.array([x]), np.array([z]))[0] - .1, z, x, 1.05, k_))
 def in_yard(p):
-    if shore(p[0], p[2]) < 1.1: return True
+    if shore(p[0], p[2]) < 1.1 or city(p[0], p[2]) < 5 or avenue(p[0], p[2]) < 4: return True
     return any(yard(h, p[0], p[2]) < (1.2 if p[5] == 2 else 3.4) or (abs(local(h, p[0], p[2])[0]) < 2.5 and 0 < local(h, p[0], p[2])[1] < SETBACK) for h in houses)
 plants = [p for p in plants if not in_yard(p)]
 plants = [(p[0], p[1] + float(sample(H, np.array([p[0]]), np.array([p[2]]))[0] - sample(WILD, np.array([p[0]]), np.array([p[2]]))[0]), *p[2:]) for p in plants]

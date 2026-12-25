@@ -176,8 +176,9 @@ func _keep_up() -> void:
 ## A new ride somewhere on the road where nobody sees it appear, or null.
 func _free_spot(center: Vector3) -> Ride:
 	var camera := get_viewport().get_camera_3d()
+	var loop := Road.loop_of(Road.nearest_s(center))
 	for attempt in 12:
-		var i := randi() % Road.count()
+		var i := loop * Road.CITY + randi() % Road.count(loop)
 		var place := Road.point(i)
 		var away := place.distance_to(center)
 		var seen := camera != null and (place - camera.global_position).dot(-camera.global_basis.z) > 0.0
@@ -286,7 +287,7 @@ func _drive(ride: Ride, things: Array[Thing], delta: float) -> void:
 	var half := ride.car.model.size / 2.0
 	var limit := ride.cruise
 	# Slower through bends.
-	var bend := Road.heading(ride.s).angle_to(Road.heading(ride.s + 8.0 * ride.way)) / (8.0 * Road.step())
+	var bend := Road.heading(ride.s).angle_to(Road.heading(ride.s + 8.0 * ride.way)) / (8.0 * Road.step(ride.s))
 	limit = minf(limit, sqrt(2.2 / maxf(bend, 0.001)))
 	if ride.passing:
 		limit = 5.0
@@ -358,7 +359,7 @@ func _try_to_pass(ride: Ride, blocker: Thing, things: Array[Thing]) -> void:
 
 ## Moves the car on and sets it on the ground.
 func _place(ride: Ride, delta: float) -> void:
-	ride.s = fposmod(ride.s + ride.speed * ride.way * delta / Road.step(), Road.count())
+	ride.s = Road.around(ride.s + ride.speed * ride.way * delta / Road.step(ride.s))
 	var before := ride.side
 	ride.side = move_toward(ride.side, ride.aim, minf(ride.speed * 0.6, absf(ride.aim - ride.side) * 1.2 + 0.2) * delta)
 	var ahead := Road.heading(ride.s) * ride.way
@@ -498,7 +499,7 @@ func apply_snapshot(data: PackedByteArray) -> void:
 			speed = from.get_half()
 			if not is_finite(s + side + speed) or absf(side) > 10.0 or speed < 0.0 or speed > 60.0:
 				continue
-			s = fposmod(s, Road.count())
+			s = Road.around(s)
 			there.origin = Road.at(s, side)
 		if look >= FILES.size() or tint >= COLORS.size() or not Moment.is_sane(there.origin) or _gone.has(id):
 			continue
@@ -559,11 +560,11 @@ func _show_remote(delta: float) -> void:
 			ride.side = place.y
 			ride.yaw = atan2(ride.there.basis.z.x, ride.there.basis.z.z)
 			continue
-		ride.there_s = fposmod(ride.there_s + ride.speed * ride.way * delta / Road.step(), Road.count())
+		ride.there_s = Road.around(ride.there_s + ride.speed * ride.way * delta / Road.step(ride.s))
 		_place(ride, delta)
 		var off := Road.way(ride.s, ride.there_s)
-		var jump := absf(off) * Road.step() > 12.0
-		ride.s = fposmod(ride.s + off * (1.0 if jump else 1.0 - exp(-4.0 * delta)), Road.count())
+		var jump := absf(off) > 24.0
+		ride.s = ride.there_s if jump else Road.around(ride.s + off / Road.step(ride.s) * (1.0 - exp(-4.0 * delta)))
 		if jump:
 			_place(ride, 0.0)
 			ride.car.reset_physics_interpolation()
