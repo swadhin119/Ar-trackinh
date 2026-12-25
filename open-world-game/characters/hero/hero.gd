@@ -84,6 +84,39 @@ func zoom(factor: float) -> void:
 	_zoom = clampf(_zoom * factor, min_zoom, max_zoom)
 
 
+## Direction of the view around y; 0 looks along -Z.
+func view_yaw() -> float:
+	return _yaw
+
+
+## Disappears into a car, which takes over camera and controls and carries the hero along.
+func sit_in(_car: Car) -> void:
+	_set_present(false)
+
+
+## Comes back next to the car.
+func stand_up(where: Vector3, yaw: float) -> void:
+	global_position = where
+	velocity = Vector3.ZERO
+	_yaw = yaw
+	_pitch = -0.12
+	model.rotation.y = yaw + PI
+	_set_present(true)
+	reset_physics_interpolation()
+	($CameraPivot/SpringArm3D/Camera3D as Camera3D).make_current()
+
+
+func _set_present(on: bool) -> void:
+	model.visible = on
+	$BlobShadow.process_mode = PROCESS_MODE_INHERIT if on else PROCESS_MODE_DISABLED
+	$BlobShadow.transparency = 0.0 if on else 1.0
+	$CollisionShape3D.disabled = not on
+	_anim.active = on
+	set_process(on)
+	set_physics_process(on)
+	set_process_unhandled_input(on)
+
+
 func _process(delta: float) -> void:
 	look(Input.get_vector(&"look_left", &"look_right", &"look_up", &"look_down") * stick_sensitivity * delta)
 	camera_pivot.rotation = Vector3(_pitch, _yaw, 0.0)

@@ -33,6 +33,31 @@ pinch there to zoom, and use the RUN (toggle) and JUMP buttons.
 `tools/build_world.py` makes the land, road and plant positions; `tools/build_props.py` and
 `tools/bake_trees.gd` make the models and tree pictures. Change them and run them again to reshape the world.
 
+## Cars: any GLB file
+
+**Step 4**: drop in any 3D model of a car and it drives. There are two ways:
+
+- **In the game** (phone or PC): CARS > "+ Add GLB file". On a PC the file can also be dropped onto the window.
+  It is copied to `user://cars` and stays there.
+- **In the project**: put the file into `cars/`; it is then part of the next build.
+
+The model needs no preparation. `vehicles/car_builder.gd` splits it into connected pieces and finds the wheels
+(round, low, at the sides; also when an axle is one piece), the size (from the wheels), the front (names,
+outline, open load beds) and the lamps, then merges everything into few draw calls with levels of detail and
+textures of at most 1024 px. Where the guess is wrong, the menu has Turn, - and +.
+If the wheels are fused with the body the car still drives, but its wheels do not turn.
+GLB files with Draco, Meshopt or Basis compression cannot be read.
+
+| Input | Keyboard | Gamepad | Touch |
+|---|---|---|---|
+| Get in / out | E | Y | DRIVE / OUT |
+| Accelerate, brake and reverse, steer | WASD | Left stick | GAS, BRAKE, joystick |
+| Handbrake / horn | Space / H | A / X | - / HORN |
+| Garage | C | Back | CARS |
+
+- `vehicles/car.gd` - driving, camera, lights, sound. Handling follows from the size of the model.
+- `vehicles/garage.gd` - files, building in a thread, saved settings. A file that crashes the game is skipped next time.
+
 ## Looking good on weak phones
 
 What is expensive is worked out beforehand and only shown on the phone:

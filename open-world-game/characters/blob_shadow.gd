@@ -4,6 +4,8 @@ extends MeshInstance3D
 
 const REACH := 4.0
 
+@export var size := Vector2(1.4, 1.4)
+
 var _body: CollisionObject3D
 
 
@@ -13,7 +15,7 @@ func _ready() -> void:
 	top_level = true
 	cast_shadow = SHADOW_CASTING_SETTING_OFF
 	mesh = PlaneMesh.new()
-	mesh.size = Vector2(1.4, 1.4)
+	mesh.size = size
 	var fade := Gradient.new()
 	fade.set_color(0, Color(0, 0, 0, 0.95))
 	fade.set_color(1, Color(0, 0, 0, 0))
@@ -39,6 +41,6 @@ func _physics_process(_delta: float) -> void:
 	var hit := get_world_3d().direct_space_state.intersect_ray(ray)
 	if hit:
 		var up: Vector3 = hit.normal
-		var side := up.cross(Vector3.FORWARD).normalized()
+		var side := up.cross(-_body.global_basis.z).normalized()
 		global_transform = Transform3D(Basis(side, up, side.cross(up)), hit.position + up * 0.03)
 	transparency = clampf((from.y - hit.position.y - 0.5) / 2.0, 0.0, 1.0) if hit else 1.0

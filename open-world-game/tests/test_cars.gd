@@ -1,0 +1,175 @@
+extends SceneTree
+## Builds a car from a file, gets in, drives, steers, brakes, reverses and gets out again.
+## Run: godot --headless --path . --fixed-fps 60 -s tests/test_cars.gd
+
+var _failures := 0
+const SAVE_PATH := "user://cars.cfg"
+
+var garage: Node3D  # Garage; naming the class here would load it before the autoloads exist
+var hero: Hero
+
+
+func _initialize() -> void:
+	_run.call_deferred()
+
+
+func _check(ok: bool, what: String) -> void:
+	print(("ok    " if ok else "FAIL  ") + what)
+	if not ok:
+		_failures += 1
+
+
+func _wait(frames: int) -> void:
+	for i in frames:
+		await physics_frame
+
+
+func _until(done: Callable, frames := 600) -> bool:
+	for i in frames:
+		if done.call():
+			return true
+		await physics_frame
+	return false
+
+
+## Waits for the thread, which does not care about simulated time.
+func _built() -> bool:
+	for i in 4000:
+		if garage.busy.is_empty() and garage._thread == null:
+			return true
+		OS.delay_msec(5)
+		await process_frame
+	return false
+
+
+func _run() -> void:
+	# Never touch what the player has in the garage.
+	if FileAccess.file_exists(SAVE_PATH):
+		DirAccess.rename_absolute(SAVE_PATH, SAVE_PATH + ".test")
+	# As if the game had been closed while it built its own car.
+	var save := ConfigFile.new()
+	save.set_value("state", "building", "res://cars/suv.glb")
+	save.save(SAVE_PATH)
+	var home: Node3D = load("res://world/home.tscn").instantiate()
+	root.add_child(home)
+	garage = home.get_node(^"Garage")
+	hero = home.get_node(^"Hero")
+	await _wait(5)
+	_check(await _built() and garage.cars.size() >= 1, "the game's own cars are parked")
+	var own: String = garage.list()[0]
+	_check(own.begins_with("res://"), "own car listed first")
+
+	# A file from outside, as the phone's file window hands it over.
+	var messages := []
+	garage.message.connect(func(text: String) -> void: messages.append(text))
+	var junk := "user://junk.glb"
+	FileAccess.open(junk, FileAccess.WRITE).store_string("this is not a model, only some text")
+	_check(garage.add_file(junk) == "" and "not a GLB" in messages[-1], "a wrong file is refused")
+	DirAccess.remove_absolute(junk)
+	var before: int = garage.list().size()
+	var path: String = garage.add_file(ProjectSettings.globalize_path("res://cars/suv.glb"))
+	_check(garage.list().size() == before + 1 and path.begins_with("user://cars"), "a GLB file joins the garage")
+	_check(await _built() and garage.cars.has(path), "it becomes a car")
+	var car: Node3D = garage.cars[path]
+	var road_side: float = car.global_position.z
+	_check(road_side > 20.0 and road_side < 32.0, "and waits on the road, not behind the fence")
+	_check(car.model.found_wheels and car.model.wheel_positions.size() == 4, "with four wheels of its own")
+	await _wait(120)
+	_check(car.global_basis.y.y > 0.98 and car.linear_velocity.length() < 0.1, "it stands still on its wheels")
+	var ground: float = (home.get_tree().get_first_node_in_group(&"terrain") as Terrain).height_at(car.global_position.x, car.global_position.z)
+	_check(absf(car.global_position.y - ground) < 0.06, "at the right height (%.3f)" % (car.global_position.y - ground))
+
+	# On the open road.
+	car.place(Vector3(5, 0, 26), PI / 2.0)
+	hero.global_position = Vector3(5, 0.1, 23.9)
+	await _wait(60)
+	_check(garage.car_in_reach() == car, "the hero stands next to it")
+	garage.use()
+	_check(garage.driven == car and not hero.model.visible and root.get_camera_3d() == car._camera, "gets in")
+	var start: Vector3 = car.global_position
+	var time := 0
+	Input.action_press(&"move_forward")
+	while car.speed < 60 / 3.6 and time < 900:
+		time += 1
+		await physics_frame
+	_check(time > 90 and time < 420, "0 to 60 km/h in %.1f s" % (time / 60.0))
+	_check(car.global_position.x > start.x + 5.0 and absf(car.global_position.z - 26.0) < 2.0, "drives straight ahead, nose first")
+	_check(hero.global_position.distance_to(car.global_position) < 1.0, "the hero comes along")
+	garage.use()
+	_check(garage.driven == car, "no getting out at speed")
+	Input.action_release(&"move_forward")
+	Input.action_press(&"move_back")
+	time = 0
+	while car.speed > 0.6 and time < 900:
+		time += 1
+		await physics_frame
+	_check(time < 300, "brakes to a stop in %.1f s" % (time / 60.0))
+	await _wait(100)
+	_check(car.speed < -1.0, "then reverses")
+	Input.action_release(&"move_back")
+
+	# The same with fingers.
+	var pad: Control = home.get_node(^"TouchControls/Pad")
+	root.size = Vector2i(1280, 720)
+	await _wait(5)
+	var pedals: Dictionary = pad._buttons()
+	_check(pedals.has(&"GAS") and pedals.has(&"OUT"), "pedals on the touchscreen")
+	pad._touch_down(1, pedals[&"GAS"].at)
+	await _wait(150)
+	_check(car.speed > 3.0, "GAS button")
+	pad._touch_up(1)
+	_check(not Input.is_action_pressed(&"move_forward"), "let go")
+
+	# Left is left.
+	car.place(Vector3(-40, 0, 12), PI / 2.0)
+	await _wait(30)
+	var heading: float = car.global_rotation.y
+	Input.action_press(&"move_forward")
+	Input.action_press(&"move_left")
+	await _wait(90)
+	_check(angle_difference(heading, car.global_rotation.y) > 0.3, "steers left")
+	_check(car.global_basis.y.y > 0.9, "and stays on its wheels")
+	Input.action_release(&"move_left")
+	await _wait(200)
+	Input.action_press(&"move_right")
+	var steady := 1.0
+	for i in 150:
+		steady = minf(steady, car.global_basis.y.y)
+		await physics_frame
+	_check(steady > 0.8, "a sharp turn at speed does not tip it over (%.2f)" % steady)
+	Input.action_release(&"move_right")
+	Input.action_release(&"move_forward")
+	Input.action_press(&"jump")
+	await _until(func() -> bool: return car.linear_velocity.length() < 0.5)
+	Input.action_release(&"jump")
+
+	# On its roof.
+	car.global_transform = Transform3D(Basis(Vector3.FORWARD, PI), car.global_position + Vector3.UP * 2.0)
+	_check(await _until(func() -> bool: return car.global_basis.y.y > 0.9 and car.linear_velocity.length() < 0.3), "gets back on its wheels after a rollover")
+	garage.use()
+	await _wait(30)
+	_check(garage.driven == null and hero.model.visible and hero.is_on_floor(), "gets out")
+	_check(hero.global_position.distance_to(car.global_position) < 4.0, "next to the car")
+
+	# The menu's buttons.
+	var length: float = car.model.size.z
+	garage.resize(path, 1)
+	await _built()
+	car = garage.cars[path]
+	_check(absf(car.model.size.z / length - 1.1) < 0.02, "larger on request")
+	var hull: PackedVector3Array = car.model.hull.duplicate()
+	garage.turn_around(path)
+	await _built()
+	car = garage.cars[path]
+	_check(car.model.hull != hull and garage.get_value(path, "flip", false), "turned around on request")
+	garage.remove(path)
+	await _wait(2)
+	_check(not FileAccess.file_exists(path) and not garage.cars.has(path), "deleted")
+
+	home.queue_free()
+	await _wait(3)
+	DirAccess.remove_absolute(SAVE_PATH)
+	if FileAccess.file_exists(SAVE_PATH + ".test"):
+		DirAccess.rename_absolute(SAVE_PATH + ".test", SAVE_PATH)
+	print("%d failure(s)" % _failures)
+	quit(_failures)

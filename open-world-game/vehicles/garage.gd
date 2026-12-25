@@ -1,0 +1,441 @@
+class_name Garage
+extends Node3D
+## All cars of the player. Every GLB file becomes a car: those in res://cars (part of the game) and
+## those the player adds on the device, which are kept in user://cars.
+## Cars are built in a thread, so the game keeps running meanwhile.
+
+## The list or the state of a car changed.
+signal changed
+## Something to tell the player.
+signal message(text: String)
+
+const GAME_DIR := "res://cars"
+const USER_DIR := "user://cars"
+const SAVE_PATH := "user://cars.cfg"
+const MAX_FILE := 200 * 1024 * 1024
+const MAX_OUT := 3  # cars standing in the world at once
+const ROAD_DISTANCE := 45.0  # so close to the road, cars are delivered there and not between fences
+const ENTER_DISTANCE := 1.9
+const SIZES := [0.6, 0.7, 0.8, 0.9, 1.0, 1.1, 1.2, 1.35, 1.5, 1.75, 2.0]
+## Compression that Godot cannot read.
+const UNREADABLE := ["KHR_draco_mesh_compression", "EXT_meshopt_compression", "KHR_meshopt_compression", "KHR_texture_basisu"]
+
+@export var hero: Hero
+
+## Path of the file -> the car standing in the world
+var cars := {}
+## The car being driven, or null.
+var driven: Car
+## Paths that are waiting or being built.
+var busy: Array[String] = []
+
+var _save := ConfigFile.new()
+var _thread: Thread
+var _result: CarModel
+var _error := ""
+var _nearest: Car
+var _road: PackedFloat32Array  # x, y, z of points about 2 m apart
+## Path -> where to put the car when it is ready; missing: in front of the hero.
+var _spots := {}
+
+
+func _ready() -> void:
+	add_to_group(&"garage")
+	process_mode = PROCESS_MODE_ALWAYS  # goes on building while the menu is open
+	_road = Terrain.load_floats("res://world/terrain/road.bin")
+	DirAccess.make_dir_recursive_absolute(USER_DIR)
+	_save.load(SAVE_PATH)
+	# A file that ended the game twice in a row is not tried again by itself. Once can be chance:
+	# the player may have closed the game just then.
+	var guilty: String = _save.get_value("state", "building", "")
+	if guilty:
+		var crashes: int = get_value(guilty, "crashes", 0) + 1
+		_set_value(guilty, "crashes", crashes)
+		if crashes >= 2 and is_own(guilty):
+			_set_value(guilty, "broken", true)
+		_save.set_value("state", "building", "")
+		_save.save(SAVE_PATH)
+	get_window().files_dropped.connect(func(files: PackedStringArray) -> void:
+		for file in files:
+			add_file(file))
+	_park.call_deferred()
+
+
+## Puts the last used cars at the roadside in front of the house.
+func _park() -> void:
+	var files := list()
+	files.sort_custom(func(a: String, b: String) -> bool: return get_value(a, "used", 0) > get_value(b, "used", 0))
+	files = files.filter(func(file: String) -> bool: return not get_value(file, "broken", false))
+	for i in mini(files.size(), MAX_OUT):
+		_spots[files[i]] = Transform3D(Basis(Vector3.UP, PI / 2.0), Vector3([5.0, -4.0, 14.0][i], 0.0, 28.1))
+		_order(files[i])
+
+
+func _exit_tree() -> void:
+	while _thread and _thread.is_alive():
+		RenderingServer.force_sync()  # the thread may be waiting for the renderer
+		OS.delay_msec(5)
+	if _thread:
+		_thread.wait_to_finish()
+
+
+# ---------------------------------------------------------------- files
+
+func list() -> Array[String]:
+	var files: Array[String] = []
+	for file in ResourceLoader.list_directory(GAME_DIR):
+		if file.get_extension().to_lower() == "glb":
+			files.append(GAME_DIR.path_join(file))
+	for file in DirAccess.get_files_at(USER_DIR):
+		if file.get_extension().to_lower() == "glb":
+			files.append(USER_DIR.path_join(file))
+	return files
+
+
+func title(path: String) -> String:
+	var name := path.get_file().get_basename().replace("_", " ")
+	return name.left(1).to_upper() + name.substr(1)
+
+
+func is_own(path: String) -> bool:
+	return path.begins_with(USER_DIR)
+
+
+func get_value(path: String, key: String, default: Variant) -> Variant:
+	return _save.get_value(path, key, default)
+
+
+func _set_value(path: String, key: String, value: Variant) -> void:
+	_save.set_value(path, key, value)
+	_save.save(SAVE_PATH)
+
+
+## Lets the player pick GLB files with the system's own file window.
+func pick_file() -> void:
+	if not DisplayServer.has_feature(DisplayServer.FEATURE_NATIVE_DIALOG_FILE):
+		message.emit("Drag a GLB file onto the game window.")
+		return
+	# No filter on Android: many phones do not know the type of GLB files and would grey them out.
+	var filters := PackedStringArray() if OS.has_feature("android") else PackedStringArray(["*.glb;3D models"])
+	DisplayServer.file_dialog_show("Add a car", "", "", false, DisplayServer.FILE_DIALOG_MODE_OPEN_FILES, filters,
+			func(ok: bool, paths: PackedStringArray, _filter: int) -> void:
+				if ok:
+					for path in paths:
+						add_file(path))
+
+
+## Copies a GLB file into the garage and builds the car. Returns the new path, or "" if it is no good.
+func add_file(from: String) -> String:
+	var file := FileAccess.open(from, FileAccess.READ)
+	if file == null:
+		message.emit("This file could not be opened.")
+		return ""
+	if file.get_length() > MAX_FILE:
+		message.emit("This file is too large (over %d MB)." % (MAX_FILE >> 20))
+		return ""
+	var data := file.get_buffer(file.get_length())
+	var problem := check(data)
+	if problem:
+		message.emit(problem)
+		return ""
+	var path := _new_path(from)
+	var copy := FileAccess.open(path, FileAccess.WRITE)
+	if copy == null or not copy.store_buffer(data):
+		copy = null
+		DirAccess.remove_absolute(path)
+		message.emit("The file could not be saved. Is the phone full?")
+		return ""
+	copy.close()
+	message.emit("Building the car...")
+	bring(path)
+	return path
+
+
+## Says what is wrong with the contents of a GLB file, or "".
+static func check(data: PackedByteArray) -> String:
+	if data.size() < 20 or data.slice(0, 4).get_string_from_ascii() != "glTF":
+		return "This is not a GLB file."
+	var length := data.decode_u32(12)
+	if data.decode_u32(4) != 2 or data.decode_u32(8) > data.size() or length > data.size() - 20:
+		return "This GLB file is damaged or too old."
+	var json: Variant = JSON.parse_string(data.slice(20, 20 + length).get_string_from_utf8())
+	if not json is Dictionary:
+		return "This GLB file is damaged."
+	var required: Variant = json.get("extensionsRequired", [])
+	for extension: String in UNREADABLE:
+		if required is Array and extension in required:
+			return "This GLB is compressed (%s). Export it without compression." % extension.get_slice("_", 1)
+	return ""
+
+
+func _new_path(from: String) -> String:
+	# Android hands out addresses like content://.../primary%3ADownload%2Fmy_car.glb
+	var name := from.uri_decode().replace(":", "/").get_file()
+	name = name.get_basename() if name.get_extension().to_lower() == "glb" else "My car"
+	name = name.validate_filename().left(40).strip_edges().trim_prefix(".")
+	if name.is_empty():
+		name = "My car"
+	var path := USER_DIR.path_join(name + ".glb")
+	var number := 2
+	while FileAccess.file_exists(path):
+		path = USER_DIR.path_join("%s %d.glb" % [name, number])
+		number += 1
+	return path
+
+
+## Deletes a car that the player added.
+func remove(path: String) -> void:
+	if not is_own(path):
+		return
+	_put_away(path)
+	busy.erase(path)
+	DirAccess.remove_absolute(path)
+	if _save.has_section(path):
+		_save.erase_section(path)
+		_save.save(SAVE_PATH)
+	changed.emit()
+
+
+# ---------------------------------------------------------------- cars in the world
+
+## Puts the car in front of the hero, building it first if necessary.
+func bring(path: String) -> void:
+	_set_value(path, "used", int(Time.get_unix_time_from_system()))
+	_set_value(path, "broken", false)
+	_spots.erase(path)
+	if cars.has(path):
+		if driven == cars[path]:
+			return
+		_place_near_hero(cars[path])
+	else:
+		_order(path)
+
+
+## Swaps front and rear, for models where the guess was wrong.
+func turn_around(path: String) -> void:
+	_set_value(path, "flip", not get_value(path, "flip", false))
+	_rebuild(path)
+
+
+func resize(path: String, step: int) -> void:
+	var at := SIZES.find(get_value(path, "size", 1.0))
+	_set_value(path, "size", SIZES[clampi((at if at >= 0 else 4) + step, 0, SIZES.size() - 1)])
+	_rebuild(path)
+
+
+func _rebuild(path: String) -> void:
+	if cars.has(path):
+		var car: Car = cars[path]
+		_spots[path] = Transform3D(Basis(Vector3.UP, car.global_rotation.y), car.global_position)
+		_order(path)
+
+
+func _order(path: String) -> void:
+	if path not in busy:
+		busy.append(path)
+	changed.emit()
+
+
+func _put_away(path: String) -> void:
+	if cars.has(path):
+		if driven == cars[path]:
+			leave()
+		cars[path].queue_free()
+		cars.erase(path)
+
+
+func _process(_delta: float) -> void:
+	if _thread and not _thread.is_alive():
+		var path: String = _thread.wait_to_finish()
+		_thread = null
+		_save.set_value("state", "building", "")
+		_save.save(SAVE_PATH)
+		_finish(path)
+	if _thread == null and busy:
+		var path := busy[0]
+		_save.set_value("state", "building", path)
+		_save.save(SAVE_PATH)
+		_thread = Thread.new()
+		_thread.start(_build.bind(path, get_value(path, "flip", false), get_value(path, "size", 1.0),
+				1024 if Graphics.values.detail >= 1 else 512), Thread.PRIORITY_LOW)
+
+
+## Runs in the thread.
+func _build(path: String, flip: bool, size: float, texture_size: int) -> String:
+	_result = null
+	_error = "This file could not be read."
+	var root: Node
+	if path.begins_with("res://"):
+		var scene := load(path) as PackedScene
+		root = scene.instantiate() if scene else null
+	else:
+		var document := GLTFDocument.new()
+		var state := GLTFState.new()
+		if document.append_from_file(path, state) == OK:
+			root = document.generate_scene(state)
+	if root is Node3D:
+		var builder := CarBuilder.new()
+		builder.max_texture = texture_size
+		_result = builder.build(root, flip, size)
+		_error = builder.error
+	if root:
+		root.free()
+	return path
+
+
+func _finish(path: String) -> void:
+	if path not in busy:
+		return  # deleted meanwhile
+	busy.erase(path)
+	_set_value(path, "crashes", 0)
+	if _result == null:
+		_set_value(path, "broken", true)
+		message.emit("%s: %s" % [title(path), _error])
+		changed.emit()
+		return
+	var was_driven: bool = cars.has(path) and driven == cars[path]
+	_put_away(path)
+	_make_room()
+	var car := Car.create(_result)
+	_result = null
+	cars[path] = car
+	add_child(car)
+	if _spots.has(path):
+		var spot: Transform3D = _spots[path]
+		_spots.erase(path)
+		var ground := _ground(spot.origin)
+		car.place(Vector3(spot.origin.x, maxf(ground, spot.origin.y), spot.origin.z), spot.basis.get_euler().y)
+		if was_driven:
+			enter(car)
+	else:
+		_place_near_hero(car)
+	for blob: Node3D in car.find_children("*", "BlobShadow", true, false):
+		blob.visible = Graphics.values.shadows == 0
+	changed.emit()
+
+
+func _make_room() -> void:
+	while cars.size() >= MAX_OUT:
+		var farthest := ""
+		for path: String in cars:
+			if cars[path] != driven and (farthest.is_empty() or _distance(cars[path]) > _distance(cars[farthest])):
+				farthest = path
+		_put_away(farthest)
+
+
+func _distance(car: Car) -> float:
+	return car.global_position.distance_to(hero.global_position)
+
+
+func _ground(at: Vector3) -> float:
+	var terrain: Terrain = get_tree().get_first_node_in_group(&"terrain")
+	return terrain.height_at(at.x, at.z) if terrain else 0.0
+
+
+## The first free place on the road close by, else around the hero, starting where the camera looks.
+func _place_near_hero(car: Car) -> void:
+	if driven:
+		leave()
+	var box := BoxShape3D.new()
+	box.size = Vector3(car.model.size.x + 0.4, car.model.size.y, car.model.size.z + 0.4)
+	var query := PhysicsShapeQueryParameters3D.new()
+	query.shape = box
+	query.collision_mask = 3
+	query.exclude = [car.get_rid(), hero.get_rid()]
+	var on_road := _free_road(query)
+	if on_road != Transform3D.IDENTITY:
+		car.place(on_road.origin, on_road.basis.get_euler().y)
+		message.emit("%s is waiting on the road." % title(cars.find_key(car)))
+		return
+	message.emit("%s is ready to drive!" % title(cars.find_key(car)))
+	var ahead := hero.view_yaw() + PI
+	var best := hero.global_position + Vector3(sin(ahead), 0.0, cos(ahead)) * (car.model.size.x / 2.0 + 3.0)
+	var best_turn := ahead + PI / 2.0
+	for ring in 4:
+		for step: int in [0, 1, -1, 2, -2, 3, -3, 4]:
+			var angle := ahead + step * PI / 4.0
+			var turn := angle + PI / 2.0
+			var where := hero.global_position + Vector3(sin(angle), 0.0, cos(angle)) * (car.model.size.x / 2.0 + 3.0 + ring * 4.0)
+			where.y = _ground(where)
+			query.transform = Transform3D(Basis(Vector3.UP, turn), where + Vector3.UP * (box.size.y / 2.0 + 0.5))
+			var steep := absf(_ground(where + Vector3(2, 0, 0)) - _ground(where - Vector3(2, 0, 0))) > 1.6 or absf(_ground(where + Vector3(0, 0, 2)) - _ground(where - Vector3(0, 0, 2))) > 1.6
+			if not steep and get_world_3d().direct_space_state.intersect_shape(query, 1).is_empty():
+				car.place(where, turn)
+				return
+	best.y = _ground(best)
+	car.place(best, best_turn)
+
+
+## A free place in the right-hand lane near the hero, or IDENTITY.
+func _free_road(query: PhysicsShapeQueryParameters3D) -> Transform3D:
+	var near: Array[Vector2] = []  # distance, index
+	var points := _road.size() / 3
+	for i in points:
+		var away := Vector2(_road[i * 3] - hero.global_position.x, _road[i * 3 + 2] - hero.global_position.z).length()
+		if away < ROAD_DISTANCE:
+			near.append(Vector2(away, i))
+	near.sort()
+	for each in near:
+		var i := int(each.y)
+		var here := Vector3(_road[i * 3], 0.0, _road[i * 3 + 2])
+		var next := (i + 1) % points
+		var along := (Vector3(_road[next * 3], 0.0, _road[next * 3 + 2]) - here).normalized()
+		var where := here + along.cross(Vector3.UP) * 1.9
+		where.y = _ground(where)
+		var turn := atan2(along.x, along.z)
+		query.transform = Transform3D(Basis(Vector3.UP, turn), where + Vector3.UP * (query.shape.size.y / 2.0 + 0.5))
+		if where.distance_to(hero.global_position) > 3.0 and get_world_3d().direct_space_state.intersect_shape(query, 1).is_empty():
+			return Transform3D(Basis(Vector3.UP, turn), where)
+	return Transform3D.IDENTITY
+
+
+# ---------------------------------------------------------------- getting in and out
+
+func _physics_process(_delta: float) -> void:
+	_nearest = null
+	if driven:
+		return
+	var closest := ENTER_DISTANCE
+	for car: Car in cars.values():
+		# Distance to the outline of the car, not to its middle.
+		var local := car.global_transform.affine_inverse() * hero.global_position
+		var half := car.model.size / 2.0
+		var gap := Vector2(maxf(absf(local.x) - half.x, 0.0), maxf(absf(local.z) - half.z, 0.0)).length()
+		if gap < closest and absf(local.y) < 2.5:
+			closest = gap
+			_nearest = car
+
+
+func _unhandled_input(event: InputEvent) -> void:
+	if event.is_action_pressed(&"use") and not get_tree().paused:
+		use()
+
+
+## The car the hero could get into now, or null.
+func car_in_reach() -> Car:
+	return _nearest
+
+
+## Gets in or out.
+func use() -> void:
+	if driven:
+		if driven.linear_velocity.length() < 6.0:
+			leave()
+		else:
+			message.emit("Slow down to get out.")
+	elif _nearest:
+		enter(_nearest)
+
+
+func enter(car: Car) -> void:
+	driven = car
+	car.enter(hero)
+	_set_value(cars.find_key(car), "used", int(Time.get_unix_time_from_system()))
+	changed.emit()
+
+
+func leave() -> void:
+	var car := driven
+	driven = null
+	car.leave()
+	changed.emit()

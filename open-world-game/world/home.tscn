@@ -30,6 +30,8 @@
 [ext_resource type="Script" path="res://world/grass/grass.gd" id="grass_gd"]
 [ext_resource type="Material" path="res://world/grass/grass.tres" id="grass"]
 [ext_resource type="Script" path="res://ui/clock.gd" id="clock"]
+[ext_resource type="Script" path="res://vehicles/garage.gd" id="garage"]
+[ext_resource type="Script" path="res://ui/car_menu.gd" id="car_menu"]
 
 [sub_resource type="ShaderMaterial" id="sky_mat"]
 shader = ExtResource("sky_sh")
@@ -426,3 +428,11 @@ script = ExtResource("clock")
 [node name="SettingsMenu" parent="." instance=ExtResource("settings")]
 
 [node name="TouchControls" parent="." instance=ExtResource("touch")]
+
+[node name="Garage" type="Node3D" parent="." node_paths=PackedStringArray("hero")]
+script = ExtResource("garage")
+hero = NodePath("../Hero")
+
+[node name="CarMenu" type="CanvasLayer" parent="." node_paths=PackedStringArray("garage")]
+script = ExtResource("car_menu")
+garage = NodePath("../Garage")

@@ -4,7 +4,7 @@ extends SceneTree
 
 var _failures := 0
 var hero: Hero
-var pad: TouchControls
+var pad: Control  # TouchControls; naming the class would load it before the autoloads exist
 
 
 func _initialize() -> void:
@@ -72,7 +72,7 @@ func _run() -> void:
 	_touch(2, Vector2(900, 300), true)
 	_slide(2, Vector2(1000, 300))
 	await _wait(2)
-	_check(absf(hero._yaw + 100 * TouchControls.LOOK_SPEED) < 0.01, "dragging on the right turns the camera")
+	_check(absf(hero._yaw + 100 * pad.LOOK_SPEED) < 0.01, "dragging on the right turns the camera")
 	_slide(2, Vector2(900, 300))
 	_touch(2, Vector2(900, 300), false)
 	_touch(3, pad._jump_position(), true)
