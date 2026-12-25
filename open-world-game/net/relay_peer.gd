@@ -9,7 +9,7 @@ signal welcomed
 signal ended(reason: String)
 
 ## Address of the relay, like open-world-relay.NAME.workers.dev; see online-server/README.md.
-const DEFAULT_SERVER := ""
+const DEFAULT_SERVER := "open-world-relay.openworld-0nl7i.workers.dev"
 ## Packets are collected this long and sent as one message: the free relay counts messages.
 const COLLECT_MSEC := 50
 const PING_MSEC := 5000

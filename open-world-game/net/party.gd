@@ -83,6 +83,9 @@ func _exit_tree() -> void:
 		_thread.wait_to_finish()
 	if Session.online or joining:
 		multiplayer.multiplayer_peer = OfflineMultiplayerPeer.new()
+	if _relay:
+		_relay.close()  # may still be connecting
+		_relay = null
 	Session.online = false
 	Session.reading = false
 
@@ -199,7 +202,8 @@ func _go_online(room: String) -> bool:
 		message.emit("The online server could not be reached.")
 		return false
 	_relay = relay
-	relay.ended.connect(func(reason: String) -> void: _stop.call_deferred(relay, reason))
+	# By its id: a callable that holds the relay itself would keep it and its connection alive for ever.
+	relay.ended.connect(_stop.bind(relay.get_instance_id()), CONNECT_DEFERRED)
 	joining = true
 	_join_time = 0.0
 	changed.emit()
@@ -215,8 +219,8 @@ func _enter_room() -> void:
 		message.emit("Your game is open. Send the code to your friends.")
 
 
-func _stop(relay: RelayPeer, reason: String) -> void:
-	if relay == _relay:
+func _stop(reason: String, relay: int) -> void:
+	if _relay and _relay.get_instance_id() == relay:
 		_end(reason)
 
 

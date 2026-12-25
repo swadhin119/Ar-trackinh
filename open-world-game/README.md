@@ -78,10 +78,9 @@ GLB files with Draco, Meshopt or Basis compression cannot be read.
 
 **Step 6**: up to 6 players in one world.
 
-- **Online, friends anywhere**: FRIENDS > HOST ONLINE shows a code; the others type it under FRIENDS and tap JOIN. This needs
-  the relay in `online-server/` to run somewhere (a free Cloudflare account is enough, see the README there) and its address in
-  `DEFAULT_SERVER` in `net/relay_peer.gd`. Until then, one player types the address under Server; "Copy the code" then
-  puts it behind the code, so the others need only that text.
+- **Online, friends anywhere**: FRIENDS > HOST ONLINE shows a code; the others type it under FRIENDS and tap JOIN. This goes
+  through the relay in `online-server/`, whose address is `DEFAULT_SERVER` in `net/relay_peer.gd`. To use another one, deploy
+  it (see the README there; a free Cloudflare account is enough) and change that address.
 - **Same Wi-Fi or hotspot**, without internet: FRIENDS > HOST IN WI-FI; the others tap JOIN next to the game. If it does not
   show up, they type the address that the host's panel shows.
 
