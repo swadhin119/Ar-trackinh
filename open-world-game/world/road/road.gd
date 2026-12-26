@@ -69,7 +69,7 @@ static func is_paved(place: Vector3) -> bool:
 	if City.distance(place) == 0.0 or Bridge.carries(place) or MilitaryBase.contains(place):
 		return true
 	if place.x > Terrain.HALF:
-		return Lands.road_distance(place.x, place.z) < HALF_WIDTH + 0.7
+		return Lands.APRON.has_point(flat(place)) or Lands.road_distance(place.x, place.z) < HALF_WIDTH + 0.7
 	return absf(distances().get_pixel(clampi(int(place.x + 512.0), 0, 1023), clampi(int(place.z + 512.0), 0, 1023)).r) < HALF_WIDTH + 0.7
 
 

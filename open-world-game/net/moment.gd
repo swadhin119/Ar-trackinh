@@ -7,6 +7,7 @@ const STATES: Array[StringName] = [&"ground", &"jump", &"fall", &"land"]
 const SIZE := 26
 const CAR_SIZE := 24
 const HELICOPTER_SIZE := 24
+const CRAFTS := 3  # kinds of aeroplanes
 
 var time := 0.0  # seconds on his clock
 var driving := false
@@ -27,6 +28,8 @@ var car_speed := 0.0
 var steer := 0.0
 var helicopter := Transform3D.IDENTITY
 var rotor := 0.0
+## 0: the helicopter, else 1 + index in Airplane.KINDS.
+var craft := 0
 
 
 func pack() -> PackedByteArray:
@@ -45,7 +48,7 @@ func pack() -> PackedByteArray:
 	if flying:
 		put_transform(out, helicopter)
 		out.put_half(rotor)
-		out.put_half(0.0)
+		out.put_16(craft)
 	return out.data_array
 
 
@@ -80,6 +83,7 @@ static func unpack(data: PackedByteArray) -> Moment:
 	if moment.flying:
 		moment.helicopter = take_transform(from)
 		moment.rotor = from.get_half()
+		moment.craft = clampi(from.get_16(), 0, CRAFTS)
 	var sane := is_sane(moment.place) and is_sane(moment.helicopter.origin) and is_finite(moment.rotor) and is_sane(moment.car.origin) \
 			and is_finite(moment.pitch + moment.yaw + moment.speed + moment.lean + moment.car_speed + moment.steer)
 	return moment if sane else null

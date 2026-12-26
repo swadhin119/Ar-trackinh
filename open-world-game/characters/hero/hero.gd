@@ -31,6 +31,8 @@ var puppet := false
 ## Lying on the ground, see Life.
 var fallen := false
 var arms := HeroArms.new()
+## Hanging on a parachute.
+var gliding := false
 
 @onready var model: Node3D = $Model
 @onready var camera_pivot: Node3D = $CameraPivot
@@ -38,6 +40,8 @@ var arms := HeroArms.new()
 @onready var _skeleton: Node3D = model.find_children("*", "Skeleton3D", true, false)[0]
 
 var _anim := AnimationTree.new()
+var _parachute: MeshInstance3D
+var _glided := 0.0
 var _state := &"ground"
 var _land_time := 0.0
 var _yaw := 0.0
@@ -124,9 +128,52 @@ func face(direction: Vector3) -> void:
 
 ## All strength is gone.
 func fall_down() -> void:
+	_close_parachute()
 	fallen = true
 	velocity = Vector3.ZERO
 	_travel(&"die")
+
+
+## In the air, after jumping out of something.
+func open_parachute(motion: Vector3) -> void:
+	gliding = true
+	_glided = 0.0
+	velocity = motion
+	if _parachute == null:
+		_parachute = MeshInstance3D.new()
+		var cloth := SphereMesh.new()
+		cloth.radius = 2.9
+		cloth.height = 2.3
+		cloth.is_hemisphere = true
+		cloth.radial_segments = 20
+		cloth.rings = 5
+		var look := StandardMaterial3D.new()
+		look.albedo_color = Color(0.85, 0.32, 0.12)
+		look.cull_mode = BaseMaterial3D.CULL_DISABLED
+		look.roughness = 0.9
+		cloth.material = look
+		_parachute.mesh = cloth
+		_parachute.position.y = 5.2
+		var lines := ImmediateMesh.new()
+		lines.surface_begin(Mesh.PRIMITIVE_LINES)
+		for i in 10:
+			var out := Vector2.from_angle(i * TAU / 10.0) * 2.85
+			lines.surface_add_vertex(Vector3(0.0, -3.8, 0.0))
+			lines.surface_add_vertex(Vector3(out.x, 0.0, out.y))
+		lines.surface_end()
+		var ropes := MeshInstance3D.new()
+		ropes.mesh = lines
+		ropes.material_override = StandardMaterial3D.new()
+		ropes.material_override.albedo_color = Color(0.1, 0.1, 0.1)
+		_parachute.add_child(ropes)
+		add_child(_parachute)
+	_parachute.visible = true
+
+
+func _close_parachute() -> void:
+	gliding = false
+	if _parachute:
+		_parachute.visible = false
 
 
 ## Back on his feet, somewhere else.
@@ -138,6 +185,7 @@ func get_up(where: Vector3) -> void:
 
 ## Disappears into a car or the helicopter, which takes over camera and controls and carries the hero along.
 func sit_in(_vehicle: Node3D) -> void:
+	_close_parachute()
 	_set_present(false)
 
 
@@ -240,12 +288,19 @@ func _physics_process(delta: float) -> void:
 		top_speed = sprint_speed
 
 	var on_floor := is_on_floor()
+	if gliding:
+		top_speed = 9.0
+		if on_floor and get_last_motion().y < 0.0 and _glided > 0.2:
+			_close_parachute()
+		_glided += delta
 	var flat := Vector3(velocity.x, 0.0, velocity.z)
 	flat = flat.move_toward(direction * top_speed, (acceleration if on_floor else air_acceleration) * delta)
 	velocity.x = flat.x
 	velocity.z = flat.z
 	if not on_floor:
 		velocity.y -= _gravity * delta
+		if gliding:
+			velocity.y = maxf(velocity.y, minf(velocity.y + _gravity * delta * 3.0, -4.2))
 	elif Input.is_action_just_pressed(&"jump") and not Session.reading and not fallen:
 		velocity.y = sqrt(2.0 * _gravity * jump_height)
 	var fall_speed := -velocity.y

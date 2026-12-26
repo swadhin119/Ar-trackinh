@@ -47,7 +47,7 @@ func _run() -> void:
 	hero.stand_up(heli.global_position + Vector3(0.0, 0.1, 2.4), 0.0)
 	_check(await _until(base.is_loaded, 900), "the base is loaded when one comes near")
 	await _wait(10)
-	_check(garage.helicopter_in_reach() == heli, "it can be entered from beside it")
+	_check(garage.aircraft_in_reach() == heli, "it can be entered from beside it")
 	garage.use()
 	await _wait(2)
 	_check(garage.flown == heli and garage.ride() == heli and not hero.model.visible, "the hero gets in")

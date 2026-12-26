@@ -7,7 +7,7 @@ extends Node
 signal changed
 signal message(text: String)
 
-const VERSION := 5  # raise it whenever the messages below change
+const VERSION := 6  # raise it whenever the messages below change
 const PORT := 24565
 const MAX_PLAYERS := 6
 const MOMENTS_PER_SECOND := 15.0
@@ -328,7 +328,7 @@ func _introduce(version: int, title: String) -> void:
 	_count_players()
 	if multiplayer.is_server():
 		_welcome.rpc_id(id, _day_night.hour, _meeting_place(), hero.view_yaw())
-		if not _helicopter.puppet and garage.flown == null:
+		if not _helicopter.puppet and not garage.flown is Helicopter:
 			_helicopter_stands.rpc_id(id, _helicopter.global_transform)
 	changed.emit()
 
@@ -428,6 +428,7 @@ func _moment_now() -> Moment:
 		moment.flying = true
 		moment.helicopter = garage.flown.global_transform
 		moment.rotor = garage.flown.rotor
+		moment.craft = (garage.flown as Airplane).kind + 1 if garage.flown is Airplane else 0
 	moment.place = hero.global_position
 	moment.yaw = hero.model.rotation.y
 	moment.speed = hero.shown_speed()
@@ -451,7 +452,7 @@ func _moment(data: PackedByteArray) -> void:
 	var moment := Moment.unpack(data)
 	if friend and moment:
 		friend.add_moment(moment)
-		if moment.flying and garage.flown and friend.peer < multiplayer.get_unique_id():
+		if moment.flying and moment.craft == 0 and garage.flown is Helicopter and friend.peer < multiplayer.get_unique_id():
 			garage.leave()  # both got in at the same moment: the lower number flies
 
 
@@ -558,14 +559,14 @@ func _watch_car() -> void:
 
 ## Where it stays when nobody flies it any more, exactly.
 func _watch_helicopter() -> void:
-	if _was_flying and garage.flown == null:
+	if _was_flying and not garage.flown is Helicopter:
 		_helicopter_stands.rpc(_helicopter.global_transform)
-	_was_flying = garage.flown != null
+	_was_flying = garage.flown is Helicopter
 
 
 @rpc("any_peer", "reliable")
 func _helicopter_stands(there: Transform3D) -> void:
-	if not Moment.is_sane(there.origin) or not there.basis.is_finite() or absf(there.basis.determinant() - 1.0) > 0.1 or garage.flown:
+	if not Moment.is_sane(there.origin) or not there.basis.is_finite() or absf(there.basis.determinant() - 1.0) > 0.1 or garage.flown is Helicopter:
 		return
 	for friend: Friend in friends.values():
 		if friend.flying and friend.peer != multiplayer.get_remote_sender_id():

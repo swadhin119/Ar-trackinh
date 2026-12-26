@@ -42,14 +42,16 @@ func _drive(gas: float, turn: float, handbrake: bool, delta: float) -> void:
 		touching += int(wheel.is_in_contact())
 		wheel.wheel_friction_slip = 0.55
 		wheel.brake = 0.0
-	drive.update(speed * 0.8 + absf(angular_velocity.y) * 3.0, _gas if driver else 0.0, gas < 0.0, false, delta)
+	drive.update(speed * 0.8 + absf(angular_velocity.y) * 3.0, _gas if is_manned() else 0.0, gas < 0.0, false, delta)
 	steering = 0.0
 	engine_force = 0.0
 	if touching < 3:
 		return
 	var wanted := gas * (TOP if gas > 0.0 else 6.0)
-	if handbrake or driver == null:
+	if handbrake or not is_manned():
 		wanted = 0.0
+	if in_water > 1.4:
+		wanted = clampf(wanted, -2.0, 2.0)
 	var push := clampf((wanted - speed) * 2.5, -6.0, 3.6 if absf(wanted) > absf(speed) else 6.0)
 	apply_central_force(global_basis.z * (push) * mass)
 	var side := linear_velocity.dot(global_basis.x)

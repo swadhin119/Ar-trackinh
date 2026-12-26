@@ -59,6 +59,7 @@
 [ext_resource type="Script" path="res://characters/hero/life.gd" id="life"]
 [ext_resource type="Script" path="res://characters/people/crowd.gd" id="crowd"]
 [ext_resource type="Script" path="res://vehicles/army/army.gd" id="army"]
+[ext_resource type="Script" path="res://vehicles/planes/airfield.gd" id="airfield"]
 [ext_resource type="Script" path="res://ui/hud.gd" id="hud"]
 [ext_resource type="Script" path="res://ui/shop_menu.gd" id="shop"]
 
@@ -526,6 +527,9 @@ script = ExtResource("combat")
 
 [node name="Army" type="Node3D" parent="."]
 script = ExtResource("army")
+
+[node name="Airfield" type="Node3D" parent="."]
+script = ExtResource("airfield")
 
 [node name="Hero" parent="." instance=ExtResource("hero")]
 position = Vector3(-2.05, 0.05, 1)

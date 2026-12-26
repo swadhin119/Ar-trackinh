@@ -52,7 +52,7 @@ func _process(delta: float) -> void:
 	if garage == null:
 		garage = get_tree().get_first_node_in_group(&"garage")
 	if garage:
-		mode = "car" if garage.driven else ("fly" if garage.flown else ("near" if garage.car_in_reach() or garage.helicopter_in_reach() else "walk"))
+		mode = "car" if garage.driven else ("fly" if garage.flown else ("near" if garage.car_in_reach() or garage.aircraft_in_reach() else "walk"))
 	if _arms == null and hero:
 		_arms = hero.arms
 		_shop = get_tree().get_first_node_in_group(&"shop_menu")
@@ -83,9 +83,10 @@ func _buttons() -> Dictionary:
 			&"DRIFT": {at = size - Vector2(345, 245), radius = 50.0},
 		})
 	if _mode == "fly":
+		var plane := garage.flown is Airplane
 		return _with_fire(Vector2(400, 275), {
-			&"UP": {at = size - Vector2(125, 265), radius = 70.0},
-			&"DOWN": {at = size - Vector2(125, 100), radius = 70.0},
+			&"PWR+" if plane else &"UP": {at = size - Vector2(125, 265), radius = 70.0},
+			&"PWR-" if plane else &"DOWN": {at = size - Vector2(125, 100), radius = 70.0},
 			&"TURN L": {at = size - Vector2(390, 130), radius = 58.0},
 			&"TURN R": {at = size - Vector2(258, 130), radius = 58.0},
 			&"OUT": {at = size - Vector2(255, 270), radius = 44.0},
@@ -103,7 +104,7 @@ func _buttons() -> Dictionary:
 	if _extra[2]:
 		buttons[&"SHOP"] = {at = size - Vector2(510, 110), radius = 46.0}
 	if _mode == "near":
-		buttons[&"FLY" if garage.helicopter_in_reach() else &"DRIVE"] = {at = size - (Vector2(400, 150) if _extra[1] else Vector2(215, 245)), radius = 60.0 if _extra[1] else 66.0}
+		buttons[&"FLY" if garage.aircraft_in_reach() else &"DRIVE"] = {at = size - (Vector2(400, 150) if _extra[1] else Vector2(215, 245)), radius = 60.0 if _extra[1] else 66.0}
 	return buttons
 
 
@@ -194,7 +195,7 @@ func _press(name: StringName, finger: int) -> void:
 
 func _action(name: StringName) -> StringName:
 	return {&"FIRE": &"fire", &"JUMP": &"jump", &"GAS": &"move_forward", &"BRAKE": &"move_back", &"HORN": &"horn", &"DRIFT": &"jump",
-			&"UP": &"jump", &"DOWN": &"sprint", &"TURN L": &"fly_left", &"TURN R": &"fly_right"}[name]
+			&"UP": &"jump", &"DOWN": &"sprint", &"PWR+": &"jump", &"PWR-": &"sprint", &"TURN L": &"fly_left", &"TURN R": &"fly_right"}[name]
 
 
 func _touch_up(finger: int) -> void:

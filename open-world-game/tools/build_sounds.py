@@ -133,3 +133,14 @@ save("reload", out, .45)
 save("empty", burst(.05, .005, (2400, .5, 1)) + struck(.05, [(1900, .007, .5)]), .35)
 save("hit", burst(.16, .02, (300, .8, 1), (900, .8, .5)), .6)
 s = time(.55); save("money", (np.sin(TAU * 1319 * s) * np.exp(-s / .09) + np.where(s > .09, np.sin(TAU * 1976 * s) * np.exp(-(s - .09) / .16), 0)), .4)
+
+# ------------------------------------------------------------------ aeroplanes, police
+def jet():
+    n = int(2.4 * RATE); t = np.arange(n) / RATE; whine = sum(a * np.sin(TAU * round(f * 2.4) / 2.4 * t + p) for f, a, p in ((2150, .10, 0), (2166, .08, 1), (3320, .05, 2), (1090, .07, 3)))
+    return noise(n, (420, 1.3, 1), (1300, 1.2, .6), (3500, .9, .25)) + whine
+save("jet", jet(), .7, True)
+def wail(low, high, seconds, times):
+    n = int(seconds * RATE); t = np.arange(n) / n; f = low + (high - low) * (.5 - .5 * np.cos(TAU * t * times)); cycles = f.sum() / RATE; phase = TAU * np.cumsum(f) / RATE * round(cycles) / cycles
+    return np.tanh(2.2 * (np.sin(phase) + .35 * np.sin(2 * phase)) ) 
+save("siren", wail(620, 1350, 3.2, 1), .5, True)
+save("alarm", np.tanh(3 * np.sin(TAU * 740 * time(1.2))) * (np.arange(int(1.2 * RATE)) % (.4 * RATE) < .26 * RATE), .45, True)

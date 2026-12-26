@@ -37,7 +37,7 @@ func is_hostile() -> bool:
 
 func hurt(amount: float, by: Node3D) -> void:
 	super(amount, by)
-	if by == crowd.hero or by is Car or by == null or by is Helicopter:
+	if by == crowd.hero or by is Car or by == null or by is Aircraft:
 		alarm()
 	if is_down():
 		pose.weapon.visible = false

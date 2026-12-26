@@ -6,6 +6,8 @@ extends VehicleBody3D
 ## when a bend is too fast, the handbrake lets the rear break away.
 
 signal honked
+## Something to tell the driver.
+signal message(text: String)
 
 const LAYER := 2  # solid for everybody, ignored by the hero's camera
 const REVERSE_SPEED := 9.0
@@ -14,6 +16,11 @@ const GRIP_OFF_ROAD := 0.62
 ## Sideways the tyres hold more than real ones, so that full lock turns the car at any speed.
 const CORNERING := 1.42
 const BRAKING := 9.0
+## Off the road the ground eats up speed: low cars reach about 45 km/h there, tall ones 65, army vehicles 90.
+const ROUGH := Vector2(0.021, 0.0095)
+const ROUGH_ARMY := 0.0042
+const WADES := 0.45  # metres of water that a car still drives through
+const DROWNS := 0.85
 const SAG := 0.085  # how far the springs give under the weight
 const REST := 0.16
 const VISIBLE_DISTANCE := 260.0
@@ -45,6 +52,16 @@ var night := 0.0
 var health := 200.0
 ## Burnt out: nobody can use it any more.
 var is_wrecked := false
+## Water got into the engine. It runs again only after garage.bring().
+var is_drowned := false
+## How deep the wheels are in water, in metres.
+var in_water := 0.0
+## Somebody else drives (police): he sets the pedals and the wheel, see steer_by().
+var ai := false
+## Better than from the factory, see Tuning.
+var extra_power := 1.0
+var extra_grip := 1.0
+var armour := 1.0
 
 var _wheels: Array[VehicleWheel3D] = []
 var _steer := 0.0
@@ -53,6 +70,10 @@ var _pitch := -0.2
 var _zoom := 1.0
 var _look_time := 10.0
 var _upside_down := 0.0
+var _ai_pedal := 0.0
+var _ai_turn := 0.0
+var _ai_brake := false
+var _rough := 0.0095
 var _idle := 0.0
 var _nap := 0
 var _is_near := true  # so close that one sees its wheels turn
@@ -123,6 +144,7 @@ func _build() -> void:
 	var low := clampf(inverse_lerp(1.5, 1.15, model.size.y / maxf(model.size.z, 1.0) * 4.4), 0.0, 1.0)
 	drive.strength = lerpf(0.85, 1.35, low) * clampf(1500.0 / mass, 0.75, 1.1)
 	drive.top_speed = lerpf(31.0, 40.0, low)
+	_rough = ROUGH_ARMY if source.begins_with("res://vehicles/army/") else lerpf(ROUGH.y, ROUGH.x, low)
 	physics_material_override = PhysicsMaterial.new()
 	physics_material_override.friction = 0.35
 
@@ -450,7 +472,7 @@ func _free_spot() -> Vector3:
 func hurt(amount: float, by: Node3D = null, push := Vector3.ZERO) -> void:
 	if puppet or is_wrecked or amount <= 0.0:
 		return
-	health -= amount
+	health -= amount / armour
 	if autopilot and (push or health <= 0.0):
 		release(speed)
 	if push:
@@ -500,19 +522,24 @@ func _physics_process(delta: float) -> void:
 		_nap = (_nap + 1) % 30
 		if _nap:
 			return
-	_idle = _idle + delta if driver == null and linear_velocity.length() < 0.15 else 0.0
+	_idle = _idle + delta if not is_manned() and linear_velocity.length() < 0.15 else 0.0
 	if _idle > 1.5:
 		freeze = true
 	speed = linear_velocity.dot(global_basis.z)
 	var gas := 0.0
 	var turn := 0.0
-	var handbrake := driver == null
-	if driver and not Session.reading:
+	var handbrake := not is_manned()
+	if ai:
+		gas = _ai_pedal
+		turn = _ai_turn
+		handbrake = _ai_brake
+	elif driver and not Session.reading:
 		gas = Input.get_axis(&"move_back", &"move_forward")
 		turn = Input.get_axis(&"move_right", &"move_left")
 		handbrake = Input.is_action_pressed(&"jump")
 
 	_feel_ground()
+	gas *= 0.0 if is_drowned else 1.0 - smoothstep(WADES, DROWNS, in_water) * 0.8
 	_feel_crash(delta)
 	_drive(gas, turn, handbrake, delta)
 	if not freeze:
@@ -527,11 +554,24 @@ func _physics_process(delta: float) -> void:
 
 	if is_wrecked:
 		return
-	var braking := driver != null and (_brake > 0.2 or handbrake)
-	var lamps := (0.15 if driver == null else 1.0) * night
-	_shine(&"front", Color(1.0, 0.92, 0.75) * (lamps if driver else 0.0))
+	var braking := is_manned() and (_brake > 0.2 or handbrake)
+	var lamps := (0.15 if not is_manned() else 1.0) * night
+	_shine(&"front", Color(1.0, 0.92, 0.75) * (lamps if is_manned() else 0.0))
 	_shine(&"rear", Color(1.0, 0.06, 0.03) * maxf(lamps * 0.6, 1.0 if braking else 0.0))
 	_headlight.visible = driver != null and night > 0.3
+
+
+func is_manned() -> bool:
+	return driver != null or ai
+
+
+## For whoever drives without being a player. Pedal: 1 full gas, -1 brake and reverse; turn: 1 left.
+func steer_by(pedal: float, turn: float, handbrake := false) -> void:
+	_ai_pedal = pedal
+	_ai_turn = turn
+	_ai_brake = handbrake
+	if freeze:
+		_wake()
 
 
 ## Pedals and steering wheel become forces at the wheels.
@@ -550,16 +590,16 @@ func _drive(gas: float, turn: float, handbrake: bool, delta: float) -> void:
 	for wheel in _wheels:
 		touching += int(wheel.is_in_contact())
 
-	var push := drive.update(speed, _gas if driver else 0.0, gas < -0.05 and speed < 0.6 or drive.gear < 0 and gas <= 0.05 and speed < -0.6, rear_slip > 2.5, delta)
+	var push := drive.update(speed, _gas * extra_power if is_manned() else 0.0, gas < -0.05 and speed < 0.6 or drive.gear < 0 and gas <= 0.05 and speed < -0.6, rear_slip > 2.5, delta)
 	if drive.gear < 0:
 		push *= clampf((REVERSE_SPEED + speed) / 3.0, 0.0, 1.0)
-	if handbrake and driver:
+	if handbrake and is_manned():
 		push = 0.0  # the clutch is pressed
 	var hold := _grip * 9.8
 	var spin := maxf(absf(push) - hold, 0.0)  # more than the tyres can take: they spin
 	push = clampf(push, -hold, hold)
 	var stopping := _brake * minf(BRAKING, hold)
-	if driver == null:
+	if not is_manned():
 		stopping = 9.0
 	elif absf(gas) < 0.05 and absf(speed) < 0.5:
 		stopping = 4.0  # the automatic holds it
@@ -569,9 +609,9 @@ func _drive(gas: float, turn: float, handbrake: bool, delta: float) -> void:
 	# Under braking the weight moves forward, so the front wheels do more of it.
 	for i in _wheels.size():
 		var is_front := model.wheel_positions[i].z > (front_z + rear_z) / 2.0
-		var effort := stopping * (1.0 if driver == null else (1.25 if is_front else 0.75))
+		var effort := stopping * (1.0 if not is_manned() else (1.25 if is_front else 0.75))
 		var holds := _grip * CORNERING * (1.0 if is_front else 1.08)
-		if handbrake and driver and not is_front:
+		if handbrake and is_manned() and not is_front:
 			effort = 11.0
 			holds = _grip * 0.6
 		elif not is_front and rear_slip > 3.0:
@@ -579,9 +619,11 @@ func _drive(gas: float, turn: float, handbrake: bool, delta: float) -> void:
 		_wheels[i].brake = effort * share * delta
 		_wheels[i].wheel_friction_slip = holds
 	if touching > 0:
-		var resistance := 0.12 if paved else 0.9
+		var resistance := 0.12 if paved else minf(0.9 + _rough * speed * speed, 6.0)
 		apply_central_force(-linear_velocity.limit_length(1.0) * mass * resistance)
 	apply_central_force(-linear_velocity * linear_velocity.length() * mass * 0.0009)
+	if in_water > 0.1:  # it has to push the water aside
+		apply_central_force(-linear_velocity * mass * minf(in_water, 1.5) * (0.8 + 0.25 * linear_velocity.length()))
 
 	# Full lock when parking; at speed a little more than the tyres can take, whatever the wheelbase.
 	var wheelbase := front_z - rear_z
@@ -600,17 +642,25 @@ func _drive(gas: float, turn: float, handbrake: bool, delta: float) -> void:
 		slide = maxf(slide, 0.45)
 	if handbrake and speed > 3.0:
 		slide = maxf(slide, 0.6)
-	sliding = lerpf(sliding, slide if touching > 1 and driver else 0.0, 1.0 - exp(-12.0 * delta))
+	sliding = lerpf(sliding, slide if touching > 1 and is_manned() else 0.0, 1.0 - exp(-12.0 * delta))
 
 
 ## Road or grass? Now and then is enough.
 func _feel_ground() -> void:
 	_look_at_ground -= 1
-	if _look_at_ground > 0 or driver == null:
+	if _look_at_ground > 0 and is_manned():
 		return
 	_look_at_ground = 8
+	var terrain: Terrain = get_tree().get_first_node_in_group(&"terrain")
+	in_water = maxf(terrain.water_level(global_position.x, global_position.z) - global_position.y, 0.0) if terrain else 0.0
+	if in_water > (DROWNS if _rough > ROUGH_ARMY else DROWNS * 1.7) and not is_drowned:
+		is_drowned = true
+		if driver:
+			message.emit("Water got into the engine! This car does not run any more.")
+	if not is_manned():
+		return
 	paved = Road.is_paved(global_position)
-	_grip = GRIP if paved else GRIP_OFF_ROAD
+	_grip = (GRIP if paved else GRIP_OFF_ROAD) * extra_grip * (0.7 if in_water > 0.1 else 1.0)
 
 
 ## A sudden change of the motion that no tyre could cause is a crash.
@@ -632,12 +682,14 @@ func _feel_crash(delta: float) -> void:
 ## Turns the car back on its wheels, and lifts it out if it got below the ground.
 func _recover(delta: float) -> void:
 	var stuck := global_basis.y.y < 0.35 and linear_velocity.length() < 2.0
-	_upside_down = _upside_down + delta if stuck and driver else 0.0
+	_upside_down = _upside_down + delta if stuck and is_manned() else 0.0
 	var terrain: Terrain = get_tree().get_first_node_in_group(&"terrain")
 	var ground := terrain.height_at(global_position.x, global_position.z) if terrain else -INF
-	if _upside_down > 1.5 or global_position.y < ground - 2.0:
+	if _upside_down > 1.5 and is_manned() or global_position.y < ground - 0.7:
 		_upside_down = 0.0
+		var was_drowned := is_drowned
 		place(Vector3(global_position.x, maxf(global_position.y, ground), global_position.z), atan2(global_basis.z.x, global_basis.z.z))
+		is_drowned = was_drowned
 
 
 ## Moves the car somewhere, standing still. `turn` is the direction of its front around y.
@@ -649,6 +701,8 @@ func place(where: Vector3, turn: float) -> void:
 	angular_velocity = Vector3.ZERO
 	_last_velocity = Vector3.ZERO
 	_placed = 0
+	is_drowned = false
+	in_water = 0.0
 	_wake()
 	reset_physics_interpolation()
 

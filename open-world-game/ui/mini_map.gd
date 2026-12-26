@@ -261,9 +261,16 @@ func _draw_marks(view: Control, picture: ColorRect) -> void:
 			_dot(view, at, 6.0, CITY_COLOR)
 		else:
 			_text(view, at, "KATA NAGAR", 15 if world else 22, CITY_COLOR)
-	for helicopter: Helicopter in get_tree().get_nodes_in_group(&"helicopters"):
-		if helicopter != garage.flown:
-			_helicopter(view, pinned.call(Road.flat(helicopter.global_position)), small)
+	for aircraft: Aircraft in get_tree().get_nodes_in_group(&"aircraft"):
+		var place := Road.flat(aircraft.global_position)
+		if aircraft == garage.flown:
+			continue
+		if aircraft is Airplane:
+			if inside.call(place):
+				var nose := Vector2(aircraft.global_basis.z.x, aircraft.global_basis.z.z).normalized().rotated(turn)
+				_plane(view, spot.call(place), nose, 12.0 if aircraft.kind == 0 else 8.0)
+		elif not small or here.x < Terrain.HALF or inside.call(place):
+			_helicopter(view, pinned.call(place), small)
 	if world or small and here.x > 250.0:
 		var line := Terrain.load_floats("res://world/terrain/tunnel.bin") if _tunnel.is_empty() else PackedFloat32Array()
 		for i in range(2, line.size(), 2):
@@ -292,7 +299,7 @@ func _draw_marks(view: Control, picture: ColorRect) -> void:
 		_dot(view, at, 7.0, MARKER_COLOR)
 		view.draw_circle(at, 2.5, Color.WHITE)
 		if small:
-			_text(view, middle + Vector2(0, middle.y + 20.0), "%d m" % roundi(here.distance_to(marker)), 20, MARKER_COLOR)
+			_text(view, middle + Vector2(0, middle.y - 26.0), "%d m" % roundi(here.distance_to(marker)), 20, MARKER_COLOR)
 
 	var ahead := garage.ride().global_basis.z if garage.ride() else hero.model.global_basis.z
 	var nose := Vector2(ahead.x, ahead.z).normalized().rotated(turn)
@@ -316,6 +323,14 @@ func _helicopter(view: Control, at: Vector2, small: bool) -> void:
 	for angle: float in [PI / 4.0, -PI / 4.0]:
 		var blade := Vector2(6.0 if small else 7.0, 0.0).rotated(angle)
 		view.draw_line(at - blade, at + blade, Color(0.08, 0.12, 0.04), 2.0, true)
+
+
+func _plane(view: Control, at: Vector2, nose: Vector2, size: float) -> void:
+	var side := nose.orthogonal()
+	for each: Array in [[Color(0, 0, 0, 0.7), 5.0], [Color(0.75, 0.92, 1.0), 2.5]]:
+		view.draw_line(at - nose * size, at + nose * size, each[0], each[1], true)
+		view.draw_line(at - side * size * 0.9, at + side * size * 0.9, each[0], each[1], true)
+		view.draw_line(at - nose * size * 0.9 - side * size * 0.4, at - nose * size * 0.9 + side * size * 0.4, each[0], each[1], true)
 
 
 func _house(view: Control, at: Vector2, angle: float, size: float, color: Color) -> void:

@@ -65,6 +65,15 @@ func height_at(x: float, z: float) -> float:
 	return d + (c - d) * (1.0 - fu) + (b - d) * (1.0 - fv)
 
 
+## Height of the water that is around a place, whether it covers the ground there or not, or -INF.
+func water_level(x: float, z: float) -> float:
+	if x > HALF:
+		return lands.water_level(x, z) if lands else -INF
+	if Lake.place and maxf(absf(x - Lake.place[0]), absf(z - Lake.place[1])) < Lake.place[2]:
+		return Lake.place[3]
+	return River.level if River.distance(Vector3(x, 0.0, z)) < 6.0 else -INF
+
+
 ## Distances at which the ground gets coarser.
 func set_detail(near: float, far: float) -> void:
 	if lands:

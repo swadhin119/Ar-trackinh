@@ -29,8 +29,8 @@ const UNREADABLE := ["KHR_draco_mesh_compression", "EXT_meshopt_compression", "K
 var cars := {}
 ## The car being driven, or null.
 var driven: Car
-## The helicopter while the player flies it, or null.
-var flown: Helicopter
+## The helicopter or aeroplane while the player flies it, or null.
+var flown: Aircraft
 ## Paths that are waiting or being built.
 var busy: Array[String] = []
 
@@ -39,7 +39,8 @@ var _thread: Thread
 var _result: CarModel
 var _error := ""
 var _nearest: Car
-var _helicopter: Helicopter  # in reach
+var _aircraft: Aircraft  # in reach
+var _asked_to_jump := -10.0
 ## Path -> where to put the car when it is ready; missing: in front of the hero.
 var _spots := {}
 
@@ -411,7 +412,7 @@ func _free_road(query: PhysicsShapeQueryParameters3D) -> Transform3D:
 
 func _physics_process(_delta: float) -> void:
 	_nearest = null
-	_helicopter = null
+	_aircraft = null
 	if ride():
 		return
 	var closest := ENTER_DISTANCE
@@ -425,10 +426,10 @@ func _physics_process(_delta: float) -> void:
 		if gap < closest and absf(local.y) < 2.5:
 			closest = gap
 			_nearest = car
-	for helicopter: Helicopter in get_tree().get_nodes_in_group(&"helicopters"):
-		if not helicopter.puppet and helicopter.gap(hero.global_position) < closest:
+	for aircraft: Aircraft in get_tree().get_nodes_in_group(&"aircraft"):
+		if not aircraft.puppet and not (aircraft is Airplane and aircraft.broken) and aircraft.gap(hero.global_position) < closest:
 			_nearest = null
-			_helicopter = helicopter
+			_aircraft = aircraft
 
 
 func _unhandled_input(event: InputEvent) -> void:
@@ -441,8 +442,8 @@ func ride() -> Node3D:
 	return driven if driven else flown
 
 
-func helicopter_in_reach() -> Helicopter:
-	return _helicopter
+func aircraft_in_reach() -> Aircraft:
+	return _aircraft
 
 
 ## The car the hero could get into now, or null.
@@ -460,10 +461,12 @@ func use() -> void:
 	elif flown:
 		if flown.can_leave():
 			leave()
+		elif flown.height > 25.0:
+			_jump_out()
 		else:
 			message.emit("Land first to get out.")
-	elif _helicopter:
-		fly(_helicopter)
+	elif _aircraft:
+		fly(_aircraft)
 	elif _nearest:
 		enter(_nearest)
 
@@ -471,14 +474,33 @@ func use() -> void:
 func enter(car: Car) -> void:
 	driven = car
 	car.enter(hero)
+	if not car.message.is_connected(message.emit):
+		car.message.connect(message.emit)
+	if car.is_drowned:
+		message.emit("Water got into the engine. Get another car.")
 	if cars.find_key(car):
 		_set_value(cars.find_key(car), "used", int(Time.get_unix_time_from_system()))
 	changed.emit()
 
 
-func fly(helicopter: Helicopter) -> void:
-	flown = helicopter
-	helicopter.enter(hero)
+## With a parachute, after asking for it twice.
+func _jump_out() -> void:
+	var now := Time.get_ticks_msec() / 1000.0
+	if now - _asked_to_jump > 4.0:
+		_asked_to_jump = now
+		message.emit("Land first, or press again to jump with the parachute.")
+		return
+	_asked_to_jump = -10.0
+	var from := flown
+	var below := from.global_position - from.global_basis.y * 4.0 - from.global_basis.z * from.hull.size.z * 0.6
+	leave()
+	hero.stand_up(below, from.view_yaw())
+	hero.open_parachute(from.linear_velocity * 0.4)
+
+
+func fly(aircraft: Aircraft) -> void:
+	flown = aircraft
+	aircraft.enter(hero)
 	changed.emit()
 
 
@@ -486,8 +508,8 @@ func leave() -> void:
 	var vehicle := ride()
 	driven = null
 	flown = null
-	if vehicle is Helicopter:
-		(vehicle as Helicopter).leave()
+	if vehicle is Aircraft:
+		(vehicle as Aircraft).leave()
 	elif vehicle:
 		(vehicle as Car).leave()
 	changed.emit()

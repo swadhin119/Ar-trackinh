@@ -58,6 +58,10 @@ static func huts() -> Vector3:
 	return Vector3(place(Place.HUTS_X), place(Place.HUTS_Y), place(Place.HUTS_Z))
 
 
+## All that is concrete at the airport: x, z, width, depth.
+const APRON := Rect2(870.0, 404.0, 900.0, 339.0)
+
+
 static func contains(where: Vector3) -> bool:
 	return where.x > CORNER.x
 
@@ -108,25 +112,12 @@ func _ready() -> void:
 		region.load_at = each[2]
 		region.near_view = each[3]
 		region.lights_up = each[4]
-		if region.file == "airport":
-			region.guests = _planes()
 		add_child(region)
-
-
-func _planes() -> Array[Array]:
-	var solid: Array[AABB] = [AABB(Vector3(-3.4, 2.6, -34.0), Vector3(6.8, 7.0, 66.0)), AABB(Vector3(-28.0, 4.4, -4.0), Vector3(56.0, 1.6, 14.0)),
-			AABB(Vector3(-3.0, 0.0, -2.0), Vector3(6.0, 4.0, 8.0)), AABB(Vector3(-0.7, 0.0, -27.0), Vector3(1.4, 4.0, 1.6))]
-	var planes: Array[Array] = []
-	for each: Vector3 in [Vector3(-110.0, 0.0, -57.0), Vector3(-30.0, 0.0, -57.0), Vector3(130.0, 0.0, -57.0)]:
-		planes.append([DIR + "airliner.glb", Transform3D(Basis(), each), solid, 1300.0])
-	planes.append([DIR + "airliner.glb", Transform3D(Basis(Vector3.UP, -PI / 2.0), Vector3(-330.0, 0.0, 120.0)), solid, 1300.0])
-	planes.append([DIR + "f15.glb", Transform3D(Basis(Vector3.UP, PI), Vector3(270.0, 0.0, -128.0)), [AABB(Vector3(-1.6, 0.8, -9.0), Vector3(3.2, 2.0, 18.0)), AABB(Vector3(-6.0, 1.2, -1.0), Vector3(12.0, 0.8, 7.0))] as Array[AABB], 500.0])
-	return planes
 
 
 func height_at(x: float, z: float) -> float:
 	# The airport is a slab of concrete with the ground sunk below it.
-	if x > 870.0 and x < 1770.0 and z > 404.0 and z < 743.0:
+	if APRON.has_point(Vector2(x, z)):
 		return AIRPORT.y
 	var u := clampf((x - CORNER.x) / STEP, 0.0, COLUMNS - 1.001)
 	var v := clampf((z - CORNER.y) / STEP, 0.0, ROWS - 1.001)
@@ -144,12 +135,17 @@ func height_at(x: float, z: float) -> float:
 
 ## Metres of water above the ground at a place, 0 on land.
 func depth_at(x: float, z: float) -> float:
+	return maxf(water_level(x, z) - height_at(x, z), 0.0)
+
+
+## Height of the lake or river that is somewhere around a place, or -INF.
+func water_level(x: float, z: float) -> float:
 	var level := -INF
 	if Vector2(x - place(Place.LAKE_X), z - place(Place.LAKE_Z)).length() < place(Place.LAKE_RADIUS) * 1.4:
 		level = place(Place.LAKE_LEVEL)
 	elif absf(x - 2745.0) < 280.0 and z < -65.0:
 		level = place(Place.RESERVOIR) if z > -330.0 else place(Place.RIVER)
-	return maxf(level - height_at(x, z), 0.0)
+	return level
 
 
 func set_detail(near: float, far: float) -> void:
@@ -184,12 +180,19 @@ func show_for(where: Vector3) -> void:
 
 
 func _add_collision() -> void:
+	# Below the airport's concrete only the picture of the ground is sunk. The solid ground is level, otherwise
+	# cars would drive in under the edge.
+	var solid := heights.duplicate()
+	for j in range(int((404.0 - CORNER.y) / STEP), int((743.0 - CORNER.y) / STEP) + 1):
+		for i in range(int((870.0 - CORNER.x) / STEP), int((1770.0 - CORNER.x) / STEP) + 1):
+			if absf(solid[j * COLUMNS + i] - AIRPORT.y) < 0.6:
+				solid[j * COLUMNS + i] = AIRPORT.y
 	for tz in 2:
 		for tx in 3:
 			var part := PackedFloat32Array()
 			for j in TILE + 1:
 				var from := (tz * TILE + j) * COLUMNS + tx * TILE
-				part.append_array(heights.slice(from, from + TILE + 1))
+				part.append_array(solid.slice(from, from + TILE + 1))
 			for i in part.size():
 				part[i] /= STEP
 			var map := HeightMapShape3D.new()

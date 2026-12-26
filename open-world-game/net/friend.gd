@@ -17,6 +17,7 @@ var car: Car
 var driving := false
 var flying := false
 var helicopter: Helicopter  # the only one there is
+var plane: Airplane  # the one he flies
 var late := LATE
 
 var _moments: Array[Moment] = []
@@ -52,6 +53,8 @@ func introduce(new_title: String, new_color: Color) -> void:
 
 ## Where he is, on foot or in the car.
 func place() -> Vector3:
+	if flying and plane:
+		return plane.global_position
 	if flying and helicopter:
 		return helicopter.global_position
 	return car.global_position if driving and car else hero.global_position
@@ -129,16 +132,28 @@ func _show_helicopter(a: Moment, b: Moment, t: float, delta: float) -> void:
 		helicopter = get_tree().get_first_node_in_group(&"helicopters")
 	if helicopter == null:
 		return
-	if flying and not b.flying:
+	if flying and plane == null and not (b.flying and b.craft == 0):
 		helicopter.release()
-	flying = b.flying and helicopter.driver == null
+	if plane and (not b.flying or b.craft != plane.kind + 1):
+		plane.queue_free()
+		plane = null
+	flying = b.flying and (b.craft > 0 or helicopter.driver == null)
+	if flying and b.craft > 0 and plane == null:
+		plane = Airplane.create(b.craft - 1)
+		add_child(plane)
+		plane.remove_from_group(&"aircraft")
+		plane.follow(b.helicopter, b.rotor, delta)
 	if flying:
 		var there := b.helicopter
 		if a.flying and a.helicopter.origin.distance_to(b.helicopter.origin) < JUMP:
 			there = Transform3D(a.helicopter.basis.slerp(b.helicopter.basis, minf(t, 1.0)), a.helicopter.origin.lerp(b.helicopter.origin, t))
-		helicopter.follow(there, b.rotor, delta)
+		if plane:
+			plane.throttle = 0.7
+			plane.follow(there, b.rotor, delta)
+		else:
+			helicopter.follow(there, b.rotor, delta)
 
 
 func _exit_tree() -> void:
-	if flying and is_instance_valid(helicopter):
+	if flying and plane == null and is_instance_valid(helicopter):
 		helicopter.release()
