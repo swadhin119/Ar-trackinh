@@ -12,7 +12,6 @@ var _panel := PanelContainer.new()
 var _shade := ColorRect.new()
 var _rows := VBoxContainer.new()
 var _title := Label.new()
-var _hint := Label.new()
 var _near := false
 var _next := 0.0
 var _mouse_mode := Input.MOUSE_MODE_VISIBLE
@@ -20,6 +19,7 @@ var _mouse_mode := Input.MOUSE_MODE_VISIBLE
 
 func _ready() -> void:
 	add_to_group(&"shop_menu")
+	add_to_group(&"usable")
 	layer = 12
 	process_mode = PROCESS_MODE_ALWAYS
 	_shade.color = Color(0, 0, 0, 0.55)
@@ -44,14 +44,7 @@ func _ready() -> void:
 	top.add_child(_button("Close", close))
 	_rows.add_theme_constant_override(&"separation", 8)
 	column.add_child(_rows)
-	_hint.add_theme_font_size_override(&"font_size", 22)
-	_hint.set_anchors_and_offsets_preset(Control.PRESET_CENTER_BOTTOM)
-	_hint.offset_top = -120
-	_hint.grow_horizontal = Control.GROW_DIRECTION_BOTH
-	_hint.text = "B: shop"
-	add_child(_hint)
 	_show(false)
-	_hint.visible = false
 
 
 func is_near() -> bool:
@@ -72,15 +65,20 @@ func _process(delta: float) -> void:
 			for i in range(0, village.places.size(), Village.FLOATS):
 				if village.places[i + 4] == 3.0 and here.distance_squared_to(Vector3(village.places[i], village.places[i + 1], village.places[i + 2])) < REACH * REACH:
 					_near = true
-	_hint.visible = _near and not _panel.visible and not DisplayServer.is_touchscreen_available()
 
 
 func _unhandled_input(event: InputEvent) -> void:
 	if _panel.visible and (event.is_action_pressed(&"ui_cancel") or event.is_action_pressed(&"shop")):
 		close()
 		get_viewport().set_input_as_handled()
-	elif event.is_action_pressed(&"shop") and is_near() and not Session.is_held(get_tree()):
-		open()
+
+
+func offer() -> String:
+	return "SHOP" if is_near() else ""
+
+
+func use() -> void:
+	open()
 
 
 func open() -> void:
@@ -100,7 +98,6 @@ func close() -> void:
 func _show(on: bool) -> void:
 	_panel.visible = on
 	_shade.visible = on
-	_hint.visible = false
 
 
 func _button(text: String, action: Callable) -> Button:

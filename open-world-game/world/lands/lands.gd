@@ -17,6 +17,7 @@ const DESERT := Vector3(2750.0, 24.0, -520.0)
 ## As in tools/build_places.py.
 const AIRPORT := Vector3(1300.0, 9.0, 600.0)
 const JUNGLE := Vector3(2820.0, 19.0, 650.0)
+const HALF_ROAD := 5.5  # this close to a road the ground stays as it is
 const TILE := 256  # cells per side of a piece of the collision shape
 const BORDER := 14.0
 ## West of this the lands are hidden from people on the ground, and east of `VALLEY_ENDS` the valley.
@@ -81,6 +82,7 @@ static func road_distance(x: float, z: float) -> float:
 func _enter_tree() -> void:
 	physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
 	heights = Terrain.load_floats(DIR + "heights.bin")
+	_level_banks()
 	height_texture = ImageTexture.create_from_image(
 			Image.create_from_data(COLUMNS, ROWS, false, Image.FORMAT_RF, heights.to_byte_array()))
 	material.shader = preload("res://world/lands/lands.gdshader")
@@ -113,6 +115,21 @@ func _ready() -> void:
 		region.near_view = each[3]
 		region.lights_up = each[4]
 		add_child(region)
+
+
+## Level ground for the banks.
+func _level_banks() -> void:
+	for place in BankSites.PLACES:
+		var there := BankSites.stand(place)
+		if not contains(there.origin):
+			continue
+		var at := (Vector2(there.origin.x, there.origin.z) - CORNER) / STEP
+		for j in range(int(at.y) - 7, int(at.y) + 9):
+			for i in range(int(at.x) - 7, int(at.x) + 9):
+				var away := (Vector2(i, j) - at).length() * STEP
+				var k := j * COLUMNS + i
+				if road_distance(CORNER.x + i * STEP, CORNER.y + j * STEP) > HALF_ROAD:
+					heights[k] = lerpf(there.origin.y - 0.05, heights[k], smoothstep(16.0, 27.0, away))
 
 
 func height_at(x: float, z: float) -> float:

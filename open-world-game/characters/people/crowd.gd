@@ -70,8 +70,10 @@ const HIDEOUTS: Array[Array] = [
 ]
 
 
-func _add_post(title: String, at: Vector3, reach: float, bandits: bool, weapons: Array) -> void:
-	posts.append({title = title, at = at, reach = reach, bandits = bandits, weapons = weapons, people = [] as Array[Fighter], is_here = false, back = 0.0})
+func _add_post(title: String, at: Vector3, reach: float, bandits: bool, weapons: Array) -> Dictionary:
+	posts.append({title = title, at = at, reach = reach, bandits = bandits, weapons = weapons, people = [] as Array[Fighter], is_here = false, back = 0.0,
+			look = "bandit" if bandits else "soldier", health = 70.0 if bandits else 110.0, crime = &"soldier", floor = false})
+	return posts[-1]
 
 
 ## However many shoot at the hero, they hit him only so often.
@@ -202,12 +204,13 @@ func _keep_post(post: Dictionary, place: Vector3) -> void:
 				person.queue_free()
 		post.people.clear()
 	elif not post.is_here and away < POST_NEAR and post.back <= 0.0:
-		var name := "bandit" if post.bandits else "soldier"
+		var name: String = post.look
 		if _scene(name) == null:
 			return
 		post.is_here = true
-		at.y = terrain.height_at(at.x, at.z)
-		post.at = at
+		if not post.floor:  # something else than the ground
+			at.y = terrain.height_at(at.x, at.z)
+			post.at = at
 		for id: String in post.weapons:
 			var person := Fighter.new()
 			person._build(name)
@@ -215,12 +218,13 @@ func _keep_post(post: Dictionary, place: Vector3) -> void:
 			person.is_bandit = post.bandits
 			person.home = at
 			person.reach = post.reach
-			person.health = 70.0 if post.bandits else 110.0
+			person.health = post.health
 			add_child(person)
 			person.arm(id)
 			var spot := Vector2.from_angle(randf() * TAU) * randf_range(0.3, 1.0) * float(post.reach)
 			var there := at + Vector3(spot.x, 0.0, spot.y)
-			there.y = terrain.height_at(there.x, there.z)
+			if not post.floor:
+				there.y = terrain.height_at(there.x, there.z)
 			person.place(there, randf() * TAU)
 			post.people.append(person)
 	elif post.is_here:
@@ -283,9 +287,9 @@ func fell(person: Person, by: Node3D) -> void:
 		if not post.bandits:
 			for other: Fighter in post.people:
 				other.alarm()
-			life.earn(-mini(FINE, life.money), "Do not attack soldiers: fine Rs %d." % FINE)
+			life.earn(-mini(FINE, life.money), "Do not attack %s: fine Rs %d." % ["guards" if post.look == "police" else "soldiers", FINE])
 			if wanted:
-				wanted.crime(&"soldier")
+				wanted.crime(post.crime)
 			return
 		Pickup.drop(self, fighter.global_position, fighter.weapon.id)
 		if post.people.all(func(other: Fighter) -> bool: return other.is_down()):

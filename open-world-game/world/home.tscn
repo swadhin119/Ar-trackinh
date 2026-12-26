@@ -60,6 +60,9 @@
 [ext_resource type="Script" path="res://characters/people/crowd.gd" id="crowd"]
 [ext_resource type="Script" path="res://vehicles/army/army.gd" id="army"]
 [ext_resource type="Script" path="res://vehicles/planes/airfield.gd" id="airfield"]
+[ext_resource type="Script" path="res://world/bank/banks.gd" id="banks"]
+[ext_resource type="Script" path="res://ui/offers.gd" id="offers"]
+[ext_resource type="Script" path="res://police/base_guard.gd" id="base_guard"]
 [ext_resource type="Script" path="res://police/wanted.gd" id="wanted"]
 [ext_resource type="Script" path="res://ui/hud.gd" id="hud"]
 [ext_resource type="Script" path="res://ui/shop_menu.gd" id="shop"]
@@ -579,6 +582,19 @@ garage = NodePath("../Garage")
 life = NodePath("../Life")
 crowd = NodePath("../Crowd")
 traffic = NodePath("../Traffic")
+
+[node name="BaseGuard" type="Node3D" parent="." node_paths=PackedStringArray("garage", "life", "crowd", "wanted")]
+script = ExtResource("base_guard")
+garage = NodePath("../Garage")
+life = NodePath("../Life")
+crowd = NodePath("../Crowd")
+wanted = NodePath("../Wanted")
+
+[node name="Banks" type="Node3D" parent="."]
+script = ExtResource("banks")
+
+[node name="Offers" type="CanvasLayer" parent="."]
+script = ExtResource("offers")
 
 [node name="Party" type="Node" parent="." node_paths=PackedStringArray("hero", "garage", "traffic")]
 script = ExtResource("party")

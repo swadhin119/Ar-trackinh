@@ -19,6 +19,7 @@ var _arms: HeroArms
 var _last := []
 var _pain_left := 0.0
 var _blink := true
+var _robbery := ""
 var _pain_from := Vector3.INF
 var _shown_health := Life.MOST
 
@@ -57,6 +58,12 @@ func _process(delta: float) -> void:
 		if blink != _blink:
 			_blink = blink
 			_state.queue_redraw()
+	if Engine.get_process_frames() % 15 == 0:
+		var banks: Banks = get_tree().get_first_node_in_group(&"banks")
+		var robbery := banks.state_text() if banks else ""
+		if robbery != _robbery or wanted and wanted.is_searching():
+			_robbery = robbery
+			_state.queue_redraw()
 	if _pain_left > 0.0 or life.is_down:
 		_pain_left = maxf(_pain_left - delta, 0.0)
 		_pain.queue_redraw()
@@ -86,8 +93,10 @@ func _draw_stars() -> void:
 		_state.draw_polyline(star, Color(0, 0, 0, 0.75) if has else Color(1, 1, 1, 0.35), 2.0, true)
 	if searching:
 		_text(_state, Vector2(230.0, 82.0), "HIDE! %d s" % ceili(maxf(wanted.patience() - wanted.unseen, 0.0)), 18, Color(0.7, 0.9, 1.0))
+	if _robbery:
+		_text(_state, Vector2(230.0, 82.0), _robbery, 20, Color(1.0, 0.5, 0.35))
 	if wanted.loot:
-		_text(_state, Vector2(230.0, 106.0 if searching else 82.0), "Loot Rs %d - get away!" % wanted.loot, 18, Color(1.0, 0.85, 0.4))
+		_text(_state, Vector2(230.0, 106.0 if searching or _robbery else 82.0), "Loot Rs %d - get away!" % wanted.loot, 18, Color(1.0, 0.85, 0.4))
 
 
 func _draw_state() -> void:

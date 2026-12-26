@@ -31,9 +31,9 @@ var _was_reading := false
 ## What the buttons were last drawn for: "walk", "near" (a car or helicopter), "car" or "fly".
 var _mode := "walk"
 var _arms: HeroArms
-var _shop: ShopMenu
-## A ride that can shoot, a weapon in his hands, a shop close by.
-var _extra := [false, false, false]
+var _offers: Offers
+## A ride that can shoot, a weapon in his hands, what can be done here (see Offers).
+var _extra := [false, false, ""]
 var _aiming := false
 
 
@@ -55,9 +55,9 @@ func _process(delta: float) -> void:
 		mode = "car" if garage.driven else ("fly" if garage.flown else ("near" if garage.car_in_reach() or garage.aircraft_in_reach() else "walk"))
 	if _arms == null and hero:
 		_arms = hero.arms
-		_shop = get_tree().get_first_node_in_group(&"shop_menu")
+		_offers = get_tree().get_first_node_in_group(&"offers")
 	var ride := garage.ride() if garage else null
-	var extra := [ride != null and ride.has_method(&"fire"), _arms != null and _arms.current >= 0, _shop != null and _shop.is_near()]
+	var extra := [ride != null and ride.has_method(&"fire"), _arms != null and _arms.current >= 0, _offers.text if _offers else ""]
 	if extra != _extra:
 		_extra = extra
 		if _aiming and not extra[1]:
@@ -102,7 +102,7 @@ func _buttons() -> Dictionary:
 		buttons[&"RELOAD"] = {at = size - Vector2(235, 335), radius = 42.0}
 		buttons[&"BOMB"] = {at = size - Vector2(110, 385), radius = 42.0}
 	if _extra[2]:
-		buttons[&"SHOP"] = {at = size - Vector2(510, 110), radius = 46.0}
+		buttons[StringName(_extra[2])] = {at = size - Vector2(510, 110), radius = 50.0}
 	if _mode == "near":
 		buttons[&"FLY" if garage.aircraft_in_reach() else &"DRIVE"] = {at = size - (Vector2(400, 150) if _extra[1] else Vector2(215, 245)), radius = 60.0 if _extra[1] else 66.0}
 	return buttons
@@ -166,6 +166,9 @@ func _touch_down(finger: int, pos: Vector2) -> void:
 
 
 func _press(name: StringName, finger: int) -> void:
+	if _extra[2] and name == StringName(_extra[2]):
+		_offers.use()
+		return
 	match name:
 		&"RUN":
 			_set_running(not _running)
@@ -181,8 +184,6 @@ func _press(name: StringName, finger: int) -> void:
 		&"BOMB":
 			if _arms.is_free():
 				_arms.throw_grenade()
-		&"SHOP":
-			_shop.open()
 		_:
 			_held[name] = finger
 			Input.action_press(_action(name))

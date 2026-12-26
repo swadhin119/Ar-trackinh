@@ -28,6 +28,9 @@ const VISUAL_LAYER := 2  # lets lamps inside houses leave out the trees
 
 var near_distance := 45.0
 
+## Where nothing may grow, because something was built there: x, z, radius.
+static var clearings: Array[Vector3] = []
+
 var _kinds := 2  # of trees; the kind after them is rock
 var _data: PackedFloat32Array
 ## Cell -> indices of the trees in it
@@ -49,6 +52,8 @@ func _ready() -> void:
 	_data = Terrain.load_floats(path)
 	var rocks := {}
 	for i in _data.size() / FLOATS:
+		if _is_cleared(_data[i * FLOATS], _data[i * FLOATS + 2]):
+			continue
 		var cell := _cell(_data[i * FLOATS], _data[i * FLOATS + 2])
 		var group: Dictionary = rocks if int(_data[i * FLOATS + 5]) == _kinds else _trees
 		if not group.has(cell):
@@ -79,6 +84,16 @@ func _ready() -> void:
 		_rocks.append(many)
 	_add_solids(rocks)
 	set_near_distance(near_distance)
+
+
+static func _is_cleared(x: float, z: float) -> bool:
+	for bank in BankSites.PLACES:
+		if absf(bank.at.x - x) < 17.0 and absf(bank.at.y - z) < 17.0:
+			return true
+	for spot in clearings:
+		if Vector2(spot.x - x, spot.y - z).length_squared() < spot.z * spot.z:
+			return true
+	return false
 
 
 func _prepare(source: Mesh, kind: int) -> ArrayMesh:

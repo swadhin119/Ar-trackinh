@@ -5,59 +5,6 @@ extends Fighter
 var unit: Patrol
 
 
-static var _cap: ArrayMesh
-
-
-func _build(name: String) -> void:
-	super(name)
-	if name != "police":
-		return
-	var skeleton: Skeleton3D = _model.find_children("*", "Skeleton3D", true, false)[0]
-	var head := BoneAttachment3D.new()
-	head.bone_name = "Head"
-	skeleton.add_child(head)
-	var cap := MeshInstance3D.new()
-	cap.mesh = _make_cap()
-	cap.visibility_range_end = VISIBLE
-	head.add_child(cap)
-	var rest := skeleton.get_bone_global_rest(skeleton.find_bone("Head"))
-	cap.transform = rest.affine_inverse() * Transform3D(Basis(Vector3.RIGHT, -0.08), Vector3(0.0, _top_of_head(), rest.origin.z + 0.012))
-
-
-## Metres from the feet to where the cap sits.
-func _top_of_head() -> float:
-	return 1.665
-
-
-static func _make_cap() -> ArrayMesh:
-	if _cap:
-		return _cap
-	var cloth := StandardMaterial3D.new()
-	cloth.albedo_color = Color(0.03, 0.04, 0.085)
-	cloth.roughness = 0.85
-	var shine := StandardMaterial3D.new()
-	shine.albedo_color = Color(0.015, 0.015, 0.02)
-	shine.roughness = 0.25
-	var gold := StandardMaterial3D.new()
-	gold.albedo_color = Color(0.85, 0.65, 0.25)
-	gold.metallic = 0.6
-	gold.roughness = 0.35
-	_cap = ArrayMesh.new()
-	for part: Array in [[0.098, 0.102, 0.05, Vector3(0, 0, 0), Vector3(1, 1, 1.22), shine, 0.0], [0.142, 0.1, 0.05, Vector3(0, 0.048, 0.004), Vector3(1, 1, 1.16), cloth, 0.0],
-			[0.125, 0.142, 0.018, Vector3(0, 0.082, 0.004), Vector3(1, 1, 1.16), cloth, 0.0], [0.094, 0.094, 0.008, Vector3(0, -0.022, 0.075), Vector3(1, 1, 1.0), shine, 0.32], [0.018, 0.018, 0.012, Vector3(0, 0.04, 0.142), Vector3(1, 1, 1), gold, 1.4]]:
-		var shape := CylinderMesh.new()
-		shape.top_radius = part[0]
-		shape.bottom_radius = part[1]
-		shape.height = part[2]
-		shape.radial_segments = 18
-		shape.rings = 1
-		var builder := SurfaceTool.new()
-		builder.append_from(shape, 0, Transform3D(Basis(Vector3.RIGHT, part[6]) * Basis.from_scale(part[4]), part[3]))
-		builder.set_material(part[5])
-		builder.commit(_cap)
-	return _cap
-
-
 func is_hostile() -> bool:
 	return unit._wanted.stars > 0
 
@@ -76,10 +23,41 @@ func _think(delta: float) -> void:
 		_guard(delta)
 		return
 	_alert = ANGRY
+	if _go_in(delta):
+		return
 	if wanted.stars == 1:
 		_arrest(delta)
 	else:
 		super(delta)
+
+
+## Through the door of the bank that the player is in, or out of it after him.
+func _go_in(delta: float) -> bool:
+	var banks: Banks = get_tree().get_first_node_in_group(&"banks")
+	if banks == null:
+		return false
+	var there := banks.around(_target())
+	var here := banks.around(global_position)
+	if there == here:
+		return false
+	var bank := there if there else here
+	var local := bank.to_local(global_position)
+	if absf(local.x) > 1.2 or not (absf(local.z) > 6.0 and absf(local.z) < 10.0 and local.z > 0.0):
+		_goal = bank.doorstep(here != null)
+	if _goal == Vector3.INF or absf(local.x) <= 1.2:
+		_goal = bank.doorstep(there != null)
+	if _sees_now(delta):
+		return false
+	_walk(JOG * 1.2, delta)
+	return true
+
+
+func _sees_now(delta: float) -> bool:
+	_look -= delta
+	if _look <= 0.0:
+		_look = 0.4
+		_sees = _target().distance_to(global_position) < 16.0 and _is_free(_target() + Vector3.UP * 1.3)
+	return _sees
 
 
 func _go_back(delta: float) -> void:

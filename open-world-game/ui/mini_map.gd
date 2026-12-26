@@ -29,6 +29,7 @@ const MARKER_COLOR := Color(1.0, 0.25, 0.75)
 @export var crowd: Crowd
 @export var wanted: Wanted
 
+const BANK_COLOR := Color(1.0, 0.85, 0.2)
 const BANDIT_COLOR := Color(0.9, 0.2, 0.15)
 
 ## Names on the map of the whole world.
@@ -111,7 +112,7 @@ func _ready() -> void:
 	legend.position = Vector2(24, 60)
 	legend.add_theme_constant_override(&"separation", 6)
 	_big.add_child(legend)
-	for entry: Array in [["You", ME], ["Your house", HOME_COLOR], ["Houses", HOUSE_COLOR], ["Shops (weapons, first aid)", SHOP_COLOR], ["Bandits", BANDIT_COLOR], ["Kata Nagar", CITY_COLOR], ["Military base, helicopter", BASE_COLOR], ["Your cars", CAR_COLOR],
+	for entry: Array in [["You", ME], ["Your house", HOME_COLOR], ["Houses", HOUSE_COLOR], ["Shops (weapons, first aid)", SHOP_COLOR], ["Bandits", BANDIT_COLOR], ["Banks", BANK_COLOR], ["Kata Nagar", CITY_COLOR], ["Military base, helicopter", BASE_COLOR], ["Your cars", CAR_COLOR],
 			["Traffic", TRAFFIC_COLOR], ["Marker", MARKER_COLOR], ["\nTap the map to\nset the marker.\nTap it again to\nremove it.", Color.WHITE]]:
 		var label := Label.new()
 		label.text = entry[0] if entry[1] == Color.WHITE and entry[0] != "You" else "●  " + entry[0]
@@ -261,6 +262,9 @@ func _draw_marks(view: Control, picture: ColorRect) -> void:
 					_dot(view, spot.call(Road.flat(officer.global_position)), 3.0, Color(0.35, 0.55, 1.0))
 		if wanted.chopper:
 			_dot(view, pinned.call(Road.flat(wanted.chopper.global_position)), 7.0, Color(1.0, 0.15, 0.1) if red else Color(0.25, 0.45, 1.0))
+	for bank in BankSites.PLACES:
+		if inside.call(bank.at):
+			_dot(view, spot.call(bank.at), 6.0, BANK_COLOR)
 	for car: Car in garage.cars.values():
 		if car != garage.driven:
 			_dot(view, pinned.call(Road.flat(car.global_position)), 5.0, CAR_COLOR)
