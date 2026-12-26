@@ -63,7 +63,7 @@ func _run() -> void:
 	for i in 1500:
 		graphics._adapt(0.1, 60.0)
 	_check(graphics.preset == 2 and graphics.adapted == 1.0, "auto brings the resolution back")
-	for i in 30:
+	for i in 25:
 		graphics._adapt(0.1, 35.0)
 	_check(graphics.preset == 1, "auto then lowers the quality")
 	for i in 1200:
@@ -73,6 +73,30 @@ func _run() -> void:
 		graphics._adapt(0.1, 20.0)
 	_check(graphics.preset == 0 and is_equal_approx(graphics.values.resolution, graphics.MIN_RESOLUTION), "auto goes down to the lowest")
 	_check(Engine.max_fps == 30, "and then keeps an even 30")
+	_check(graphics.bustle() < 0.5 and root.scaling_3d_scale > 0.39, "with fewer cars and people, and a picture that is not all squares")
+	for i in 500:
+		if Engine.max_fps == 30:
+			graphics._adapt(0.1, 30.0)
+	_check(Engine.max_fps == 60, "later it tries 60 again")
+	for i in 60:
+		graphics._adapt(0.1, 29.0)
+	_check(Engine.max_fps == 30, "that was too much: back to 30")
+	for i in 700:
+		if Engine.max_fps == 30:
+			graphics._adapt(0.1, 30.0)
+	for i in 100:
+		graphics._adapt(0.1, 59.0)
+	_check(Engine.max_fps == 60, "and stays at 60 when that works")
+	for i in 6000:
+		graphics._adapt(0.1, 60.0)
+	_check(graphics.bustle() == 1.0 and graphics.adapted == 1.0 and is_equal_approx(graphics.values.resolution, graphics.PRESETS.resolution[0]), "everything comes back")
+	graphics.set_auto()
+	graphics.preset = 1
+	graphics._use_preset()
+	graphics._settle_time = 0.0
+	for i in 25:
+		graphics._adapt(0.1, 45.0, 21.0, 9.0)
+	_check(graphics.adapted == 1.0 and graphics.preset == 1 and graphics.bustle() < 1.0, "a slow processor gets fewer cars, not fewer pixels")
 	graphics.set_fps_limit(60)
 	_check(Engine.max_fps == 60, "unless the player wants something else")
 

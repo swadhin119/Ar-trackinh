@@ -16,6 +16,7 @@ const SEEN_FROM := 185.0
 const ACCELERATION := 2.4
 const BRAKING := 4.0
 const THINK := 3  # physics frames
+const NEAR := 45.0
 const WAIT_GAP := 6.0  # left in front of an obstacle, enough to steer around it
 
 
@@ -39,6 +40,7 @@ class Ride:
 	var there := Transform3D.IDENTITY
 	var is_loose := false
 	var reported := 0.0
+	var owed := 0.0  # seconds since it was last set on the ground
 
 
 class Thing:
@@ -133,7 +135,17 @@ func _physics_process(delta: float) -> void:
 			continue
 		if _beat == 0:
 			_drive(ride, things, delta * THINK)
-		_place(ride, delta)
+		_move(ride, delta)
+
+
+## Those far away are set on the ground only in every third frame, and slide straight on in between.
+func _move(ride: Ride, delta: float) -> void:
+	ride.owed += delta
+	if (_beat + ride.id) % THINK and ride.car.global_position.distance_squared_to(hero.global_position) > NEAR * NEAR:
+		ride.car.global_position += ride.car.global_basis.z * ride.speed * delta
+		return
+	_place(ride, ride.owed)
+	ride.owed = 0.0
 
 
 # ---------------------------------------------------------------- coming and going
@@ -156,7 +168,7 @@ func _distance(place: Vector3) -> float:
 
 ## Brings the number of cars to what it should be and moves those left behind.
 func _keep_up() -> void:
-	var wanted := count if count >= 0 else COUNTS[Graphics.values.detail]
+	var wanted := count if count >= 0 else ceili(COUNTS[Graphics.values.detail] * Graphics.bustle())
 	# Players that are together share the traffic, those elsewhere get their own.
 	var spots: Array[Vector3] = []
 	for viewer in _viewers():
@@ -564,6 +576,7 @@ func apply_snapshot(data: PackedByteArray) -> void:
 ## Moves the host's cars on between two snapshots.
 func _show_remote(delta: float) -> void:
 	var party: Party = get_tree().get_first_node_in_group(&"party")
+	_beat = (_beat + 1) % THINK
 	var movers: Array[Car] = []
 	for car: Car in get_tree().get_nodes_in_group(&"cars"):
 		if car.puppet or not car.autopilot and not car.freeze:
@@ -585,7 +598,7 @@ func _show_remote(delta: float) -> void:
 			ride.yaw = atan2(ride.there.basis.z.x, ride.there.basis.z.z)
 			continue
 		ride.there_s = Road.around(ride.there_s + ride.speed * ride.way * delta / Road.step(ride.s))
-		_place(ride, delta)
+		_move(ride, delta)
 		var off := Road.way(ride.s, ride.there_s)
 		var jump := absf(off) > 24.0
 		ride.s = ride.there_s if jump else Road.around(ride.s + off / Road.step(ride.s) * (1.0 - exp(-4.0 * delta)))
@@ -594,7 +607,7 @@ func _show_remote(delta: float) -> void:
 			ride.car.reset_physics_interpolation()
 		ride.car.set_heard(ride.car.global_position.distance_to(hero.global_position) < 60.0)
 		ride.reported = maxf(ride.reported - delta, 0.0)
-		if ride.reported == 0.0 and _is_hit(ride, movers):
+		if ride.reported == 0.0 and ride.id % THINK == _beat and _is_hit(ride, movers):
 			ride.reported = 0.5
 			party.traffic_hit(ride.id)
 	_strays = _strays.filter(func(car: Car) -> bool: return is_instance_valid(car))

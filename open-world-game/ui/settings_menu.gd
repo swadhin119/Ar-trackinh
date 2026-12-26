@@ -26,10 +26,11 @@ func _process(_delta: float) -> void:
 	_note_time -= _delta
 	if _note_time > 0.0:
 		return
-	if _fps.visible and not Graphics.show_fps:
+	if _fps.visible and Graphics.show_fps == 0:
 		_fps.visible = false
 	if _fps.visible:
-		_fps.text = "%d FPS" % Engine.get_frames_per_second()
+		_note_time = 0.25
+		_fps.text = Graphics.report() if Graphics.show_fps == 2 else "%d FPS" % Engine.get_frames_per_second()
 
 
 func _unhandled_input(event: InputEvent) -> void:
@@ -62,7 +63,7 @@ func _show_panel(on: bool) -> void:
 
 
 func _update() -> void:
-	_fps.visible = Graphics.show_fps
+	_fps.visible = Graphics.show_fps > 0
 	for refresh in _refresh:
 		refresh.call()
 
@@ -136,7 +137,7 @@ func _build() -> void:
 				else:
 					Graphics.set_preset(value),
 			1)
-	_value_row(rows, "Resolution", &"resolution", ["40 %", "50 %", "60 %", "75 %", "90 %", "100 %"], [0.4, 0.5, 0.6, 0.75, 0.9, 1.0])
+	_value_row(rows, "Resolution", &"resolution", ["50 %", "60 %", "75 %", "90 %", "100 %"], [0.5, 0.6, 0.75, 0.9, 1.0])
 	_value_row(rows, "Shadows", &"shadows", ["Off", "Low", "Medium", "High"], [0, 1, 2, 3])
 	_value_row(rows, "Grass", &"grass", ["Off", "Low", "Medium", "High"], [0.0, 0.4, 0.75, 1.0])
 	_value_row(rows, "Trees and far view", &"detail", ["Low", "Medium", "High", "Ultra"], [0, 1, 2, 3])
@@ -149,7 +150,7 @@ func _build() -> void:
 			Sounds.get_volume, func(value: float) -> void:
 				Sounds.set_volume(value)
 				_update())
-	_row(rows, "Show FPS", ["Off", "On"], [false, true], func() -> bool: return Graphics.show_fps, Graphics.set_show_fps)
+	_row(rows, "Show FPS", ["Off", "On", "Details"], [0, 1, 2], func() -> int: return Graphics.show_fps, Graphics.set_show_fps)
 	_row(rows, "Old phone mode (OpenGL)", ["Off", "On"], [false, true],
 			Graphics.is_compatibility_mode_chosen, Graphics.set_compatibility_mode)
 	var note := _label("", 18, false)

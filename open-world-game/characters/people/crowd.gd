@@ -112,7 +112,7 @@ func _physics_process(delta: float) -> void:
 func wanted(place: Vector3) -> int:
 	if _count >= 0:
 		return _count
-	var most := COUNTS[Graphics.values.detail]
+	var most := ceili(COUNTS[Graphics.values.detail] * Graphics.bustle())
 	var s := Road.nearest_s(place)
 	if Road.flat(Road.point(s)).distance_to(Road.flat(place)) > 70.0 or MilitaryBase.contains(place):
 		return 0
