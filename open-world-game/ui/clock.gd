@@ -8,14 +8,7 @@ var button := Button.new()
 
 
 func _ready() -> void:
-	button.focus_mode = Control.FOCUS_NONE
-	button.add_theme_font_size_override(&"font_size", 20)
-	button.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
-	button.offset_left = -304
-	button.offset_right = -174
-	button.offset_top = 16
-	button.offset_bottom = 68
-	button.modulate.a = 0.75
+	SettingsMenu.dress_top_button(button, "", -204.0, -88.0)
 	button.pressed.connect(func() -> void: _skip())
 	add_child(button)
 

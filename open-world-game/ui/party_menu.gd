@@ -74,7 +74,8 @@ func _show_panel(on: bool) -> void:
 
 
 func _fill() -> void:
-	_open.text = "FRIENDS" if not Session.online else "FRIENDS (%d)" % party.friends.size()
+	_open.text = "" if not Session.online else str(party.friends.size())
+	_open.offset_left = -332.0 if not Session.online else -356.0
 	_alone.visible = not Session.online
 	_together.visible = Session.online
 	if not _panel.visible:
@@ -152,14 +153,7 @@ func _join(address: String, port := Party.PORT) -> void:
 
 
 func _build() -> void:
-	_open.focus_mode = Control.FOCUS_NONE
-	_open.add_theme_font_size_override(&"font_size", 20)
-	_open.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
-	_open.offset_left = -566
-	_open.offset_right = -424
-	_open.offset_top = 16
-	_open.offset_bottom = 68
-	_open.modulate.a = 0.75
+	SettingsMenu.dress_top_button(_open, "friends", -332.0, -278.0)
 	_open.pressed.connect(open)
 	add_child(_open)
 	_shade.color = Color(0, 0, 0, 0.45)

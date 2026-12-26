@@ -21,6 +21,10 @@ const MAX_OUT := 3  # cars standing in the world at once
 const ROAD_DISTANCE := 45.0  # so close to the road, cars are delivered there and not between fences
 const SHOULDER := 5.0  # from the middle of the road to a parked car, clear of the traffic
 const ENTER_DISTANCE := 1.9
+## Finished models of files that the player added or friends sent. Raise the version when CarBuilder changes.
+const BUILT_DIR := "user://built"
+const BUILDER_VERSION := 1
+const MOST_BUILT := 12
 ## CarBuilder guesses the size by the wheels, which is wrong for large vehicles.
 const LARGER := {"scania_touring": 1.488}
 const SIZES := [0.6, 0.7, 0.8, 0.9, 1.0, 1.1, 1.2, 1.35, 1.5, 1.75, 2.0]
@@ -318,10 +322,28 @@ static func read_model(path: String, flip: bool, size: float, texture_size: int)
 	var kept := _kept
 	if kept.get("key", "") == key:
 		return {model = kept.model, error = ""}
-	var result := _read_model(path, flip, size, texture_size)
+	# Building takes a phone long, so the result is kept for the next time.
+	var file := BUILT_DIR.path_join((key + str(BUILDER_VERSION) + RenderingServer.get_current_rendering_method()).md5_text() + ".res")
+	var result := {model = null, error = ""}
+	if path.begins_with("user://") and FileAccess.file_exists(file):
+		result.model = ResourceLoader.load(file, "", ResourceLoader.CACHE_MODE_IGNORE) as CarModel
+	if result.model == null:
+		result = _read_model(path, flip, size, texture_size)
+		if result.model and path.begins_with("user://"):
+			DirAccess.make_dir_recursive_absolute(BUILT_DIR)
+			_clear_built()
+			ResourceSaver.save(result.model, file, ResourceSaver.FLAG_COMPRESS)
 	if result.model and is_own(path):
 		_kept = {key = key, model = result.model}
 	return result
+
+
+## Only the newest ones stay.
+static func _clear_built() -> void:
+	var files := Array(DirAccess.get_files_at(BUILT_DIR)).map(func(name: String) -> String: return BUILT_DIR.path_join(name))
+	files.sort_custom(func(a: String, b: String) -> bool: return FileAccess.get_modified_time(a) > FileAccess.get_modified_time(b))
+	for file: String in files.slice(MOST_BUILT - 1):
+		DirAccess.remove_absolute(file)
 
 
 static func _read_model(path: String, flip: bool, size: float, texture_size: int) -> Dictionary:
@@ -342,6 +364,10 @@ static func _read_model(path: String, flip: bool, size: float, texture_size: int
 	if root is Node3D:
 		var builder := CarBuilder.new()
 		builder.max_texture = texture_size
+		if texture_size < 1024:
+			builder.max_body = 16000
+			builder.max_wheel = 1300
+			builder.keeps_bumps = false
 		result.model = builder.build(root, flip, size * LARGER.get(path.get_file().get_basename(), 1.0))
 		result.error = builder.error
 	if root:

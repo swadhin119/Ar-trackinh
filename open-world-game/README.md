@@ -17,8 +17,11 @@ Open this folder (`open-world-game/project.godot`) in Godot 4.8 and press F5.
 | Zoom | Wheel (all the way in for the face) | – |
 | Free the mouse | Esc, click to capture again | – |
 
-On a touchscreen: left side is a joystick (push it gently to walk), drag on the right to look,
-pinch there to zoom, and use the RUN (toggle) and JUMP buttons.
+On a touchscreen: left side is a joystick (push it gently to walk, far up to run; let go up there and he keeps
+running), drag on the right to look, pinch there to zoom, and use the buttons. In a car a thumb can slide between
+gas and brake. Settings > Controls has the camera speed, steering by wheel, arrows or tilting the phone, a second
+fire button, vibration, the size of the buttons, and "Move the buttons" to put each one anywhere
+(`ui/control_settings.gd`, `ui/touch_controls.gd`, `ui/icons/`).
 
 ## The open world
 
@@ -97,7 +100,7 @@ GLB files with Draco, Meshopt or Basis compression cannot be read.
 - `tools/build_sounds.py` calculates every sound into `sounds/`; `sounds/sounds.gd` plays them and keeps the volume;
   `sounds/surroundings.gd` has birds, crickets, city, lake and steps.
 - `TREES` in `tools/build_world.py` is the number of trees. After changing it run `tools/bake_world.gd` too.
-- `settings/graphics.gd`: phones that miss 60 FPS even at the lowest quality get an even 30.
+- `settings/graphics.gd`: phones that miss 40 FPS even at the lowest quality get an even 30.
 - Traffic moves in every physics frame but thinks only in every third.
 
 ## Bridge, river and mountain road
@@ -218,6 +221,11 @@ What is expensive is worked out beforehand and only shown on the phone:
 - The lake (`world/lake/`) mirrors only the colours of the sky; its depth comes from the height map, so the screen is not read.
 - Without real shadows characters get a `BlobShadow`.
 - Auto lowers the resolution a little before it touches the preset, and raises it again when there is room.
+  "Keep the FPS up" does the same when the player chose the quality; if that is far too much, it becomes automatic.
+- Car files that players add may have hundreds of thousands of triangles. `vehicles/car_builder.gd` makes them light:
+  few surfaces, a limit of triangles, a simple version for far away. The result is kept in `user://built`; raise
+  `BUILDER_VERSION` in `vehicles/garage.gd` when the builder changes.
+- `tests/test_controls.gd` checks the screen controls and the light cars.
 - The OpenGL renderer calculates in another colour space: shaders use `world/color_space.gdshaderinc`.
 
 After changing the land or plants, run `tools/build_world.py`, then `tools/bake_world.gd` (see the top of the files).

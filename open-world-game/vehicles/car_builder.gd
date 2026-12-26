@@ -5,6 +5,8 @@ extends RefCounted
 ## Slow for large models; call it from a thread. After build() returns null, `error` says why.
 
 const MAX_TRIANGLES := 1_200_000
+const FAR_TRIANGLES := 3600
+const PICTURES := 5  # materials of the body that keep their pictures
 const FRONT_NAMES := ["front", "head", "hood", "bonnet", "grill", "windshield", "capo", "avant", "vorne"]
 const REAR_NAMES := ["rear", "back", "tail", "trunk", "boot", "exhaust", "brakelight", "brake_light", "spoiler", "arriere", "hinten"]
 const WHEEL_NAMES := ["wheel", "tire", "tyre", "rueda", "roue", "reifen"]
@@ -13,6 +15,13 @@ const NOT_WHEEL_NAMES := ["steer", "caliper", "wheelhouse", "arch", "well"]
 var error := ""
 ## Larger textures are scaled down to this.
 var max_texture := 1024
+## Triangles that the finished body and each wheel may have. Files for films and renderings have half a million:
+## more than everything else on the screen together.
+var max_body := 34000
+var max_wheel := 2600
+## Whether bumps from pictures are kept.
+var keeps_bumps := true
+var _paint := -1  # number of the material
 
 ## Pieces of the model: connected islands of triangles.
 var _parts: Array[Part] = []
@@ -711,14 +720,21 @@ func _fill(car: CarModel, wheels: Array[Wheel], place: Transform3D) -> void:
 		for wheel in wheels:
 			wheel.missing = any_missing
 
-	car.body = _mesh(body, place)
+	car.body = _mesh(body, place, max_body, true)
 	var box := AABB(Vector3(0, 0.3, 0), Vector3.ZERO)
 	var points := PackedVector3Array()
+	var corners := 0
 	for part in body:
-		for i in part.indices:
-			points.append(place * part.source.vertices[i])
-	for p in points:
-		box = box.expand(p)
+		corners += part.indices.size()
+	var step := maxi(corners / 30000, 1)  # enough for the outline
+	for part in body:
+		for i in range(0, part.indices.size(), step):
+			points.append(place * part.source.vertices[part.indices[i]])
+		box = box.merge(place * part.box)
+	if step == 1:
+		box = AABB(Vector3(0, 0.3, 0), Vector3.ZERO)
+		for p in points:
+			box = box.expand(p)
 	car.size = Vector3(2.0 * maxf(box.end.x, -box.position.x), box.end.y, box.size.z)
 
 	if wheels.is_empty():
@@ -737,10 +753,11 @@ func _fill(car: CarModel, wheels: Array[Wheel], place: Transform3D) -> void:
 			if wheels[w].missing:
 				car.wheel_meshes.append(make_wheel(wheels[w].radius * scale * 1.02, wheels[w].half_width * scale * 2.1))
 			else:
-				car.wheel_meshes.append(_mesh(of_wheel[w], local) if of_wheel[w] else null)
+				car.wheel_meshes.append(_mesh(of_wheel[w], local, max_wheel, false) if of_wheel[w] else null)
 			car.wheel_positions.append(center)
 			car.wheel_radii.append(wheels[w].radius * scale)
 			car.wheel_steers.append(1 if foremost - center.z < wheels[w].radius * scale else 0)
+	car.far = _from_afar(car, body, place)
 	car.hull = _hull(points, box, car.wheel_radii[0])
 	car.headlight = _lamp(points, box, 1.0)
 	car.taillight = _lamp(points, box, -1.0)
@@ -771,8 +788,11 @@ func _split_pair(part: Part, wheels: Array[Wheel]) -> Dictionary:
 	return {}
 
 
-## One mesh with one surface per material: few draw calls, whatever the file looked like.
-func _mesh(parts: Array, place: Transform3D) -> ArrayMesh:
+## One mesh with few surfaces, whatever the file looked like: one per material with pictures, and everything
+## else together, its colours in the corners. At most `most` triangles.
+func _mesh(parts: Array, place: Transform3D, most: int, is_body: bool) -> ArrayMesh:
+	var shares := {}
+	parts = _choose(parts, most, 0.012, shares)
 	var by_material := {}
 	for part: Part in parts:
 		if part.indices.is_empty():
@@ -780,57 +800,461 @@ func _mesh(parts: Array, place: Transform3D) -> ArrayMesh:
 		if not by_material.has(part.source.material):
 			by_material[part.source.material] = []
 		by_material[part.source.material].append(part)
-	var normal_basis := place.basis.orthonormalized()
-	var mesh := ImporterMesh.new()
+
+	# The paint stays apart, so that it can get another colour: the largest opaque part that is not black.
+	var paint := -1
+	var best := 0.0
+	for material: int in by_material if is_body else {}:
+		var look := _tidy(_materials[material]) as StandardMaterial3D
+		if look == null or look.transparency != BaseMaterial3D.TRANSPARENCY_DISABLED:
+			continue
+		var amount := 0.0
+		for part: Part in by_material[material]:
+			amount += _area(part)
+		var color := look.albedo_color
+		amount *= 1.0 if color.v > 0.4 or color.s * color.v > 0.15 else 0.15
+		if look.resource_name == "paint":
+			amount = INF
+		if amount > best:
+			best = amount
+			paint = material
+	if is_body:
+		_paint = paint
+
+	# Every material with pictures is drawn by itself, so only the largest keep them.
+	var sizes := {}
 	for material: int in by_material:
-		var vertices := PackedVector3Array()
-		var normals := PackedVector3Array()
-		var uvs := PackedVector2Array()
-		var colors := PackedColorArray()
-		var indices := PackedInt32Array()
-		var group: Array = by_material[material]
-		var has_normals := group.all(func(p: Part) -> bool: return not p.source.normals.is_empty())
-		var has_colors := group.any(func(p: Part) -> bool: return not p.source.colors.is_empty())
-		var known := {}  # source -> {old index: new index}
-		for part: Part in group:
-			var source := part.source
-			if not known.has(source):
-				known[source] = {}
-			var renumber: Dictionary = known[source]
-			for i in part.indices:
-				var at: int = renumber.get(i, -1)
-				if at < 0:
-					at = vertices.size()
-					renumber[i] = at
-					vertices.append(place * source.vertices[i])
-					if has_normals:
-						normals.append((normal_basis * source.normals[i]).normalized())
-					uvs.append(source.uvs[i] if source.uvs else Vector2.ZERO)
-					if has_colors:
-						colors.append(source.colors[i] if source.colors else Color.WHITE)
-				indices.append(at)
-		var arrays := []
-		arrays.resize(Mesh.ARRAY_MAX)
-		arrays[Mesh.ARRAY_VERTEX] = vertices
-		arrays[Mesh.ARRAY_TEX_UV] = uvs
-		arrays[Mesh.ARRAY_INDEX] = indices
-		if has_normals:
-			arrays[Mesh.ARRAY_NORMAL] = normals
-		if has_colors:
-			arrays[Mesh.ARRAY_COLOR] = colors
+		if material != paint and _kind(_tidy(_materials[material])).is_empty():
+			var area := 0.0
+			for part: Part in by_material[material]:
+				area += _area(part)
+			sizes[material] = area
+	var pictured := sizes.keys()
+	pictured.sort_custom(func(a: int, b: int) -> bool: return sizes[a] > sizes[b])
+	pictured = pictured.slice(0, (PICTURES if keeps_bumps else 3) if is_body else (2 if keeps_bumps else 1))
+
+	var groups := {}  # key -> {arrays, material}
+	for material: int in by_material:
 		var ready := _tidy(_materials[material])
-		var wants_tangents: bool = ready is BaseMaterial3D and ready.normal_enabled
-		if not has_normals or wants_tangents:
+		var arrays := _simplify(by_material[material], shares, place)
+		var key := _kind(ready) if material != paint else ""
+		if key.is_empty() and material != paint and material not in pictured:
+			key = _kind(ready, true)
+		if key and not keeps_bumps:  # weak phones: even fewer surfaces
+			key = key.get_slice(" ", 0) if is_body else "wheel"
+		if key.is_empty():
+			if material == paint:
+				ready = ready.duplicate()
+				ready.resource_name = "paint"
+			groups["%d" % material] = {arrays = arrays, material = ready}
+			continue
+		_dip(arrays, ready as BaseMaterial3D)
+		if groups.has(key):
+			_append(groups[key].arrays, arrays)
+		else:
+			var common: BaseMaterial3D = ready.duplicate()
+			common.resource_name = "trim"
+			common.albedo_color = Color.WHITE
+			common.vertex_color_use_as_albedo = true
+			common.vertex_color_is_srgb = false
+			for slot in BaseMaterial3D.TEXTURE_MAX:
+				common.set_texture(slot, null)
+			common.normal_enabled = false
+			common.emission_enabled = false
+			common.ao_enabled = false
+			common.roughness = clampf(common.roughness, 0.1, 0.9)
+			if key == "wheel":
+				common.transparency = BaseMaterial3D.TRANSPARENCY_DISABLED
+				common.metallic = 0.4
+				common.roughness = 0.5
+			if key == "glass":
+				common.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+			groups[key] = {arrays = arrays, material = common}
+
+	var sum := 0
+	for key: String in groups:
+		sum += groups[key].arrays[Mesh.ARRAY_INDEX].size() / 3
+	for key: String in groups if sum > most * 1.6 else {}:
+		var arrays: Array = groups[key].arrays
+		var share: int = arrays[Mesh.ARRAY_INDEX].size() / 3 * most / sum
+		if share > 0:
+			groups[key].arrays = _melt(arrays, arrays[Mesh.ARRAY_INDEX], maxi(share, 30))
+
+	var mesh := ImporterMesh.new()
+	for key: String in groups:
+		var arrays: Array = groups[key].arrays
+		var ready: Material = groups[key].material
+		if arrays[Mesh.ARRAY_INDEX].is_empty():
+			continue
+		if ready is BaseMaterial3D and ready.normal_enabled:
 			var tool := SurfaceTool.new()
 			tool.create_from_arrays(arrays)
-			if not has_normals:
-				tool.generate_normals()
-			if wants_tangents:
-				tool.generate_tangents()
+			tool.generate_tangents()
 			arrays = tool.commit_to_arrays()
 		mesh.add_surface(Mesh.PRIMITIVE_TRIANGLES, arrays, [], {}, ready, ready.resource_name)
 	mesh.generate_lods(25.0, 60.0, [])
 	return mesh.get_mesh()
+
+
+## Leaves out what nobody sees, such as screws, and says how many triangles the rest may have.
+func _choose(parts: Array, most: int, tiny: float, shares: Dictionary) -> Array:
+	var count := func(list: Array) -> int: return list.reduce(func(sum: int, part: Part) -> int: return sum + part.indices.size() / 3, 0)
+	if count.call(parts) <= most:
+		return parts
+	for part: Part in parts:
+		if part.box.size == Vector3.ZERO and part.indices:  # cut out of a larger one
+			part.box = AABB(part.source.vertices[part.indices[0]], Vector3.ZERO)
+			for i in part.indices:
+				part.box = part.box.expand(part.source.vertices[i])
+	var length := _bounds.get_longest_axis_size()
+	var is_far := most == FAR_TRIANGLES
+	while tiny < 0.085:
+		var limit := tiny * length
+		# Some models consist of loose bits only: what is large as a whole stays.
+		var whole := {}  # source -> [box, triangles, those of large pieces]
+		for part: Part in parts:
+			var sum: Array = whole.get_or_add(part.source, [part.box, 0, 0])
+			sum[0] = sum[0].merge(part.box)
+			sum[1] += part.indices.size()
+			if part.box.get_longest_axis_size() > limit:
+				sum[2] += part.indices.size()
+		parts = parts.filter(func(part: Part) -> bool:
+			var sum: Array = whole[part.source]
+			return part.box.get_longest_axis_size() > limit or not is_far and sum[2] * 2 < sum[1] and sum[0].get_longest_axis_size() > limit * 3.0)
+		if parts.size() * 12 < most:
+			break
+		tiny *= 1.4
+	if count.call(parts) > most:
+		shares.merge(_share_out(parts, most))
+	return parts
+
+
+## Each piece becomes simpler by itself: taken together, whole panels could vanish.
+func _simplify(parts: Array, shares: Dictionary, place: Transform3D) -> Array:
+	var arrays := []
+	var small: Array[Part] = []
+	for part: Part in parts:
+		if part.indices.size() / 3 <= shares.get(part, 1 << 30):
+			small.append(part)
+			continue
+		var less := _reduce(_join([part], place), shares[part])
+		if arrays.is_empty():
+			arrays = less
+		else:
+			_append(arrays, less)
+	if small:
+		var rest := _join(small, place)
+		if arrays.is_empty():
+			arrays = rest
+		else:
+			_append(arrays, rest)
+	return arrays
+
+
+static func _area(part: Part) -> float:
+	var size := part.box.size
+	return size.x * size.y + size.y * size.z + size.z * size.x
+
+
+## How many triangles each piece may have: large ones, that everybody sees, more than small ones.
+func _share_out(parts: Array, most: int) -> Dictionary:
+	var shares := {}
+	var open := parts.duplicate()
+	var left := most
+	for round in 4:
+		var sum := 0.0
+		for part: Part in open:
+			sum += pow(_area(part), 0.6)
+		var still: Array = []
+		var given := 0
+		for part: Part in open:
+			var count := part.indices.size() / 3
+			var share := maxi(int(left * pow(_area(part), 0.6) / maxf(sum, 1e-12)), 8)
+			shares[part] = share
+			if count <= share:  # needs no more than it has
+				given += count
+			else:
+				still.append(part)
+		if still.size() == open.size():
+			break
+		left = maxi(left - given, 0)
+		open = still
+	return shares
+
+
+## Materials with the same word can share a surface; "" for those that need their own.
+static func _kind(material: Material, anyway := false) -> String:
+	var look := material as BaseMaterial3D
+	if look == null:
+		return ""
+	if not anyway and (look.albedo_texture or look.normal_enabled or look.emission_enabled or look.roughness_texture or look.metallic_texture \
+			or look.transparency not in [BaseMaterial3D.TRANSPARENCY_DISABLED, BaseMaterial3D.TRANSPARENCY_ALPHA]):
+		return ""
+	if look.transparency == BaseMaterial3D.TRANSPARENCY_ALPHA:
+		return "glass"
+	return "%s %d" % ["metal" if look.metallic > 0.5 else "plain", clampi(int(look.roughness * 3.0), 0, 2)]
+
+
+## Puts all colour, that of the picture and what glows, into the corners. `as_paint`: without the material's own.
+static func _dip(arrays: Array, look: BaseMaterial3D, as_paint := false) -> void:
+	var image: Image = look.albedo_texture.get_image() if look and look.albedo_texture else null
+	if image and image.is_compressed():
+		image.decompress()
+	if image:
+		image = image.duplicate()
+		image.clear_mipmaps()
+		image.resize(mini(image.get_width(), 128), mini(image.get_height(), 128), Image.INTERPOLATE_TRILINEAR if image.has_mipmaps() else Image.INTERPOLATE_BILINEAR)
+	var tint := look.albedo_color.srgb_to_linear() if look and not as_paint else Color.WHITE
+	var glow := look.emission.srgb_to_linear() * minf(look.emission_energy_multiplier, 1.0) if look and look.emission_enabled and look.emission_texture == null else Color(0, 0, 0)
+	var colors := PackedColorArray()
+	for i in arrays[Mesh.ARRAY_VERTEX].size():
+		var color := tint
+		if image and arrays[Mesh.ARRAY_TEX_UV]:
+			color *= _pixel(image, arrays[Mesh.ARRAY_TEX_UV][i])
+		if arrays[Mesh.ARRAY_COLOR]:
+			color *= arrays[Mesh.ARRAY_COLOR][i]
+		colors.append(Color(color.r + glow.r, color.g + glow.g, color.b + glow.b, color.a))
+	arrays[Mesh.ARRAY_COLOR] = colors
+
+
+static func _pixel(image: Image, uv: Vector2) -> Color:
+	uv = uv.posmod(1.0)
+	return image.get_pixel(mini(int(uv.x * image.get_width()), image.get_width() - 1), mini(int(uv.y * image.get_height()), image.get_height() - 1)).srgb_to_linear()
+
+
+## The pieces as arrays with vertices of their own.
+func _join(parts: Array, place: Transform3D) -> Array:
+	var normal_basis := place.basis.orthonormalized()
+	var vertices := PackedVector3Array()
+	var normals := PackedVector3Array()
+	var uvs := PackedVector2Array()
+	var colors := PackedColorArray()
+	var indices := PackedInt32Array()
+	var has_normals := parts.all(func(p: Part) -> bool: return not p.source.normals.is_empty())
+	var has_colors := parts.any(func(p: Part) -> bool: return not p.source.colors.is_empty())
+	var known := {}  # source -> {old index: new index}
+	for part: Part in parts:
+		var source := part.source
+		if not known.has(source):
+			known[source] = {}
+		var renumber: Dictionary = known[source]
+		for i in part.indices:
+			var at: int = renumber.get(i, -1)
+			if at < 0:
+				at = vertices.size()
+				renumber[i] = at
+				vertices.append(place * source.vertices[i])
+				if has_normals:
+					normals.append((normal_basis * source.normals[i]).normalized())
+				uvs.append(source.uvs[i] if source.uvs else Vector2.ZERO)
+				if has_colors:
+					colors.append(source.colors[i] if source.colors else Color.WHITE)
+			indices.append(at)
+	var arrays := []
+	arrays.resize(Mesh.ARRAY_MAX)
+	arrays[Mesh.ARRAY_VERTEX] = vertices
+	arrays[Mesh.ARRAY_TEX_UV] = uvs
+	arrays[Mesh.ARRAY_INDEX] = indices
+	if has_normals:
+		arrays[Mesh.ARRAY_NORMAL] = normals
+	if has_colors:
+		arrays[Mesh.ARRAY_COLOR] = colors
+	if not has_normals:
+		var tool := SurfaceTool.new()
+		tool.create_from_arrays(arrays)
+		tool.generate_normals()
+		arrays = tool.commit_to_arrays()
+	return arrays
+
+
+## The same shape with about `most` triangles, or what comes closest.
+static func _reduce(arrays: Array, most: int) -> Array:
+	if arrays[Mesh.ARRAY_INDEX].size() / 3 <= most:
+		return arrays
+	var mesh := ImporterMesh.new()
+	mesh.add_surface(Mesh.PRIMITIVE_TRIANGLES, arrays)
+	mesh.generate_lods(40.0, 60.0, [])
+	var best: PackedInt32Array = arrays[Mesh.ARRAY_INDEX]
+	for lod in mesh.get_surface_lod_count(0):
+		var next := mesh.get_surface_lod_indices(0, lod)
+		if next.size() / 3 < most * 0.4 or best.size() / 3 <= most * 1.35:
+			break  # less than that and holes appear
+		best = next
+	if best.size() / 3 > most * 1.6:  # its seams stopped it
+		return _melt(arrays, best, most)
+	var used := {}
+	var result := []
+	result.resize(Mesh.ARRAY_MAX)
+	var indices := PackedInt32Array()
+	for i in best:
+		if not used.has(i):
+			used[i] = used.size()
+		indices.append(used[i])
+	for kind: int in [Mesh.ARRAY_VERTEX, Mesh.ARRAY_NORMAL, Mesh.ARRAY_TEX_UV, Mesh.ARRAY_COLOR]:
+		if arrays[kind]:
+			var old: Variant = arrays[kind]
+			var new: Variant = old.duplicate()
+			new.resize(used.size())
+			for i: int in used:
+				new[used[i]] = old[i]
+			result[kind] = new
+	result[Mesh.ARRAY_INDEX] = indices
+	return result
+
+
+## Pulls corners that are close together and face the same way into one until few enough triangles are left.
+static func _melt(arrays: Array, old: PackedInt32Array, most: int) -> Array:
+	var places: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+	var facing: PackedVector3Array = arrays[Mesh.ARRAY_NORMAL]
+	var box := AABB(places[old[0]], Vector3.ZERO)
+	for i in old:
+		box = box.expand(places[i])
+	var grid := maxf(box.get_longest_axis_size() / maxf(sqrt(most) * 4.0, 8.0), 0.002)
+	var last := []  # one step finer
+	while true:
+		var known := {}
+		var number := {}
+		var first := PackedInt32Array()
+		for i in old:
+			if number.has(i):
+				continue
+			var key := [Vector3i((places[i] / grid).round()), Vector3i((facing[i] * 0.9).round())]
+			if not known.has(key):
+				known[key] = first.size()
+				first.append(i)
+			number[i] = known[key]
+		var indices := PackedInt32Array()
+		var seen := {}
+		for i in range(0, old.size() - 2, 3):
+			var a: int = number[old[i]]
+			var b: int = number[old[i + 1]]
+			var c: int = number[old[i + 2]]
+			if a == b or b == c or a == c:
+				continue
+			var key := Vector3i(mini(a, mini(b, c)), a + b + c, maxi(a, maxi(b, c)))
+			if not seen.has(key):
+				seen[key] = true
+				indices.append_array([a, b, c])
+		if indices.size() / 3 < most * 0.4 and last:
+			return last  # before it falls apart
+		var result := []
+		result.resize(Mesh.ARRAY_MAX)
+		for kind: int in [Mesh.ARRAY_VERTEX, Mesh.ARRAY_NORMAL, Mesh.ARRAY_TEX_UV, Mesh.ARRAY_COLOR]:
+			if arrays[kind]:
+				var new: Variant = arrays[kind].slice(0, 0)
+				new.resize(first.size())
+				for i in first.size():
+					new[i] = arrays[kind][first[i]]
+				result[kind] = new
+		result[Mesh.ARRAY_INDEX] = indices
+		if indices.size() / 3 <= most * 1.3 or grid > box.get_longest_axis_size() * 0.25:
+			return result
+		last = result
+		grid *= 1.3
+	return []
+
+
+static func _append(to: Array, more: Array) -> void:
+	var start: int = to[Mesh.ARRAY_VERTEX].size()
+	for kind: int in [Mesh.ARRAY_VERTEX, Mesh.ARRAY_NORMAL, Mesh.ARRAY_TEX_UV, Mesh.ARRAY_COLOR]:
+		if to[kind] and more[kind]:
+			to[kind] += more[kind]
+		elif to[kind]:  # a piece without colours
+			var blank: Variant = to[kind].slice(0, 0)
+			blank.resize(more[Mesh.ARRAY_VERTEX].size())
+			if kind == Mesh.ARRAY_COLOR:
+				blank.fill(Color.WHITE)
+			to[kind] += blank
+		elif more[kind]:
+			var blank: Variant = more[kind].slice(0, 0)
+			blank.resize(start)
+			if kind == Mesh.ARRAY_COLOR:
+				blank.fill(Color.WHITE)
+			to[kind] = blank + more[kind]
+	var indices: PackedInt32Array = to[Mesh.ARRAY_INDEX]
+	for i: int in more[Mesh.ARRAY_INDEX]:
+		indices.append(start + i)
+	to[Mesh.ARRAY_INDEX] = indices
+
+
+## The whole car for the distance: the paint and the rest, without pictures.
+func _from_afar(car: CarModel, body: Array, place: Transform3D) -> ArrayMesh:
+	var shares := {}
+	var parts := _choose(body, FAR_TRIANGLES, 0.05, shares)
+	var by_material := {}
+	for part: Part in parts:
+		if part.indices.size() > 0:
+			by_material.get_or_add(part.source.material, []).append(part)
+	var sums := [[], []]
+	for material: int in by_material:
+		var look := _tidy(_materials[material]) as BaseMaterial3D
+		var arrays := _simplify(by_material[material], shares, place)
+		_dip(arrays, look, material == _paint)
+		if material != _paint:  # what lies behind the paint must not come through it
+			for i in arrays[Mesh.ARRAY_VERTEX].size():
+				arrays[Mesh.ARRAY_VERTEX][i] *= Vector3(0.94, 0.985, 0.985)
+		_append_or_start(sums[0 if material == _paint else 1], arrays)
+	var result := ImporterMesh.new()
+	var paint_look := _tidy(_materials[_paint]) as BaseMaterial3D if _paint >= 0 else null
+	for part in 2:
+		if sums[part].is_empty():
+			continue
+		var look := StandardMaterial3D.new()
+		look.resource_name = "paint" if part == 0 else "trim"
+		look.vertex_color_use_as_albedo = true
+		look.albedo_color = paint_look.albedo_color if part == 0 else Color.WHITE
+		look.roughness = clampf(paint_look.roughness, 0.2, 0.7) if part == 0 else 0.6
+		look.metallic = minf(paint_look.metallic, 0.25) if part == 0 else 0.0
+		look.cull_mode = BaseMaterial3D.CULL_DISABLED
+		var arrays: Array = sums[part]
+		if arrays[Mesh.ARRAY_INDEX].size() / 3 > FAR_TRIANGLES * 1.5:
+			arrays = _melt(arrays, arrays[Mesh.ARRAY_INDEX], FAR_TRIANGLES)
+		if part == 1:
+			for i in car.wheel_positions.size():
+				_append(arrays, _drum(car.wheel_positions[i], car.wheel_radii[i], car.size.x * 0.055))
+		result.add_surface(Mesh.PRIMITIVE_TRIANGLES, arrays, [], {}, look, look.resource_name)
+	if result.get_surface_count() == 0:
+		return null
+	result.generate_lods(25.0, 60.0, [])
+	return result.get_mesh()
+
+
+## A wheel for the distance: a black drum with a grey rim on both sides.
+static func _drum(center: Vector3, radius: float, half: float) -> Array:
+	var arrays := []
+	arrays.resize(Mesh.ARRAY_MAX)
+	var places := PackedVector3Array()
+	var normals := PackedVector3Array()
+	var colors := PackedColorArray()
+	var indices := PackedInt32Array()
+	var rubber := Color(0.004, 0.004, 0.005)
+	var metal := Color(0.07, 0.07, 0.075)
+	for ring: Array in [[-half, 0.0, metal], [-half, 0.5, metal], [-half, 0.56, rubber], [-half, 1.0, rubber], [half, 1.0, rubber], [half, 0.56, rubber], [half, 0.5, metal], [half, 0.0, metal]]:
+		var start := places.size()
+		for k in 11:
+			var out := Vector3(0.0, cos(k * TAU / 10.0), sin(k * TAU / 10.0))
+			places.append(center + Vector3(ring[0], 0.0, 0.0) + out * radius * float(ring[1]))
+			normals.append((Vector3(signf(ring[0]), 0.0, 0.0) + out * (0.8 if ring[1] == 1.0 else 0.0)).normalized())
+			colors.append(ring[2])
+			if start > 0 and k > 0:
+				var a := start + k
+				indices.append_array([a, a - 1, a - 12, a, a - 12, a - 11])
+	arrays[Mesh.ARRAY_VERTEX] = places
+	arrays[Mesh.ARRAY_NORMAL] = normals
+	arrays[Mesh.ARRAY_COLOR] = colors
+	arrays[Mesh.ARRAY_INDEX] = indices
+	return arrays
+
+
+static func _append_or_start(sum: Array, arrays: Array) -> void:
+	var clean := []
+	clean.resize(Mesh.ARRAY_MAX)
+	for kind: int in [Mesh.ARRAY_VERTEX, Mesh.ARRAY_NORMAL, Mesh.ARRAY_COLOR, Mesh.ARRAY_INDEX]:
+		clean[kind] = arrays[kind]
+	if sum.is_empty():
+		sum.append_array(clean)
+	else:
+		_append(sum, clean)
 
 
 var _tidied := {}
@@ -842,6 +1266,14 @@ func _tidy(material: Material) -> Material:
 	var result: Material
 	if material is BaseMaterial3D:
 		result = material.duplicate()
+		if not keeps_bumps:
+			result.normal_enabled = false
+			result.normal_texture = null
+			result.ao_enabled = false
+			result.ao_texture = null
+		result.heightmap_enabled = false
+		result.refraction_enabled = false
+		result.subsurf_scatter_enabled = false
 		for slot in BaseMaterial3D.TEXTURE_MAX:
 			var texture: Texture2D = result.get_texture(slot)
 			if texture:

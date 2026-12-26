@@ -6,6 +6,8 @@ extends Node
 ## "grass" (with set_amount(), like world/grass/grass.gd), "plants" (Plants) and "terrain" (Terrain).
 
 signal changed
+## The quality that the player chose was far too much for this device: it is automatic again.
+signal gave_up
 
 const SAVE_PATH := "user://graphics.cfg"
 ## Read by the engine at startup (application/config/project_settings_override).
@@ -17,23 +19,25 @@ const START_SECONDS := 6.0
 const PRESET_NAMES: Array[String] = ["Low", "Medium", "High", "Ultra"]
 ## One value per preset, in the same order as PRESET_NAMES.
 const PRESETS := {
-	resolution = [0.65, 0.85, 1.0, 1.0],
+	resolution = [0.65, 0.8, 1.0, 1.0],
 	shadows = [0, 1, 2, 3],
 	grass = [0.2, 0.5, 0.9, 1.0],
 	detail = [0, 1, 2, 3],
 	antialiasing = [0, 1, 1, 2],
-	effects = [false, true, true, true],
+	effects = [false, false, true, true],
 }
 const CUSTOM := 4
-const VERSION := 3  # of the presets; raise it when they change
+const VERSION := 4  # of the presets; raise it when they change
 const MIN_RESOLUTION := 0.4
 ## 3D is never drawn with more lines than this: on a small, very sharp screen nobody can tell.
 const MAX_LINES := 1080.0
+const MAX_LINES_PHONE := 900.0
 ## The automatic mode first lowers the resolution to this share, unseen by most, then the preset.
 const MIN_ADAPTED := 0.7
-## Phones that cannot reach 60 even at the lowest quality get an even 30, which looks smoother
-## than something that jumps between 35 and 55.
+## Phones that do not even reach 40 at the lowest quality get an even 30, which looks smoother
+## than something that jumps between 25 and 40.
 const STEADY_FPS := 30
+const HOPELESS := 40.0
 
 ## Directional shadow map size, filter, distance in metres, number of splits.
 const SHADOW_LEVELS := [
@@ -59,6 +63,9 @@ var preset := 1
 var values := {}
 var fps_limit := 60
 var show_fps := false
+## Holds the frame rate even when the player chose the quality himself: first by a lower resolution, and when
+## that is not nearly enough, by going back to the automatic mode.
+var guard := true
 
 ## Share of the chosen resolution in use now; below 1 only while the automatic mode needs it.
 var adapted := 1.0
@@ -137,6 +144,13 @@ func set_fps_limit(limit: int) -> void:
 	_commit()
 
 
+func set_guard(on: bool) -> void:
+	guard = on
+	if not on and not auto:
+		adapted = 1.0
+	_commit()
+
+
 func set_show_fps(on: bool) -> void:
 	show_fps = on
 	_commit()
@@ -178,7 +192,7 @@ func apply() -> void:
 	Engine.max_physics_steps_per_frame = 4
 	var viewport := get_viewport()
 	var lines := maxf(get_window().size.y, 1.0)
-	viewport.scaling_3d_scale = clampf(values.resolution * adapted * minf(1.0, MAX_LINES / lines), 0.25, 1.0)
+	viewport.scaling_3d_scale = clampf(values.resolution * adapted * minf(1.0, (MAX_LINES_PHONE if OS.has_feature("mobile") else MAX_LINES) / lines), 0.25, 1.0)
 	viewport.msaa_3d = values.antialiasing
 
 	var shadow: Variant = SHADOW_LEVELS[values.shadows]
@@ -221,7 +235,7 @@ func apply() -> void:
 		world.environment.glow_enabled = values.effects
 		var sky := world.environment.sky
 		# The sky mirrored in cars and windows.
-		world.environment.reflected_light_source = Environment.REFLECTION_SOURCE_SKY if values.effects else Environment.REFLECTION_SOURCE_DISABLED
+		world.environment.reflected_light_source = Environment.REFLECTION_SOURCE_SKY if values.detail >= 1 else Environment.REFLECTION_SOURCE_DISABLED
 		if sky:  # sharper reflections
 			sky.radiance_size = Sky.RADIANCE_SIZE_128 if values.detail >= 2 else Sky.RADIANCE_SIZE_32
 		world.environment.ssao_enabled = values.effects  # Forward+ only; ignored elsewhere
@@ -229,7 +243,7 @@ func apply() -> void:
 
 
 func _process(delta: float) -> void:
-	if auto and not get_tree().paused:
+	if (auto or guard) and not get_tree().paused:
 		_adapt(delta, Engine.get_frames_per_second())
 
 
@@ -246,23 +260,35 @@ func _adapt(delta: float, fps: float) -> void:
 		target = STEADY_FPS
 	_slow_time = _slow_time + delta if fps < target * 0.85 else maxf(_slow_time - delta, 0.0)
 	_good_time = _good_time + delta if fps > target * 0.95 else 0.0
-	if _slow_time >= 2.0:
+	var far_off := fps < target * 0.6  # then small steps would take too long
+	if _slow_time >= (1.2 if far_off else 2.0):
 		_slow_time = 0.0
 		_good_needed = minf(_good_needed * 2.0, 300.0)
 		_settle_time = 1.0
-		var far_off := fps < target * 0.5  # then small steps would take too long
-		if adapted > MIN_ADAPTED + 0.01 and not (far_off and preset > 0 and preset < CUSTOM):
+		if not auto:
+			if adapted > MIN_ADAPTED + 0.01:
+				adapted = maxf(adapted - 0.15, MIN_ADAPTED)
+				apply()
+			elif fps < target * 0.7:
+				auto = true
+				preset = mini(preset, 3)
+				adapted = 0.9
+				if preset > 0:
+					preset -= 1
+				_use_preset()
+				gave_up.emit()
+		elif adapted > MIN_ADAPTED + 0.01 and not (far_off and preset > 0 and preset < CUSTOM):
 			adapted = maxf(adapted - (0.2 if far_off else 0.1), MIN_ADAPTED)
 			apply()
 		elif preset > 0:
-			_settle_time = 3.0
+			_settle_time = 1.5
 			adapted = 0.9
 			preset -= 1
 			_use_preset()
 		elif values.resolution > MIN_RESOLUTION:
 			values.resolution = maxf(values.resolution - 0.1, MIN_RESOLUTION)
 			_commit()
-		elif not _steady and target > STEADY_FPS:
+		elif not _steady and target > STEADY_FPS and fps < HOPELESS:
 			_steady = true
 			apply()
 	elif _good_time >= _good_needed and adapted < 1.0:
@@ -286,6 +312,7 @@ func _commit() -> void:
 	file.set_value("graphics", "preset", preset)
 	file.set_value("graphics", "fps_limit", fps_limit)
 	file.set_value("graphics", "show_fps", show_fps)
+	file.set_value("graphics", "guard", guard)
 	for key: StringName in values:
 		file.set_value("values", key, values[key])
 	file.save(SAVE_PATH)
@@ -299,6 +326,7 @@ func _load() -> void:
 	fps_limit = maxi(file.get_value("graphics", "fps_limit", 60), 0)
 	show_fps = file.get_value("graphics", "show_fps", false)
 	# The presets of an older version of the game do not count any more.
+	guard = file.get_value("graphics", "guard", true)
 	var old: bool = file.get_value("graphics", "version", 1) != VERSION
 	if old and auto:
 		preset = guess_preset()

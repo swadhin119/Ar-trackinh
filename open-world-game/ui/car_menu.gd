@@ -79,15 +79,7 @@ func _say(text: String) -> void:
 
 
 func _build() -> void:
-	_open.text = "CARS"
-	_open.focus_mode = Control.FOCUS_NONE
-	_open.add_theme_font_size_override(&"font_size", 20)
-	_open.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
-	_open.offset_left = -414
-	_open.offset_right = -314
-	_open.offset_top = 16
-	_open.offset_bottom = 68
-	_open.modulate.a = 0.75
+	SettingsMenu.dress_top_button(_open, "drive", -268.0, -214.0)
 	_open.pressed.connect(open)
 	add_child(_open)
 

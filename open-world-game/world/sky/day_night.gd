@@ -34,6 +34,7 @@ const JUNGLE_FOG := 0.0062
 var _mood := 0.0  # how much of that is mixed in where the camera is
 var _clear_fog := 0.0
 var _skip := 0.0
+var _since := 0.0
 var _sky: ShaderMaterial
 
 
@@ -52,7 +53,11 @@ func _process(delta: float) -> void:
 		_skip -= jump
 		hours += jump
 	hour = fposmod(hour + hours, 24.0)
-	update()
+	# Nobody sees the sun move from one frame to the next.
+	_since += delta
+	if _since > 0.1 or _skip > 0.0:
+		_since = 0.0
+		update()
 
 
 ## Lets some hours pass quickly.

@@ -63,9 +63,12 @@ func _run() -> void:
 	for i in 1500:
 		graphics._adapt(0.1, 60.0)
 	_check(graphics.preset == 2 and graphics.adapted == 1.0, "auto brings the resolution back")
-	for i in 150:
+	for i in 30:
 		graphics._adapt(0.1, 35.0)
 	_check(graphics.preset == 1, "auto then lowers the quality")
+	for i in 1200:
+		graphics._adapt(0.1, 45.0)
+	_check(graphics.preset == 0 and Engine.max_fps == 60, "45 pictures are better than an even 30")
 	for i in 1200:
 		graphics._adapt(0.1, 20.0)
 	_check(graphics.preset == 0 and is_equal_approx(graphics.values.resolution, graphics.MIN_RESOLUTION), "auto goes down to the lowest")
@@ -73,6 +76,15 @@ func _run() -> void:
 	graphics.set_fps_limit(60)
 	_check(Engine.max_fps == 60, "unless the player wants something else")
 
+	# The guard: also when he chose the quality himself.
+	graphics.set_preset(3)
+	graphics._settle_time = 0.0
+	for i in 60:
+		graphics._adapt(0.1, 48.0)
+	_check(graphics.preset == 3 and not graphics.auto and graphics.adapted < 1.0, "a chosen quality stays, with fewer pixels")
+	for i in 100:
+		graphics._adapt(0.1, 18.0)
+	_check(graphics.auto and graphics.preset < 3, "unless it is far too much: then it becomes automatic")
 	graphics.set_compatibility_mode(true)
 	_check(graphics.is_compatibility_mode_chosen(), "old phone mode on")
 	graphics.set_compatibility_mode(false)

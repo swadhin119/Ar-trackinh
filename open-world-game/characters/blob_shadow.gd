@@ -7,6 +7,9 @@ const REACH := 4.0
 @export var size := Vector2(1.4, 1.4)
 
 var _body: CollisionObject3D
+var _beat := randi() % 30
+var _away := 0.0
+var _was_at := Vector3.INF
 
 
 func _ready() -> void:
@@ -35,8 +38,17 @@ func _ready() -> void:
 
 
 func _physics_process(_delta: float) -> void:
-	if not visible:
+	if not visible or not is_inside_tree():
 		return
+	_beat += 1
+	if _beat % 30 == 0:
+		var camera := get_viewport().get_camera_3d()
+		_away = camera.global_position.distance_to(_body.global_position) if camera else 0.0
+	# Far ones are not drawn, and under what stands still nothing changes.
+	var here := _body.global_position
+	if _away > visibility_range_end + 5.0 or _beat % 20 and here.distance_squared_to(_was_at) < 0.0004 or _away > 30.0 and _beat % 2:
+		return
+	_was_at = here
 	var from := _body.global_position + Vector3.UP * 0.5
 	var ray := PhysicsRayQueryParameters3D.create(from, from + Vector3.DOWN * REACH, 3, [_body.get_rid()])
 	var hit := get_world_3d().direct_space_state.intersect_ray(ray)

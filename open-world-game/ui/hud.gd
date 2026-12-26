@@ -114,7 +114,7 @@ func _draw_state() -> void:
 		if ride.has_method(&"ammo_text"):
 			_text(_state, corner, ride.ammo_text(), 24, Color.WHITE, true)
 		return
-	var data := _arms.weapon() if _arms else {}
+	var data := _arms.weapon() if _arms and not DisplayServer.is_touchscreen_available() else {}  # there it stands on a button
 	if data:
 		_text(_state, corner, data.title, 20, Color(1, 1, 1, 0.85), true)
 		_text(_state, corner + Vector2(0, 32), "%d / %d" % [life.loaded[data.id], life.ammo[data.id]] if _arms.reload_left <= 0.0 else "reloading", 28, Color.WHITE if life.loaded[data.id] > data.magazine / 4 else Color(1.0, 0.55, 0.4), true)

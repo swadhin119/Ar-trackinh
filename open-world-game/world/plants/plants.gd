@@ -182,7 +182,7 @@ func _process(_delta: float) -> void:
 		_picked_at = camera.global_position
 		if visible_distance == 0.0 or _picked_at.x > Terrain.HALF - 100.0:
 			_pick()
-	if _waiting and _picked_at.is_finite():
+	if _waiting and _picked_at.is_finite() and Engine.get_process_frames() % 4 == 0:
 		_add_near_solids()
 
 

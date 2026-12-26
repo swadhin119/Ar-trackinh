@@ -13,6 +13,8 @@ func _initialize() -> void:
 			continue
 		var root: Node = load("res://cars/" + file).instantiate()
 		var builder := CarBuilder.new()
+		builder.max_body = 1 << 24  # they were made small by hand
+		builder.max_wheel = 1 << 24
 		var model := builder.build(root, false, 1.488 if file.begins_with("scania") else 1.0)  # as Garage.LARGER, which cannot be named here
 		root.free()
 		if model == null:
