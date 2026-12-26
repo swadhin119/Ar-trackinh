@@ -53,6 +53,7 @@ func _process(delta: float) -> void:
 		_last = now
 		_cross.queue_redraw()
 		_state.queue_redraw()
+		_pain.queue_redraw()  # also when he is up again: otherwise the words stay
 	if wanted and wanted.is_searching():
 		var blink := fmod(Time.get_ticks_msec() / 1000.0, 0.8) < 0.45
 		if blink != _blink:

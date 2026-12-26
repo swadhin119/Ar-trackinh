@@ -19,12 +19,14 @@ uniform vec4 lake2;        // x, z, reach, water level
 uniform vec2 river2;       // water levels: reservoir, river
 
 vec3 lands(vec2 place, float px) {
-	vec2 uv = (place - vec2(512.0, -1024.0)) / vec2(3072.0, 2048.0);
+	vec2 uv = (place - vec2(512.0, -1024.0)) / vec2(3072.0, 4096.0);
 	vec4 baked = texture(ground2, uv);
 	vec3 color = mix(baked.rgb * 1.15, vec3(0.5), 0.1);
 	float level = -1e3;
 	if (length(place - lake2.xy) < lake2.z * 1.4) {
 		level = lake2.w;
+	} else if (place.y > 2050.0) {
+		level = 0.0;
 	} else if (abs(place.x - 2745.0) < 280.0 && place.y < -65.0) {
 		level = place.y > -330.0 ? river2.x : river2.y;
 	}
@@ -34,6 +36,11 @@ vec3 lands(vec2 place, float px) {
 		vec2 way = place - vec2(2550.6, -558.5);
 		float t = clamp(dot(way, vec2(384.0, -95.0)) / dot(vec2(384.0, -95.0), vec2(384.0, -95.0)), 0.0, 1.0);
 		away = min(away, length(way - vec2(384.0, -95.0) * t));
+	}
+	if (place.y > 2290.0 && place.y < 2710.0) {  // the bridge to the island
+		vec2 way = place - vec2(1885.0, 2290.0);
+		float t = clamp(dot(way, vec2(47.0, 415.0)) / dot(vec2(47.0, 415.0), vec2(47.0, 415.0)), 0.0, 1.0);
+		away = min(away, length(way - vec2(47.0, 415.0) * t));
 	}
 	float width = max(3.6, px * 1.9);
 	color = mix(color, vec3(0.12), smoothstep(width + 1.2 * px, width, away - 1.4 * px));
@@ -46,7 +53,7 @@ void fragment() {
 	float c = cos(-turn);
 	vec2 place = center + vec2(p.x * c - p.y * s, p.x * s + p.y * c) * reach;
 	vec2 uv = (place + 512.0) / 1024.0;
-	float px = fwidth(p.y) * reach;
+	float px = min(fwidth(p.y) * reach, 4.4);  // the distance to the road is known only near it
 	vec4 baked = texture(ground, uv);
 	vec3 color = mix(baked.rgb * mix(0.6, 1.0, baked.a) * 1.5, vec3(0.5), 0.12);
 	vec2 off = abs(place - lake.xy);
@@ -77,7 +84,7 @@ void fragment() {
 	float wall = max(yard.x, yard.y);
 	color = mix(color, vec3(0.52, 0.55, 0.42), smoothstep(px, 0.0, wall));
 	color = mix(color, vec3(0.25, 0.3, 0.15), smoothstep(px * 2.0, px, abs(wall)));
-	if (place.x > 512.0 && place.x < 3584.0 && abs(place.y) < 1024.0) {
+	if (place.x > 512.0 && place.x < 3584.0 && place.y > -1024.0 && place.y < 3072.0) {
 		color = lands(place, px);
 	} else if (any(lessThan(uv, vec2(0.0))) || any(greaterThan(uv, vec2(1.0)))) {
 		color = vec3(0.13, 0.15, 0.17);

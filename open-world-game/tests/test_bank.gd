@@ -73,7 +73,7 @@ func _walk_to(goal: Vector3, frames := 600) -> bool:
 
 func _rob() -> void:
 	var banks := home.get_node(^"Banks").get_children()
-	_check(banks.size() == 3, "three banks")
+	_check(banks.size() == 4, "four banks")
 	var space := home.get_world_3d().direct_space_state
 	for bank: Node3D in banks:
 		var road: Vector3 = load("res://world/road/road.gd").point(load("res://world/road/road.gd").nearest_s(bank.global_position))

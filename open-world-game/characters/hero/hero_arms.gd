@@ -49,7 +49,7 @@ func weapon() -> Dictionary:
 
 ## Up at the shoulder, so that he faces where the camera looks.
 func is_raised() -> bool:
-	return current >= 0 and (aiming or _raised > 0.0) and not hero.fallen
+	return current >= 0 and (aiming or _raised > 0.0) and not hero.fallen and not hero.swimming
 
 
 ## Next weapon he owns, then empty hands.

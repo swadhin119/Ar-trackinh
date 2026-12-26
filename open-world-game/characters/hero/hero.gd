@@ -15,11 +15,17 @@ signal look_changed
 @export var turn_speed := 9.0
 @export var jump_height := 0.75
 
+@export var swim_speed := 1.9
+
 @export_group("Camera")
 @export var mouse_sensitivity := 0.0025
 @export var stick_sensitivity := 2.6
 @export var min_zoom := 0.7
 @export var max_zoom := 5.0
+
+## How deep his feet are when he swims, and how deep the water must be for it.
+const FLOATS := 0.96
+const SWIMS := 1.35
 
 ## The speed (m/s) and stride (metres per animation cycle) of each captured gait.
 ## Printed by tools/build_hero.py into gaits.json; they keep the feet from sliding.
@@ -36,6 +42,8 @@ var fallen := false
 var arms := HeroArms.new()
 ## Hanging on a parachute.
 var gliding := false
+## In water that is too deep to stand in.
+var swimming := false
 ## What he dances or shows just now (see Emotes), or "".
 var emote := ""
 
@@ -52,6 +60,7 @@ var _clips: Array[AnimationNodeAnimation] = []
 var _player: AnimationPlayer
 var _handset: Node3D
 var _glided := 0.0
+var _terrain: Terrain
 var _state := &"ground"
 var _land_time := 0.0
 var _yaw := 0.0
@@ -146,7 +155,9 @@ func face(direction: Vector3) -> void:
 
 ## Starts a dance or gesture; "" ends it. Walking ends it too.
 func perform(id: String) -> void:
-	if id and (fallen or gliding or not model.visible or not puppet and not is_on_floor() or Emotes.find(id) < 0):
+	if id and (fallen or gliding or not model.visible or not puppet and not is_on_floor() and not swimming or Emotes.find(id) < 0):
+		return
+	if swimming and id != "swim":
 		return
 	emote = id
 	if id.is_empty():
@@ -188,6 +199,7 @@ func _make_handset() -> Node3D:
 ## All strength is gone.
 func fall_down() -> void:
 	_close_parachute()
+	swimming = false
 	perform("")
 	fallen = true
 	velocity = Vector3.ZERO
@@ -246,6 +258,7 @@ func get_up(where: Vector3) -> void:
 ## Disappears into a car or the helicopter, which takes over camera and controls and carries the hero along.
 func sit_in(_vehicle: Node3D) -> void:
 	_close_parachute()
+	swimming = false
 	perform("")
 	_set_present(false)
 
@@ -348,11 +361,17 @@ func _physics_process(delta: float) -> void:
 		if on_floor and get_last_motion().y < 0.0 and _glided > 0.2:
 			_close_parachute()
 		_glided += delta
+	var level := _swim()
+	if swimming:
+		top_speed = swim_speed * (1.5 if top_speed == sprint_speed else 1.0)
 	var flat := Vector3(velocity.x, 0.0, velocity.z)
-	flat = flat.move_toward(direction * top_speed, (acceleration if on_floor else air_acceleration) * delta)
+	flat = flat.move_toward(direction * top_speed, (acceleration if on_floor and not swimming else air_acceleration) * delta)
 	velocity.x = flat.x
 	velocity.z = flat.z
-	if not on_floor:
+	if swimming:
+		# Comes up quickly, but dives a little after a jump.
+		velocity.y = move_toward(velocity.y, clampf((level - FLOATS - global_position.y) * 2.5, -1.2, 2.5), 26.0 * delta)
+	elif not on_floor:
 		velocity.y -= _gravity * delta
 		if gliding:
 			velocity.y = maxf(velocity.y, minf(velocity.y + _gravity * delta * 3.0, -4.2))
@@ -363,6 +382,24 @@ func _physics_process(delta: float) -> void:
 
 	_turn(direction, delta)
 	_animate(delta, fall_speed)
+
+
+## Starts and ends swimming; the height of the water.
+func _swim() -> float:
+	if _terrain == null:
+		_terrain = get_tree().get_first_node_in_group(&"terrain")
+	var level := _terrain.water_level(global_position.x, global_position.z) if _terrain and not fallen else -INF
+	var deep := level - global_position.y
+	var on := deep > (FLOATS - 0.1 if swimming else SWIMS) and deep < 30.0
+	# Where the bed is close he stands.
+	if on and level - _terrain.height_at(global_position.x, global_position.z) < 1.1:
+		on = false
+	if on != swimming:
+		swimming = on
+		if on:
+			_close_parachute()
+		perform("swim" if on else "")
+	return level
 
 
 ## Faces the movement direction and leans into the turn.
@@ -393,6 +430,8 @@ func _animate(delta: float, fall_speed: float) -> void:
 	var speed := Vector2(real.x, real.z).length()
 	_show_gait(speed, delta, _backwards)
 	if fallen:
+		return
+	if swimming:
 		return
 	if emote:
 		_emote_left -= delta

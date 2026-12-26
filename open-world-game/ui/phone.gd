@@ -447,7 +447,7 @@ func _fill_help() -> void:
 		_fill(), Color(0.3, 0.25, 0.45, 0.9), wanted.stars > 0 and life.money >= fee)
 	_text("Taxi: you are there at once", 19)
 	var map: MiniMap = get_parent().get_node(^"MiniMap")
-	var places: Array[Array] = [["Home", Vector2(-2.0, 5.0)], ["Airport", Vector2(1300.0, 672.0)], ["Madrid", Vector2(1190.0, -440.0)], ["Kata Nagar", Vector2(0.0, -200.0)], ["Jungle village", Vector2(2465.0, 612.0)]]
+	var places: Array[Array] = [["Home", Vector2(-2.0, 5.0)], ["Airport", Vector2(1300.0, 672.0)], ["Madrid", Vector2(1190.0, -440.0)], ["Kata Nagar", Vector2(0.0, -200.0)], ["Jungle village", Vector2(2465.0, 612.0)], ["Sagar City", Vector2(1820.0, 2300.0)], ["Snow mountain", Vector2(2330.0, 1225.0)]]
 	if map.marker.is_finite():
 		places.push_front(["To the marker", map.marker])
 	for place in places:

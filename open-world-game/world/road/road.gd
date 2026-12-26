@@ -1,13 +1,13 @@
 class_name Road
 extends RefCounted
-## The roads that the traffic drives: the ring, the loop through Kata Nagar, the highway, Madrid and the
-## desert, each a closed line of points about 2 m apart. Places are given by `s`, the number of points
+## The roads that the traffic drives: the ring, the loop through Kata Nagar, the highway, Madrid, the
+## desert and the south, each a closed line of points about 2 m apart. Places are given by `s`, the number of points
 ## along the line (with a fraction), and `side`, the metres to the right of its middle. The points of
 ## each loop start CITY after those of the one before.
 
-const PATHS: Array[String] = ["res://world/terrain/road.bin", "res://world/city/road.bin", "res://world/lands/highway.bin", "res://world/lands/madrid_road.bin", "res://world/lands/nevada_road.bin"]
+const PATHS: Array[String] = ["res://world/terrain/road.bin", "res://world/city/road.bin", "res://world/lands/highway.bin", "res://world/lands/madrid_road.bin", "res://world/lands/nevada_road.bin", "res://world/lands/south_road.bin"]
 const CITY := 10000  # points of one loop at most
-enum {RING, KATA_NAGAR, HIGHWAY, MADRID, DESERT}
+enum {RING, KATA_NAGAR, HIGHWAY, MADRID, DESERT, SOUTH}
 const HALF_WIDTH := 3.6
 ## Middle of a lane. People drive on the left.
 const LANE := 1.85

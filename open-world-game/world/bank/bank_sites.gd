@@ -6,6 +6,7 @@ const PLACES: Array[Dictionary] = [
 	{name = "KATA NAGAR BANK", at = Vector2(22.5, -241.0), front = 0, seconds = 75.0, money = 60000, crime = &"big_bank", guards = ["smg", "rifle", "smg", "rifle", "lmg"], wall = Color(0.32, 0.34, 0.42), trim = Color(0.2, 0.9, 1.0)},
 	{name = "CITY BANK", at = Vector2(1424.0, -386.4), front = -1, seconds = 55.0, money = 35000, crime = &"bank", guards = ["pistol", "smg", "rifle", "smg"], wall = Color(0.93, 0.87, 0.74), trim = Color(0.75, 0.55, 0.25)},
 	{name = "HIGHWAY BANK", at = Vector2(2128.0, 220.0), front = -1, seconds = 45.0, money = 22000, crime = &"bank", guards = ["pistol", "rifle", "smg"], wall = Color(0.82, 0.68, 0.52), trim = Color(0.5, 0.2, 0.12)},
+	{name = "SAGAR BANK", at = Vector2(2216.0, 2250.0), front = -1, seconds = 60.0, money = 42000, crime = &"bank", guards = ["smg", "rifle", "smg", "rifle"], wall = Color(0.78, 0.86, 0.88), trim = Color(0.1, 0.42, 0.6)},
 ]
 
 

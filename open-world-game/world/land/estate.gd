@@ -225,7 +225,7 @@ func _is_good_ground(plot: Dictionary) -> bool:
 	var where := Vector3(plot.x, 0.0, plot.z)
 	var bounds := absf(where.x) < 470.0 and absf(where.z) < 470.0
 	if where.x > Terrain.HALF:
-		bounds = Rect2(560.0, -970.0, 2970.0, 1940.0).has_point(Vector2(where.x, where.z))
+		bounds = Lands.city_distance(where.x, where.z) > 16.0 and Rect2(560.0, -970.0, 2970.0, 3980.0).has_point(Vector2(where.x, where.z))
 	if not bounds or City.distance(where) < 20.0 or River.distance(where) < 18.0 and absf(where.x) < Terrain.HALF or MilitaryBase.contains(where):
 		return false
 	var there := Transform3D(Basis(Vector3.UP, plot.turn), where)

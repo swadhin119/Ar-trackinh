@@ -1,15 +1,15 @@
 class_name Lands
 extends StaticBody3D
-## Everything beyond the tunnel: 3072 x 2048 m east of the valley with an airport, Madrid, a desert and a
-## jungle. Made by tools/build_lands.py. What stands on it is brought by Region nodes, piece by piece.
+## Everything beyond the tunnel: 3072 x 4096 m east of the valley: in the north an airport, Madrid, a desert and a
+## jungle, in the south a city by the sea, a snowy mountain and an island. Made by tools/build_lands.py and build_south.py. What stands on it is brought by Region nodes, piece by piece.
 ## While the player is in one half of the world, the other is hidden, so that size costs nothing.
 
 const DIR := "res://world/lands/"
 const CORNER := Vector2(512.0, -1024.0)
-const SIZE := Vector2(3072.0, 2048.0)
+const SIZE := Vector2(3072.0, 4096.0)
 const STEP := 4.0
 const COLUMNS := 769
-const ROWS := 513
+const ROWS := 1025
 const CHUNK := 256.0
 ## The origins of the models they are made of, as in tools/build_lands.py.
 const MADRID := Vector3(1180.0, 13.0, -480.0)
@@ -17,6 +17,10 @@ const DESERT := Vector3(2750.0, 24.0, -520.0)
 ## As in tools/build_places.py.
 const AIRPORT := Vector3(1300.0, 9.0, 600.0)
 const JUNGLE := Vector3(2820.0, 19.0, 650.0)
+## Mountains lie between north and south; from this side of these lines (z) one does not see the other half.
+const NORTH_ENDS := 1420.0
+const SOUTH_BEGINS := 620.0
+const MIDDLE := 1024.0
 const HALF_ROAD := 5.5  # this close to a road the ground stays as it is
 const TILE := 256  # cells per side of a piece of the collision shape
 const BORDER := 14.0
@@ -36,21 +40,39 @@ const DECK := 52.3  # height of the bridge in the desert
 
 enum Place {LAKE_X, LAKE_Z, LAKE_RADIUS, LAKE_LEVEL, RESERVOIR, RIVER, AIRPORT, CAMP_X, CAMP_Z, CAMP_Y, HUTS_X, HUTS_Z, HUTS_Y, TRAIL}
 
+## Numbers of tools/build_south.py.
+enum South {CITY_LEFT, CITY_RIGHT, CITY_BACK, CITY_FRONT, CITY_LEVEL, TOP_X, TOP_Z, TOP_Y, ISLAND_X, ISLAND_Z, ISLAND_REACH, BRIDGE_X, BRIDGE_Z, BRIDGE_END_X, BRIDGE_END_Z, RACE_X, RACE_Z, RACE_Y}
+const SEA := 0.0  # its level
+const SEA_FROM := 2050.0  # no other ground lies below its level south of this
+
 static var _road: Image
 static var _places: PackedFloat32Array
+static var _south: PackedFloat32Array
 
 var heights: PackedFloat32Array
 var height_texture: ImageTexture
 var material := ShaderMaterial.new()
 
 var _levels: Array[Array] = [[], [], []]
-var _shown := Node3D.new()  # ground, water
+var _shown := Node3D.new()  # ground, water of the north
+var _shown_south := Node3D.new()
 
 
 static func place(which: Place) -> float:
 	if _places.is_empty():
 		_places = Terrain.load_floats(DIR + "places.bin")
 	return _places[which]
+
+
+static func south(which: South) -> float:
+	if _south.is_empty():
+		_south = Terrain.load_floats(DIR + "south.bin")
+	return _south[which]
+
+
+## Metres to Sagar City, 0 in it.
+static func city_distance(x: float, z: float) -> float:
+	return Vector2(maxf(maxf(south(South.CITY_LEFT) - x, x - south(South.CITY_RIGHT)), 0.0), maxf(maxf(south(South.CITY_BACK) - z, z - south(South.CITY_FRONT) - 30.0), 0.0)).length()
 
 
 static func camp() -> Vector3:
@@ -71,14 +93,14 @@ static func contains(where: Vector3) -> bool:
 
 static func road_image() -> Image:
 	if _road == null:
-		_road = Image.create_from_data(1536, 1024, false, Image.FORMAT_RGH, FileAccess.get_file_as_bytes(DIR + "road_distance.bin"))
+		_road = Image.create_from_data(1536, 2048, false, Image.FORMAT_RGH, FileAccess.get_file_as_bytes(DIR + "road_distance.bin"))
 	return _road
 
 
 ## Metres to the middle of the nearest paved road; 20 stands for all that is farther.
 static func road_distance(x: float, z: float) -> float:
 	var at := (Vector2(x, z) - CORNER) / 2.0
-	return absf(road_image().get_pixel(clampi(int(at.x), 0, 1535), clampi(int(at.y), 0, 1023)).r)
+	return absf(road_image().get_pixel(clampi(int(at.x), 0, 1535), clampi(int(at.y), 0, 2047)).r)
 
 
 func _enter_tree() -> void:
@@ -91,7 +113,7 @@ func _enter_tree() -> void:
 	for parameter: Array in [[&"heights", height_texture], [&"road_distance", ImageTexture.create_from_image(road_image())],
 			[&"normals", load(DIR + "normals.png")], [&"ground_map", load(DIR + "ground_map.png")],
 			[&"grass", load("res://world/house/textures/grass.jpg")], [&"dirt", load("res://world/terrain/textures/dirt.jpg")],
-			[&"asphalt", load("res://world/terrain/textures/asphalt.jpg")]]:
+			[&"asphalt", load("res://world/terrain/textures/asphalt.jpg")], [&"rock", load("res://world/terrain/textures/rock.jpg")]]:
 		material.set_shader_parameter(parameter[0], parameter[1])
 	_add_collision()
 	_add_chunks()
@@ -99,6 +121,7 @@ func _enter_tree() -> void:
 	_add_deck()
 	_add_gate()
 	add_child(_shown)
+	add_child(_shown_south)
 	var terrain: Terrain = get_tree().get_first_node_in_group(&"terrain")
 	terrain.lands = self
 
@@ -107,9 +130,11 @@ func _ready() -> void:
 	_add_water(Vector2(place(Place.LAKE_X), place(Place.LAKE_Z)), Vector2.ONE * place(Place.LAKE_RADIUS) * 2.8, place(Place.LAKE_LEVEL))
 	_add_water(Vector2(2730.0, -190.0), Vector2(560.0, 250.0), place(Place.RESERVOIR))
 	_add_water(Vector2(2745.0, -660.0), Vector2(230.0, 720.0), place(Place.RIVER))
+	_add_sea()
 	var inside := Terrain.load_floats("res://world/terrain/tunnel.bin")
 	for each: Array in [["tunnel", Vector3(inside[0], inside[1], 300.0), 420.0, 320.0, 0.0], ["madrid", MADRID, 900.0, 900.0, 1.0], ["nevada", DESERT, 1100.0, 330.0, 0.0],
-			["airport", AIRPORT, 1100.0, 300.0, 0.0], ["jungle", JUNGLE, 800.0, 200.0, 0.0]]:
+			["airport", AIRPORT, 1100.0, 300.0, 0.0], ["jungle", JUNGLE, 800.0, 200.0, 0.0],
+			["sagar", Vector3(1820.0, 6.0, 2127.5), 2600.0, 300.0, 0.0], ["raceway", Vector3(south(South.RACE_X), south(South.RACE_Y), south(South.RACE_Z)), 900.0, 260.0, 0.0], ["windmills", Vector3(2300.0, 20.0, 2000.0), 2600.0, 260.0, 0.0]]:
 		var region := Region.new()
 		region.name = (each[0] as String).capitalize()
 		region.file = each[0]
@@ -163,6 +188,8 @@ func water_level(x: float, z: float) -> float:
 	var level := -INF
 	if Vector2(x - place(Place.LAKE_X), z - place(Place.LAKE_Z)).length() < place(Place.LAKE_RADIUS) * 1.4:
 		level = place(Place.LAKE_LEVEL)
+	elif z > SEA_FROM:
+		level = SEA
 	elif absf(x - 2745.0) < 280.0 and z < -65.0:
 		level = place(Place.RESERVOIR) if z > -330.0 else place(Place.RIVER)
 	return level
@@ -182,11 +209,16 @@ func _process(_delta: float) -> void:
 		show_for(camera.global_position)
 
 
+var _is_on := true
+
+
 ## Hides the half of the world that the mountains hide anyway.
 func show_for(where: Vector3) -> void:
 	var on := where.x > LANDS_BEGIN or where.y > HIGH
-	if _shown.visible != on:
-		_shown.visible = on
+	_shown.visible = on and (where.z < NORTH_ENDS or where.y > HIGH)
+	_shown_south.visible = on and (where.z > SOUTH_BEGINS or where.y > HIGH)
+	if _is_on != on:
+		_is_on = on
 		for path in LANDS:
 			(get_node(path) as Node3D).visible = on
 	var valley := where.x < VALLEY_ENDS or where.y > HIGH and where.x < VALLEY_ENDS + 900.0
@@ -207,7 +239,7 @@ func _add_collision() -> void:
 		for i in range(int((870.0 - CORNER.x) / STEP), int((1770.0 - CORNER.x) / STEP) + 1):
 			if absf(solid[j * COLUMNS + i] - AIRPORT.y) < 0.6:
 				solid[j * COLUMNS + i] = AIRPORT.y
-	for tz in 2:
+	for tz in 4:
 		for tx in 3:
 			var part := PackedFloat32Array()
 			for j in TILE + 1:
@@ -229,8 +261,8 @@ func _add_collision() -> void:
 		AABB(Vector3(CORNER.x, -100.0, CORNER.y + BORDER - 4.0), Vector3(SIZE.x, 900.0, 4.0)),
 		AABB(Vector3(CORNER.x, -100.0, end.y - BORDER), Vector3(SIZE.x, 900.0, 4.0)),
 		AABB(Vector3(end.x - BORDER, -100.0, CORNER.y), Vector3(4.0, 900.0, SIZE.y)),
-		AABB(Vector3(CORNER.x + BORDER - 4.0, -100.0, CORNER.y), Vector3(4.0, 900.0, SIZE.y / 2.0 - Terrain.HALF)),
-		AABB(Vector3(CORNER.x + BORDER - 4.0, -100.0, Terrain.HALF), Vector3(4.0, 900.0, SIZE.y / 2.0 - Terrain.HALF))]))
+		AABB(Vector3(CORNER.x + BORDER - 4.0, -100.0, CORNER.y), Vector3(4.0, 900.0, -CORNER.y - Terrain.HALF)),
+		AABB(Vector3(CORNER.x + BORDER - 4.0, -100.0, Terrain.HALF), Vector3(4.0, 900.0, end.y - Terrain.HALF))]))
 
 
 func _add_chunks() -> void:
@@ -253,7 +285,7 @@ func _add_chunks() -> void:
 				chunk.custom_aabb = AABB(Vector3(0.0, low - 9.0, 0.0), Vector3(CHUNK, high - low + 18.0, CHUNK))
 				chunk.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 				_levels[level].append(chunk)
-				_shown.add_child(chunk)
+				(_shown if CORNER.y + cz * CHUNK < MIDDLE else _shown_south).add_child(chunk)
 	set_detail(160.0, 340.0)
 
 
@@ -416,7 +448,17 @@ func _add_faces(corners: PackedVector3Array) -> void:
 	add_child(shape)
 
 
-func _add_water(middle: Vector2, size: Vector2, level: float) -> void:
+## The sea goes on beyond the end of the ground.
+func _add_sea() -> void:
+	var sea := _add_water(Vector2(2048.0, 5050.0), Vector2(9000.0, 6000.0), SEA)
+	sea.visibility_range_end = 0.0
+	(sea.mesh as PlaneMesh).subdivide_width = 44
+	(sea.mesh as PlaneMesh).subdivide_depth = 30
+	(sea.material_override as ShaderMaterial).set_shader_parameter(&"open", 1.0)
+	sea.reparent(_shown_south)
+
+
+func _add_water(middle: Vector2, size: Vector2, level: float) -> MeshInstance3D:
 	var water := MeshInstance3D.new()
 	var plane := PlaneMesh.new()
 	plane.size = size
@@ -436,3 +478,4 @@ func _add_water(middle: Vector2, size: Vector2, level: float) -> void:
 	water.visibility_range_end = 1500.0
 	water.add_to_group(&"water")
 	_shown.add_child(water)
+	return water

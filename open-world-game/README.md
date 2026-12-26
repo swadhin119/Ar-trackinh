@@ -241,9 +241,9 @@ After changing the land or plants, run `tools/build_world.py`, then `tools/bake_
 | Dances and gestures | N | the dancer beside it |
 | Get into a friend's car, and out | E | GET IN / OUT |
 
-- `shops/` - four rows of shops (`bazaar_sites.gd` says where): dance studio, fashion, mobile store, pizza. `Goods` keeps what
+- `shops/` - rows of shops (`bazaar_sites.gd` says where): dance studio, fashion, mobile store, pizza. `Goods` keeps what
   was bought and has the list of phones; prices of dances are in `characters/hero/emotes.gd`, of clothes in `PRICES` in `hero_look.gd`.
-- `characters/hero/emotes.bin` holds 21 motion-captured clips, made by `tools/build_hero.py --emotes`. A clip becomes an animation
+- `characters/hero/emotes.bin` holds 22 motion-captured clips, made by `tools/build_hero.py --emotes`. A clip becomes an animation
   when somebody first needs it.
 - `jobs/jobs.gd` - ten kinds of work, all described as a list of stops. A new one needs an entry in `KINDS` and a few lines in `_plan()`.
 - `ui/phone.gd` - calls, jobs, help (mechanic, doctor, lawyer, taxi), bank with a daily present and money for friends, camera, map.
@@ -252,6 +252,19 @@ After changing the land or plants, run `tools/build_world.py`, then `tools/bake_
 - Four in a car: the driver's device gives out the seats (`Party.riders`); those beside him send only whose car they sit in.
   All players need the same version of the game.
 - `tests/test_shops.gd` tries the shops and the phone, with `-- jobs` every kind of work; `tests/test_party.gd` calls and rides along.
+
+**Step 17**
+
+- The lands are twice as large: a road leads from the highway through the mountains (`PASS` on the map) to the south with Sagar City
+  and its beach, pier and big wheel, a cable bridge to an island, a snowy mountain with a road to the top, a raceway, flower
+  fields, windmills, farms, a fishing village, a fourth bank, a fifth row of shops and two more hideouts.
+- `tools/build_south.py DIR` makes ground, roads and plants of the south. `DIR` holds the files of `world/lands/` as
+  `tools/build_lands.py` wrote them (the north alone), so run it after that one. `tools/build_south_places.py sagar|raceway|windmills`
+  makes the buildings. Parts named `spin...` turn; pixels of the city's pictures that are not opaque are windows, lit at night.
+- Only the half one is in is drawn (`NORTH_ENDS` and `SOUTH_BEGINS` in `world/lands/lands.gd`), except from high up.
+- He swims in water deeper than 1.35 m (`_swim()` in `hero.gd`).
+- Grass and flowers grow beyond the tunnel too, from the preset Medium on (`world/grass/grass_lands.gdshader`).
+- The large map has four views: Valley, North, South, Whole world (`AREAS` in `ui/mini_map.gd`).
 
 ## Graphics quality
 

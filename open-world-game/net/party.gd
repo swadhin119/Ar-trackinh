@@ -7,7 +7,7 @@ extends Node
 signal changed
 signal message(text: String)
 
-const VERSION := 9  # raise it whenever the messages below change
+const VERSION := 10  # raise it whenever the messages below change
 const PORT := 24565
 const MAX_PLAYERS := 6
 const GIFT_MOST := 100000  # Rs

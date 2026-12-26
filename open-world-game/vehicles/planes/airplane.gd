@@ -348,7 +348,7 @@ func _turn_back(at: Vector3, heading: float) -> float:
 		out = maxf(out, absf(at.z) - 400.0)
 	if out <= 0.0:
 		return 0.0
-	var middle := Vector2(clampf(at.x, 200.0, 3100.0), 0.0)
+	var middle := Vector2(clampf(at.x, 200.0, 3100.0), clampf(at.z, -400.0, 2500.0) if at.x > Terrain.HALF else 0.0)
 	var off := angle_difference(heading, atan2(middle.x - at.x, middle.y - at.z))
 	return clampf(off * 2.0, -1.0, 1.0) * clampf(out / 60.0, 0.0, 1.0) if absf(off) > 0.5 else 0.0
 

@@ -6,7 +6,7 @@ render_mode world_vertex_coords, specular_disabled;
 #include "res://world/color_space.gdshaderinc"
 
 const vec2 CORNER = vec2(512.0, -1024.0);
-const vec2 SIZE = vec2(3072.0, 2048.0);
+const vec2 SIZE = vec2(3072.0, 4096.0);
 const float STEP = 4.0;
 
 uniform highp sampler2D heights : filter_nearest, repeat_disable;
@@ -18,6 +18,7 @@ uniform sampler2D ground_map : source_color, filter_linear_mipmap, repeat_disabl
 uniform sampler2D grass : source_color, filter_linear_mipmap, repeat_enable;
 uniform sampler2D dirt : source_color, filter_linear_mipmap, repeat_enable;
 uniform sampler2D asphalt : source_color, filter_linear_mipmap, repeat_enable;
+uniform sampler2D rock : source_color, filter_linear_mipmap, repeat_enable;
 uniform float shadow_distance = 45.0;
 // The hill above the tunnel has its own heights.
 uniform bool is_lifted = true;
@@ -44,6 +45,13 @@ void fragment() {
 	float away = length(VERTEX);
 	// The floor of the jungle lies in the shade and under old leaves.
 	color *= mix(vec3(1.0), shade.rgb, shade.a * step(baked.a, 0.5) * step(max(baked.r, baked.b), baked.g));
+	vec3 up = texture(normals, uv).xyz * 2.0 - 1.0;
+	if (up.y < 0.86 && away < 320.0 && baked.a < 0.5) {  // bare rock: its picture from the side
+		vec2 face = (abs(up.x) > abs(up.z) ? world.zy : world.xy) * 0.11;
+		vec3 stone = texture(rock, face).ggg * encode(vec3(7.87));
+		stone *= mix(vec3(1.0), texture(rock, face * 0.23).ggg * encode(vec3(7.87)), 0.6);
+		color *= mix(vec3(1.0), stone, smoothstep(0.86, 0.74, up.y) * smoothstep(320.0, 160.0, away) * 0.85);
+	}
 	if (away < 110.0) {
 		vec2 road_place = texture(road_distance, uv).rg;
 		float road = road_place.r;
@@ -71,5 +79,5 @@ void fragment() {
 	}
 	ALBEDO = color;
 	ROUGHNESS = 1.0;
-	NORMAL = normalize((VIEW_MATRIX * vec4(texture(normals, uv).xyz * 2.0 - 1.0, 0.0)).xyz);
+	NORMAL = normalize((VIEW_MATRIX * vec4(up, 0.0)).xyz);
 }

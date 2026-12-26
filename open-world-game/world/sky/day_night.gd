@@ -29,18 +29,22 @@ const CITY_AMBIENT := [Color(0.8, 0.66, 0.98), Color(0.62, 0.4, 0.88)]
 const CITY_AMBIENT_ENERGY := [1.1, 1.05]
 const CITY_LIGHT := Color(1.0, 0.72, 0.92)
 const CITY_FOG := 0.0022
-const JUNGLE_FOG := 0.0062
+const JUNGLE_FOG := 0.0034
 
 var _mood := 0.0  # how much of that is mixed in where the camera is
 var _clear_fog := 0.0
 var _skip := 0.0
 var _since := 0.0
 var _sky: ShaderMaterial
+## The OpenGL renderer adds up light in gamma-encoded colours, which makes everything too bright.
+var _bright := 1.0
 
 
 func _ready() -> void:
 	add_to_group(&"day_night")
 	_sky = environment.sky.sky_material
+	if RenderingServer.get_current_rendering_method() == "gl_compatibility":
+		_bright = 0.74
 	_clear_fog = environment.fog_density
 	light.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
 	update()
@@ -109,12 +113,13 @@ func update() -> void:
 	_sky.set_shader_parameter(&"stars", smoothstep(0.02, -0.15, sun.y))
 	_sky.set_shader_parameter(&"drift", Vector2(hour * 0.05, hour * 0.021))
 	environment.ambient_light_color = _mix(AMBIENT[k].lerp(AMBIENT[k + 1], t), CITY_AMBIENT, night)
-	environment.ambient_light_energy = lerpf(lerpf(AMBIENT_ENERGY[k], AMBIENT_ENERGY[k + 1], t), lerpf(CITY_AMBIENT_ENERGY[0], CITY_AMBIENT_ENERGY[1], night), _mood)
+	environment.ambient_light_energy = lerpf(lerpf(AMBIENT_ENERGY[k], AMBIENT_ENERGY[k + 1], t), lerpf(CITY_AMBIENT_ENERGY[0], CITY_AMBIENT_ENERGY[1], night), _mood) * lerpf(_bright, 1.2, night)
+	environment.adjustment_contrast = lerpf(1.12, 1.03, night)
 	environment.fog_light_color = horizon * lerpf(0.7, 1.0, smoothstep(0.0, 0.3, sun.y))
 	# Between the trees of the jungle hangs a green haze.
 	var wood := Jungle.depth(camera.global_position.x, camera.global_position.z) * smoothstep(70.0, 25.0, camera.global_position.y - 20.0) if camera else 0.0
 	environment.fog_density = lerpf(lerpf(_clear_fog, JUNGLE_FOG, wood), CITY_FOG, _mood)
-	environment.fog_light_color = environment.fog_light_color.lerp(environment.fog_light_color * Color(0.62, 0.78, 0.62), wood)
+	environment.fog_light_color = environment.fog_light_color.lerp(environment.fog_light_color * Color(0.5, 0.66, 0.56), wood)
 	for city: City in get_tree().get_nodes_in_group(&"city"):
 		city.set_haze(horizon)
 
@@ -129,7 +134,7 @@ func update() -> void:
 	light.light_color = SUNLIGHT[k].lerp(SUNLIGHT[k + 1], t) if by_day else MOONLIGHT
 	light.light_energy = 2.1 * smoothstep(-0.02, 0.12, sun.y) if by_day else 0.6 * smoothstep(0.02, 0.2, moon.y)
 	light.light_color = light.light_color.lerp(CITY_LIGHT, _mood * 0.7)
-	light.light_energy *= 1.0 - 0.35 * _mood
+	light.light_energy *= (1.0 - 0.35 * _mood) * (_bright if by_day else 1.0)
 	light.look_at_from_position(Vector3.ZERO, -(sun if by_day else moon))
 	for lamp: Node in get_tree().get_nodes_in_group(&"night_lights"):
 		if lamp.get(&"night") != night:

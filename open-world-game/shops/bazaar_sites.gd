@@ -3,7 +3,7 @@ extends RefCounted
 ## Where the rows of shops stand (see Bazaar).
 
 ## Point of the road, and on which side of it.
-const SITES: Array[Dictionary] = [{s = 8, side = 1.0}, {s = 30332, side = -1.0}, {s = 20208, side = 1.0}, {s = 20476, side = -1.0}]
+const SITES: Array[Dictionary] = [{s = 8, side = 1.0}, {s = 30332, side = -1.0}, {s = 20208, side = 1.0}, {s = 20476, side = -1.0}, {s = 51298, side = -1.0}]
 const AWAY := 17.5  # metres from the middle of the road
 const CELL := 6.5
 const WIDTH := CELL * 4.0

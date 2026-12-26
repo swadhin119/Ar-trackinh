@@ -359,7 +359,7 @@ func _plan(id: String) -> Array[Dictionary]:
 		"air":
 			var from := here
 			var way := randf() * TAU
-			var bounds := Rect2(-440.0, -440.0, 880.0, 880.0) if here.x < Terrain.HALF else Rect2(620.0, -850.0, 2750.0, 1700.0)
+			var bounds := Rect2(-440.0, -440.0, 880.0, 880.0) if here.x < Terrain.HALF else Rect2(620.0, -850.0, 2750.0, 3500.0)
 			for i in 4:
 				var at := from + Vector3(480.0, 0.0, 0.0).rotated(Vector3.UP, way)
 				for k in 12:

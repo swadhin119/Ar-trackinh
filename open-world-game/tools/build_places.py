@@ -22,7 +22,7 @@ def sheet(color, rough=6, seed=0): return np.clip(np.array(color, float) + noise
 def draw(a, what): im = Image.fromarray(np.clip(a, 0, 255).astype("u1")); what(ImageDraw.Draw(im)); return np.asarray(im).astype(float)
 
 class Kit:
-    def __init__(self, origin): self.o = np.array(origin, float); self.parts = {}; self.solid = []; self.layers, self.names = [], {}; self.node = "main"; self.move = (np.eye(3), np.zeros(3))
+    def __init__(self, origin): self.o = np.array(origin, float); self.parts = {}; self.solid = []; self.layers, self.names = [], {}; self.node = "main"; self.hubs = {}; self.move = (np.eye(3), np.zeros(3))
     def layer(self, name, a, alpha=None): self.names[name] = len(self.layers); self.layers.append(np.dstack([np.asarray(a, float) / 255, np.ones((T, T)) if alpha is None else alpha])); return self
     def at(self, x, y, z, turn=0.0): c, s = np.cos(turn), np.sin(turn); self.move = (np.array([[c, 0, s], [0, 1, 0], [-s, 0, c]]), np.array([x, y, z], float)); return self
     def tris(self, p, uv, layer, solid=True, glow=False, cut=False):
@@ -58,7 +58,7 @@ class Kit:
             key = np.c_[np.round(p, 3), np.round(N, 2), np.round(uv.reshape(-1, 2), 4), np.repeat(l, 3)]; _, first, f = np.unique(key, axis=0, return_index=True, return_inverse=True); f = f.reshape(-1, 3)
             nodes.setdefault(node, []).append((p[first], N[first], uv.reshape(-1, 2)[first], ao[first], f, int(cut), np.repeat(l, 3)[first]))
         out = []
-        for node, prims in nodes.items(): q = np.concatenate([x[0] for x in prims]); mid = (q.min(0) + q.max(0)) / 2; out.append((node, mid - self.o, [(x[0] - mid, *x[1:]) for x in prims])); print(name, node, sum(len(x[4]) for x in prims), "triangles at", mid.round())
+        for node, prims in nodes.items(): q = np.concatenate([x[0] for x in prims]); mid = np.array(self.hubs.get(node, (q.min(0) + q.max(0)) / 2), float); out.append((node, mid - self.o, [(x[0] - mid, *x[1:]) for x in prims])); print(name, node, sum(len(x[4]) for x in prims), "triangles at", mid.round())
         write_layers(os.path.join(OUT, name + ".glb"), out, name); (np.concatenate(self.solid).reshape(-1, 3) - self.o).astype("<f4").tofile(os.path.join(OUT, name + "_solid.bin"))
 
 def palette():

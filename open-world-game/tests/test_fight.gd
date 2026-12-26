@@ -150,8 +150,13 @@ func _run() -> void:
 	_check(life.health < healthy, "a deep fall hurts")
 	life.hurt(500.0)
 	_check(life.is_down and hero.fallen, "without health he falls down")
+	var drawn := [true]
+	var words: Control = home.get_node(^"Hud")._pain
+	words.draw.connect(func() -> void: drawn[0] = life.is_down)
 	await _wait(330)
 	_check(not life.is_down and life.health == 100.0 and not hero.fallen and hero.global_position.distance_to(Vector3(-2, 0.3, 5)) < 2.0, "and wakes up where help is")
+	await _wait(10)
+	_check(not drawn[0], "and nothing on the screen says any more that he is down")
 
 	# People in the streets
 	hero.stand_up(Vector3(-2, 0.1, 21), 0.0)

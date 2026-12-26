@@ -8,23 +8,35 @@ extends MultiMeshInstance3D
 @export var flowers := false
 
 const EXTENT := 44.0
+## Beyond the tunnel the weakest phones (preset Low) do without: there is more to see at once.
+const LANDS_FROM := 0.25
 
 var _amount := 1.0
+var _here: ShaderMaterial
+var _there := ShaderMaterial.new()
 
 
 ## Share of the tufts in use. Fewer tufts cover a smaller square, equally thick.
 func set_amount(amount: float) -> void:
 	_amount = amount
 	visible = amount > 0.0
+	if _here == null:
+		return
 	multimesh.visible_instance_count = int(multimesh.instance_count * amount)
-	material_override.set_shader_parameter(&"extent", EXTENT * sqrt(amount))
+	for look: ShaderMaterial in [_here, _there]:
+		look.set_shader_parameter(&"extent", EXTENT * sqrt(amount))
 
 
-## It only grows in the valley; elsewhere the tufts would be worked out for nothing.
+## The same tufts stand in the valley and beyond the tunnel; only what they read is another. The jungle and the
+## streets of the city do without.
 func _process(_delta: float) -> void:
 	var camera := get_viewport().get_camera_3d()
 	if camera:
-		visible = _amount > 0.0 and camera.global_position.x < Terrain.HALF + EXTENT
+		var at := camera.global_position
+		var far := at.x > Terrain.HALF
+		if far != (material_override == _there):
+			material_override = _there if far else _here
+		visible = _amount > (LANDS_FROM if far else 0.0) and at.y < 190.0 and not (far and (Jungle.depth(at.x, at.z) > 0.95 or Lands.city_distance(at.x, at.z) == 0.0))
 
 
 func _ready() -> void:
@@ -42,9 +54,17 @@ func _ready() -> void:
 		multimesh.set_instance_transform(i, Transform3D(
 				Basis(Vector3.UP, rng.randf() * TAU).scaled(Vector3(size, size * rng.randf_range(0.7, 1.2), size)),
 				Vector3(rng.randf() * EXTENT, 0.0, rng.randf() * EXTENT)))
-	custom_aabb = AABB(Vector3(-600, -50, -600), Vector3(1200, 500, 1200))
+	custom_aabb = AABB(Vector3(-600, -50, -1100), Vector3(4300, 500, 4300))
 	var terrain: Terrain = get_tree().get_first_node_in_group(&"terrain")
-	material_override.set_shader_parameter(&"heights", terrain.height_texture)
+	_here = material_override
+	_here.set_shader_parameter(&"heights", terrain.height_texture)
+	_there.shader = preload("res://world/grass/grass_lands.gdshader")
+	_there.set_shader_parameter(&"is_flower", flowers)
+	if terrain.lands:
+		_there.set_shader_parameter(&"heights", terrain.lands.height_texture)
+		for name: StringName in [&"normals", &"road_distance", &"ground_map"]:
+			_there.set_shader_parameter(name, terrain.lands.material.get_shader_parameter(name))
+	set_amount(_amount)
 
 
 func _tuft(rng: RandomNumberGenerator) -> ArrayMesh:

@@ -8,8 +8,14 @@ const BIG_SIZE := 620.0
 const REACH := 95.0  # metres from the middle to the edge
 const REACH_IN_CAR := 150.0
 const REACH_FLYING := 240.0
-const WORLD_SIZE := Vector2(1080.0, 540.0)
-const WORLD := Rect2(-512.0, -1024.0, 4096.0, 2048.0)
+## What the large map can show: title, area (x, z) and size on the screen.
+const AREAS: Array[Array] = [
+	["Valley", Rect2(-512.0, -512.0, 1024.0, 1024.0), Vector2(620.0, 620.0)],
+	["North", Rect2(-512.0, -1024.0, 4096.0, 2048.0), Vector2(1080.0, 540.0)],
+	["South", Rect2(512.0, 1024.0, 3072.0, 2048.0), Vector2(930.0, 620.0)],
+	["Whole world", Rect2(-512.0, -1024.0, 4096.0, 4096.0), Vector2(620.0, 620.0)],
+]
+enum {VALLEY, NORTH, SOUTH, WORLD}
 const MARKER_REACHED := 8.0
 const HOME := Vector2(0.0, -15.0)
 const ME := Color(1.0, 1.0, 1.0)
@@ -42,6 +48,9 @@ const NAMES: Dictionary[String, Array] = {
 	"TOWN": [Vector2(1960.0, 190.0), HOUSE_COLOR], "DESERT": [Vector2(2420.0, -440.0), Color(1.0, 0.85, 0.6)], "BIG BRIDGE": [Vector2(2745.0, -680.0), Color.WHITE],
 	"DAM": [Vector2(2770.0, -300.0), Color.WHITE], "JUNGLE": [Vector2(2720.0, 480.0), Color(0.6, 1.0, 0.5)], "JUNGLE VILLAGE": [Vector2(2420.0, 700.0), HOUSE_COLOR],
 	"BANDIT CAMP": [Vector2(3190.0, 770.0), Color(1.0, 0.4, 0.35)], "HIGHWAY": [Vector2(2050.0, -95.0), Color.WHITE],
+	"PASS": [Vector2(2130.0, 1060.0), Color.WHITE], "SAGAR CITY": [Vector2(1820.0, 2125.0), Color(0.45, 0.9, 1.0)], "SNOW MOUNTAIN": [Vector2(2800.0, 1640.0), Color(0.85, 0.95, 1.0)],
+	"RACEWAY": [Vector2(1110.0, 1680.0), Color(1.0, 0.45, 0.4)], "FLOWER FIELDS": [Vector2(2225.0, 1700.0), Color(1.0, 0.7, 0.95)], "ISLAND": [Vector2(1960.0, 2940.0), Color(0.7, 1.0, 0.6)],
+	"PIER": [Vector2(1600.0, 2440.0), Color.WHITE], "FISHING VILLAGE": [Vector2(2650.0, 2270.0), HOUSE_COLOR], "FARMS": [Vector2(1220.0, 1400.0), HOUSE_COLOR],
 }
 
 ## Where the player wants to go (x, z), or INF.
@@ -55,8 +64,8 @@ var _views: Array[Control] = []  # small, big
 var _frame: Control
 var _tunnel := PackedVector2Array()
 var _legend := VBoxContainer.new()
-var _switch := Button.new()
-var _world := false  # the big map shows everything and not only the valley
+var _switches: Array[Button] = []
+var _area := VALLEY  # which of AREAS the big map shows
 var _mouse_mode := Input.MOUSE_MODE_VISIBLE
 
 
@@ -110,18 +119,23 @@ func _ready() -> void:
 	close_button.offset_bottom = 72
 	close_button.pressed.connect(close)
 	_big.add_child(close_button)
-	_switch.focus_mode = Control.FOCUS_NONE
-	_switch.add_theme_font_size_override(&"font_size", 22)
-	_switch.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
-	_switch.offset_left = -364
-	_switch.offset_right = -180
-	_switch.offset_top = 16
-	_switch.offset_bottom = 72
-	_switch.pressed.connect(func() -> void: show_world(not _world))
-	_big.add_child(_switch)
+	var row := HBoxContainer.new()
+	row.position = Vector2(24, 14)
+	row.add_theme_constant_override(&"separation", 8)
+	_big.add_child(row)
+	for i in AREAS.size():
+		var button := Button.new()
+		button.text = AREAS[i][0]
+		button.toggle_mode = true
+		button.focus_mode = Control.FOCUS_NONE
+		button.custom_minimum_size = Vector2(112, 50)
+		button.add_theme_font_size_override(&"font_size", 20)
+		button.pressed.connect(show_area.bind(i))
+		row.add_child(button)
+		_switches.append(button)
 	var legend := _legend
-	legend.position = Vector2(24, 60)
-	legend.add_theme_constant_override(&"separation", 6)
+	legend.position = Vector2(24, 84)
+	legend.add_theme_constant_override(&"separation", 1)
 	_big.add_child(legend)
 	for entry: Array in [["You", ME], ["Your house", HOME_COLOR], ["Houses", HOUSE_COLOR], ["Shops (weapons, first aid)", SHOP_COLOR], ["Bandits", BANDIT_COLOR], ["Bazaar", BAZAAR_COLOR], ["Your job", JOB_COLOR], ["Banks", BANK_COLOR], ["Kata Nagar", CITY_COLOR], ["Military base, helicopter", BASE_COLOR], ["Your cars", CAR_COLOR],
 			["Traffic", TRAFFIC_COLOR], ["Marker", MARKER_COLOR], ["\nTap the map to\nset the marker.\nTap it again to\nremove it.", Color.WHITE]]:
@@ -173,20 +187,22 @@ func open() -> void:
 		return
 	_mouse_mode = Input.mouse_mode
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
-	show_world(_here().x > Terrain.HALF - 170.0)
+	var here := _here()
+	show_area(VALLEY if here.x < Terrain.HALF - 170.0 else (NORTH if here.y < Lands.MIDDLE else SOUTH))
 	_show_big(true)
 
 
-## The whole world, or the valley alone and larger.
-func show_world(on: bool) -> void:
-	_world = on
-	_switch.text = "Valley" if on else "Whole world"
-	_legend.visible = not on
-	var size := WORLD_SIZE if on else Vector2.ONE * BIG_SIZE
+func show_area(area: int) -> void:
+	_area = area
+	for i in _switches.size():
+		_switches[i].set_pressed_no_signal(i == area)
+	var size: Vector2 = AREAS[area][2]
+	var is_wide := size.x > size.y
+	_legend.visible = not is_wide
 	_frame.offset_left = -size.x / 2.0
 	_frame.offset_right = size.x / 2.0
-	_frame.offset_top = -size.y / 2.0 + (20.0 if on else 0.0)
-	_frame.offset_bottom = size.y / 2.0 + (20.0 if on else 0.0)
+	_frame.offset_top = -size.y / 2.0 + (20.0 if is_wide else 0.0)
+	_frame.offset_bottom = size.y / 2.0 + (20.0 if is_wide else 0.0)
 	for child: Control in _frame.get_children():
 		child.size = size
 
@@ -204,7 +220,7 @@ func _show_big(on: bool) -> void:
 
 func _tap(event: InputEvent) -> void:
 	if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
-		var area := WORLD if _world else Rect2(-Terrain.HALF, -Terrain.HALF, Terrain.HALF * 2.0, Terrain.HALF * 2.0)
+		var area: Rect2 = AREAS[_area][1]
 		var place: Vector2 = area.position + event.position / _frame.size * area.size
 		marker = Vector2.INF if marker.is_finite() and place.distance_to(marker) < area.size.y * 0.03 else place
 
@@ -230,21 +246,22 @@ func _here() -> Vector2:
 func _draw_marks(view: Control, picture: ColorRect) -> void:
 	var small := view == _views[0]
 	var here := _here()
-	var center := here if small else (WORLD.get_center() if _world else Vector2.ZERO)
+	var center := here if small else (AREAS[_area][1] as Rect2).get_center()
 	var turn: float = (garage.ride() if garage.ride() else hero as Node3D).view_yaw() if small else 0.0
-	var reach := _reach if small else (WORLD.size.y / 2.0 if _world else Terrain.HALF)
+	var reach := _reach if small else (AREAS[_area][1] as Rect2).size.y / 2.0
 	for parameter: Array in [[&"center", center], [&"turn", turn], [&"reach", reach], [&"is_round", small], [&"aspect", view.size.x / view.size.y]]:
 		(picture.material as ShaderMaterial).set_shader_parameter(parameter[0], parameter[1])
 	var middle := view.size / 2.0
 	var scale := middle.y / reach
-	var world := _world and not small
+	var world := _area != VALLEY and not small
+	var shown := (AREAS[_area][1] as Rect2).grow(-8.0)
 	var rim := middle.x * 0.86
 	# Things that must stay findable stick to the rim when they are farther away.
 	var spot := func(place: Vector2) -> Vector2: return middle + ((place - center) * scale).rotated(turn)
 	var pinned := func(place: Vector2) -> Vector2:
 		var offset: Vector2 = spot.call(place) - middle
-		return middle + (offset.limit_length(rim) if small else offset)
-	var inside := func(place: Vector2) -> bool: return not small or (spot.call(place) as Vector2).distance_to(middle) < rim
+		return middle + (offset.limit_length(rim) if small else offset.clamp(-middle + Vector2(12, 12), middle - Vector2(12, 12)))
+	var inside := func(place: Vector2) -> bool: return shown.has_point(place) if not small else (spot.call(place) as Vector2).distance_to(middle) < rim
 
 	for each: Village in [village, get_node_or_null(^"../LandVillage")]:
 		if each == null or small and not each.visible:
@@ -291,7 +308,7 @@ func _draw_marks(view: Control, picture: ColorRect) -> void:
 			_house(view, spot.call(Road.flat(guest[1].position)), turn, 10.0, guest[2].color)
 	_house(view, pinned.call(HOME), turn if inside.call(HOME) else 0.0, 13.0, HOME_COLOR)
 	var city := City.AREA.get_center()
-	if not small or here.x < Terrain.HALF and not inside.call(city) and City.distance(Vector3(here.x, 0.0, here.y)) > 0.0:
+	if not small and shown.has_point(city) or small and here.x < Terrain.HALF and not inside.call(city) and City.distance(Vector3(here.x, 0.0, here.y)) > 0.0:
 		var at: Vector2 = pinned.call(city)
 		if small:
 			_dot(view, at, 6.0, CITY_COLOR)
@@ -316,7 +333,8 @@ func _draw_marks(view: Control, picture: ColorRect) -> void:
 				view.draw_line(spot.call(_tunnel[i]), spot.call(_tunnel[i + 1]), Color(0.86, 0.85, 0.8), maxf(7.2 * scale, 2.5), true)
 	if world:
 		for name: String in NAMES:
-			_text(view, spot.call(NAMES[name][0]), name, 17, NAMES[name][1])
+			if shown.has_point(NAMES[name][0]):
+				_text(view, spot.call(NAMES[name][0]), name, 17 if _area != WORLD else 11, NAMES[name][1])
 	elif not small:
 		_text(view, spot.call(Road.flat(MilitaryBase.middle()) + Vector2(4, -62)), "MILITARY BASE", 18, BASE_COLOR)
 		_text(view, spot.call(Vector2(-405, 175)), "GHAT ROAD", 18, Color.WHITE)

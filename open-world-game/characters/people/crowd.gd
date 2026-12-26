@@ -67,6 +67,8 @@ const HIDEOUTS: Array[Array] = [
 	["the hill gang", Vector2(-477.0, 201.0), ["pistol", "smg", "pistol"]],
 	["the desert gang", Vector2(2350.0, -330.0), ["smg", "rifle", "pistol", "smg"]],
 	["the highway gang", Vector2(1640.0, 330.0), ["pistol", "smg", "rifle"]],
+	["the beach gang", Vector2(1010.0, 2325.0), ["pistol", "smg", "pistol", "rifle"]],
+	["the snow gang", Vector2(2420.0, 1560.0), ["rifle", "smg", "sniper"]],
 ]
 
 
@@ -118,6 +120,8 @@ func wanted(place: Vector3) -> int:
 		return 0
 	var loop := Road.loop_of(s)
 	if loop == Road.KATA_NAGAR or loop == Road.MADRID:
+		return most
+	if loop == Road.SOUTH and Lands.city_distance(place.x, place.z) < 40.0:
 		return most
 	if loop == Road.DESERT:
 		return most / 4

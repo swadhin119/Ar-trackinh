@@ -32,7 +32,7 @@ void vertex() {
 	VERTEX = origin + shown * size * sizes[int(INSTANCE_CUSTOM.x + 0.5)] * ((UV.x - 0.5) * right + (1.0 - UV.y) * vec3(0.0, 1.0, 0.0))
 			- vec3(0.0, 0.3 * size, 0.0);
 	UV = (vec2(view, INSTANCE_CUSTOM.x) + mix(vec2(0.004), vec2(0.996), UV)) * vec2(0.25, 1.0 / rows);
-	tint = encode(mix(vec3(0.8, 0.9, 0.8), vec3(1.2, 1.08, 0.85), INSTANCE_CUSTOM.z) * mix(depth, vec3(1.0), variety * INSTANCE_CUSTOM.z * INSTANCE_CUSTOM.z));
+	tint = encode(mix(vec3(0.46, 0.66, 0.56), vec3(0.98, 0.92, 0.66), INSTANCE_CUSTOM.z) * mix(depth, vec3(1.0), variety * INSTANCE_CUSTOM.z * INSTANCE_CUSTOM.z));
 }
 
 void fragment() {

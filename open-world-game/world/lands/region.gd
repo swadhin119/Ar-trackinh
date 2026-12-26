@@ -5,6 +5,8 @@ extends StaticBody3D
 ## comes near, and given up when it is far away.
 
 const DIR := "res://world/lands/"
+## Parts called "spin..." turn about their z axis: radians per second, if not 1.1.
+const SPIN := {"spinwheel": 0.1}
 
 var file := ""
 var load_at := 900.0
@@ -25,6 +27,7 @@ var night := 0.0:
 				each.set_shader_parameter(&"night", night)
 
 var _model: Node3D
+var _spinning: Array[Node3D] = []
 var _walls: CollisionShape3D
 var _is_asked := false
 var _middle := Vector3.INF
@@ -59,6 +62,10 @@ func _process(_delta: float) -> void:
 	if camera == null:
 		return
 	var away := distance(camera.global_position)
+	if _spinning:
+		var time := Time.get_ticks_msec() / 1000.0
+		for part in _spinning:
+			part.rotation.z = fmod(time * SPIN.get(part.name, 1.1), TAU)
 	if _is_asked:
 		_receive()
 	elif _model == null and away < load_at * 0.5:
@@ -69,6 +76,7 @@ func _process(_delta: float) -> void:
 			ResourceLoader.load_threaded_request(guest[0])
 		_task = WorkerThreadPool.add_task(_read_faces)
 	elif _model and away > load_at * 0.5 + 80.0:
+		_spinning.clear()
 		_model.queue_free()
 		_model = null
 		_walls.queue_free()
@@ -106,11 +114,14 @@ func _receive() -> void:
 	material.shader = preload("res://world/lands/region.gdshader")
 	material.set_shader_parameter(&"layers", ResourceLoader.load_threaded_get(DIR + file + ".png"))
 	material.set_shader_parameter(&"lights_up", lights_up)
+	material.set_shader_parameter(&"windows", 1.0 if file == "sagar" else 0.0)
 	cut_material = material.duplicate()
 	cut_material.shader = preload("res://world/lands/region_cut.gdshader")
 	night = night
 	_model = (ResourceLoader.load_threaded_get(DIR + file + ".glb") as PackedScene).instantiate()
 	for part: MeshInstance3D in _model.find_children("*", "MeshInstance3D", true, false):
+		if part.name.begins_with("spin"):
+			_spinning.append(part)
 		for surface in part.mesh.get_surface_count():
 			var is_cut := (part.mesh as ArrayMesh).surface_get_material(surface).resource_name == "cut"
 			part.set_surface_override_material(surface, cut_material if is_cut else material)

@@ -4,7 +4,7 @@ render_mode cull_disabled, world_vertex_coords, vertex_lighting, specular_disabl
 // Undergrowth of the jungle: the shader wraps every clump around the camera and sets it on the ground.
 
 const vec2 CORNER = vec2(512.0, -1024.0);
-const vec2 SIZE = vec2(3072.0, 2048.0);
+const vec2 SIZE = vec2(3072.0, 4096.0);
 
 uniform highp sampler2D heights : filter_nearest, repeat_disable;
 uniform sampler2D road_distance : filter_linear, repeat_disable;
@@ -16,7 +16,7 @@ varying vec3 color;
 
 // On the same triangles as Lands.height_at().
 float ground(highp vec2 p) {
-	highp vec2 g = clamp((p - CORNER) / 4.0, vec2(0.0), vec2(767.99, 511.99));
+	highp vec2 g = clamp((p - CORNER) / 4.0, vec2(0.0), vec2(767.99, 1023.99));
 	ivec2 i = ivec2(floor(g));
 	vec2 f = fract(g);
 	float a = texelFetch(heights, i, 0).r;

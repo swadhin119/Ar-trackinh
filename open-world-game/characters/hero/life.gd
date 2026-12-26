@@ -193,9 +193,9 @@ func _physics_process(delta: float) -> void:
 			changed.emit()
 	# A fall from high up.
 	if hero.model.visible:
-		if hero.is_on_floor() and _falling > HARD_LANDING:
+		if hero.is_on_floor() and not hero.swimming and _falling > HARD_LANDING:
 			hurt((_falling - HARD_LANDING) * 9.0, hero.global_position)
-		_falling = -hero.velocity.y if not hero.is_on_floor() else 0.0
+		_falling = -hero.velocity.y if not hero.is_on_floor() and not hero.swimming else 0.0
 	else:
 		_falling = 0.0
 
@@ -208,7 +208,7 @@ func _refuge() -> Vector3:
 		places.append_array(estate.doors())
 	var lands: Lands = (get_tree().get_first_node_in_group(&"terrain") as Terrain).lands
 	if lands:
-		for place: Vector2 in [Vector2(1300.0, 672.0), Vector2(1960.0, 60.0), Vector2(2465.0, 612.0)]:
+		for place: Vector2 in [Vector2(1300.0, 672.0), Vector2(1960.0, 60.0), Vector2(2465.0, 612.0), Vector2(1820.0, 2300.0), Vector2(1100.0, 1320.0), Vector2(3300.0, 1700.0)]:
 			var road := Road.point(Road.nearest_s(Vector3(place.x, 0.0, place.y)))
 			var side := Road.heading(Road.nearest_s(road)).cross(Vector3.UP) * 5.5
 			places.append(Vector3(road.x + side.x, lands.height_at(road.x + side.x, road.z + side.z) + 0.3, road.z + side.z))

@@ -9,7 +9,7 @@ signal message(text: String)
 const LAYER := 2  # like cars: solid for everybody, ignored by the hero's camera
 const GRAVITY := 9.8
 ## Outside of this (x, z) it is brought back into the world.
-const EDGE := Rect2(-455.0, -967.0, 3982.0, 1934.0)
+const EDGE := Rect2(-455.0, -967.0, 3982.0, 3982.0)
 
 var driver: Hero
 ## Flown by a friend on his own device, moved by follow().
