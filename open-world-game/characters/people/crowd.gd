@@ -6,6 +6,12 @@ extends Node3D
 const CIVILIANS: Array[String] = ["arjun", "meera", "david", "sofia", "carlos", "grace"]
 ## Number of people on the road per level of detail (settings).
 const COUNTS: Array[int] = [4, 7, 10, 13]
+## And in the cities.
+const CITY_COUNTS: Array[int] = [10, 17, 23, 30]
+## There houses hide what comes and goes, so the people stay closer.
+const CITY_CLOSER := 0.72
+const CITY_SIDE := Vector2(6.9, 7.7)  # behind the parked cars
+const PAIRS := 0.35  # so many walk with somebody
 const FAR := 105.0
 const NEW_FROM := 55.0  # in front of the camera
 const NEW_BEHIND := 22.0
@@ -30,6 +36,7 @@ var _hit_at := -10.0
 var _asked := {}
 var _next := 0.0
 var _beat := 0
+var _closer := 1.0
 var _count := -1  # for tests
 
 
@@ -101,9 +108,10 @@ func _physics_process(delta: float) -> void:
 	var place := hero.global_position
 	for i in range(walkers.size() - 1, -1, -1):
 		var person := walkers[i]
-		if person.global_position.distance_to(place) > FAR or person.down_for > Person.STAYS and not _is_seen(person.global_position):
+		if person.global_position.distance_to(place) > FAR * (_closer + 0.1) or person.down_for > Person.STAYS and not _is_seen(person.global_position):
 			person.queue_free()
 			walkers.remove_at(i)
+	_closer = CITY_CLOSER if Traffic.is_city(place) else 1.0
 	if walkers.size() < wanted(place):
 		_add_walker(place)
 	for post in posts:
@@ -119,10 +127,8 @@ func wanted(place: Vector3) -> int:
 	if Road.flat(Road.point(s)).distance_to(Road.flat(place)) > 70.0 or MilitaryBase.contains(place):
 		return 0
 	var loop := Road.loop_of(s)
-	if loop == Road.KATA_NAGAR or loop == Road.MADRID:
-		return most
-	if loop == Road.SOUTH and Lands.city_distance(place.x, place.z) < 40.0:
-		return most
+	if Traffic.is_city(place):
+		return ceili(CITY_COUNTS[Graphics.values.detail] * Graphics.bustle())
 	if loop == Road.DESERT:
 		return most / 4
 	for village: Village in get_tree().get_nodes_in_group(&"village"):
@@ -162,27 +168,38 @@ func _add_walker(place: Vector3) -> void:
 			pick = name
 	if _scene(pick) == null:
 		return
-	var here := Road.nearest_s(place)
+	var ways := Road.ways_near(place)
+	var here: int = ways[randi() % ways.size()]
+	var far := FAR * _closer
 	var step := Road.step(here)
 	for attempt in 8:
-		var s := Road.around(here + randf_range(NEW_BEHIND, FAR - 15.0) / step * (1.0 if randf() < 0.5 else -1.0))
-		var side := randf_range(SIDE.x, SIDE.y) * (1.0 if randf() < 0.5 else -1.0)
+		var s := Road.around(here + randf_range(NEW_BEHIND, far - 12.0) / step * (1.0 if randf() < 0.5 else -1.0))
+		var side := (randf_range(SIDE.x, SIDE.y) if _closer == 1.0 else randf_range(CITY_SIDE.x, CITY_SIDE.y)) * (1.0 if randf() < 0.5 else -1.0)
 		var at := Road.at(s, side)
 		var away := at.distance_to(place)
-		if away > FAR - 8.0 or away < (NEW_FROM if _is_seen(at) else NEW_BEHIND) or not _is_clear(s, side):
+		if away > far - 6.0 or away < (NEW_FROM * _closer if _is_seen(at) else NEW_BEHIND) or not _is_clear(s, side):
 			continue
 		if walkers.any(func(other: Person) -> bool: return other.global_position.distance_squared_to(at) < 9.0):
 			continue
-		var person := Person.create(pick)
-		person.crowd = self
-		person.s = s
-		person.side = side
-		person.way = 1.0 if randf() < 0.5 else -1.0
-		add_child(person)
-		var ahead := Road.heading(s) * person.way
-		person.place(at, atan2(ahead.x, ahead.z))
-		walkers.append(person)
+		var person := _put(pick, s, side, 1.0 if randf() < 0.5 else -1.0)
+		if _closer < 1.0 and randf() < PAIRS and _count < 0:
+			var other := CIVILIANS[randi() % CIVILIANS.size()]
+			if _scene(other):
+				_put(other, s, side - signf(side) * 0.75, person.way).keep_with(person)
 		return
+
+
+func _put(name: String, s: float, side: float, way: float) -> Person:
+	var person := Person.create(name)
+	person.crowd = self
+	person.s = s
+	person.side = side
+	person.way = way
+	add_child(person)
+	var ahead := Road.heading(s) * way
+	person.place(Road.at(s, side), atan2(ahead.x, ahead.z))
+	walkers.append(person)
+	return person
 
 
 ## Nothing stands on the roadside for some metres. The road itself may be a bridge, with rails there.

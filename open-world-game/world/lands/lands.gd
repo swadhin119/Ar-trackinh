@@ -103,6 +103,54 @@ static func road_distance(x: float, z: float) -> float:
 	return absf(road_image().get_pixel(clampi(int(at.x), 0, 1535), clampi(int(at.y), 0, 2047)).r)
 
 
+## The same, but exact between the points of the map, which are 2 m apart.
+static func way_distance(x: float, z: float) -> float:
+	var at := (Vector2(x, z) - CORNER) / 2.0 - Vector2(0.5, 0.5)
+	var i := clampi(int(at.x), 0, 1534)
+	var j := clampi(int(at.y), 0, 2046)
+	var u := clampf(at.x - i, 0.0, 1.0)
+	var v := clampf(at.y - j, 0.0, 1.0)
+	var image := road_image()
+	return lerpf(lerpf(absf(image.get_pixel(i, j).r), absf(image.get_pixel(i + 1, j).r), u), lerpf(absf(image.get_pixel(i, j + 1).r), absf(image.get_pixel(i + 1, j + 1).r), u), v)
+
+
+## Is a place on one of the roads that are not on the ground, which the map of the roads does not know: in the tunnel,
+## on the bridges over the canyon and to the island?
+static func carries(place: Vector3) -> bool:
+	for lane in _lanes():
+		if place.y < lane.low or place.y > lane.high or not lane.around.has_point(Vector2(place.x, place.z)):
+			continue
+		var line: PackedVector2Array = lane.line
+		for i in line.size() - 1:
+			if Geometry2D.get_closest_point_to_segment(Vector2(place.x, place.z), line[i], line[i + 1]).distance_squared_to(Vector2(place.x, place.z)) < lane.half * lane.half:
+				return true
+	return false
+
+
+static var _raised: Array[Dictionary] = []
+
+
+static func _lanes() -> Array[Dictionary]:
+	if _raised:
+		return _raised
+	var tunnel := Terrain.load_floats("res://world/terrain/tunnel.bin")
+	var inside := PackedVector2Array()
+	for i in range(2, tunnel.size(), 2):
+		inside.append(Vector2(tunnel[i], tunnel[i + 1]))
+	var desert := Terrain.load_floats(DIR + "nevada_road.bin")
+	var deck := PackedVector2Array()
+	for i in range(0, desert.size(), 3):
+		if desert[i + 1] > DECK - 0.1:
+			deck.append(Vector2(desert[i], desert[i + 2]))
+	var sea := PackedVector2Array([Vector2(south(South.BRIDGE_X), south(South.BRIDGE_Z)), Vector2(south(South.BRIDGE_END_X), south(South.BRIDGE_END_Z))])
+	for each: Array in [[inside, 6.5, tunnel[1] - 3.0, tunnel[1] + 6.0], [deck, 7.0, DECK - 2.0, DECK + 6.0], [sea, 6.0, 1.0, 40.0]]:
+		var around := Rect2(each[0][0], Vector2.ZERO)
+		for point: Vector2 in each[0]:
+			around = around.expand(point)
+		_raised.append({line = each[0], half = each[1], low = each[2], high = each[3], around = around.grow(each[1])})
+	return _raised
+
+
 func _enter_tree() -> void:
 	physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
 	heights = Terrain.load_floats(DIR + "heights.bin")

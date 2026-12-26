@@ -78,7 +78,7 @@ func _run() -> void:
 			continue  # beside a cliff the physics engine is less exact
 		worst = maxf(worst, absf(top - terrain.height_at(x, z)))
 	_check(worst < 0.05, "height_at() is the ground that one stands on (%.3f m off)" % worst)
-	for loop in [2, 3, 4, 5]:
+	for loop in [2, 3, 4, 5, 6]:
 		worst = 0.0
 		var steep := 0.0
 		for i in range(0, Road.count(loop), 3):
@@ -90,7 +90,7 @@ func _run() -> void:
 	for i in 60:
 		var place := Vector3(randf_range(-400, 3400), 0, randf_range(-900, 2900))
 		var best := INF
-		for loop in 6:
+		for loop in 7:
 			for k in Road.count(loop):
 				best = minf(best, Road.flat(Road.point(loop * Road.CITY + k)).distance_to(Road.flat(place)))
 		right = right and absf(Road.flat(Road.point(Road.nearest_s(place))).distance_to(Road.flat(place)) - best) < 0.01

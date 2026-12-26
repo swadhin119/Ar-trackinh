@@ -198,6 +198,7 @@ environment = SubResource("env")
 [node name="Sun" type="DirectionalLight3D" parent="." groups=["sun"]]
 light_angular_distance = 0.5
 shadow_enabled = true
+directional_shadow_pancake_size = 70.0
 directional_shadow_max_distance = 45.0
 
 [node name="DayNight" type="Node" parent="." node_paths=PackedStringArray("light")]

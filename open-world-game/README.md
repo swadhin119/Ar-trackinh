@@ -266,6 +266,17 @@ After changing the land or plants, run `tools/build_world.py`, then `tools/bake_
 - Grass and flowers grow beyond the tunnel too, from the preset Medium on (`world/grass/grass_lands.gdshader`).
 - The large map has four views: Valley, North, South, Whole world (`AREAS` in `ui/mini_map.gd`).
 
+**Step 18**
+
+- No road slows a car down any more: `Lands.carries()` knows the tunnel and the bridges, which the map of the roads does not show.
+- Livelier cities: more traffic and people there (`CITY_COUNTS` in `vehicles/traffic.gd` and `characters/people/crowd.gd`), a seventh
+  loop through the inner streets of Sagar City (`tools/build_sagar_road.py`), and parked cars along the streets (`vehicles/parked.gd`).
+  Those are drawn together, in simple versions from `tools/bake_parked.gd` (run it after `tools/bake_cars.gd`), and become real
+  cars close to the player, who can steal them.
+- "Super resolution" in the settings (`settings/sharpen.gdshader`): the world is drawn with fewer pixels and its edges are found
+  again when it is enlarged. DLSS itself runs on NVIDIA cards only; this works on every phone. Auto uses it from Medium on.
+- Trees throw whole shadows: `tree.gdshader` had measured their distance from the sun instead of from the camera.
+
 ## Graphics quality
 
 SETTINGS (top right) offers Auto, Low, Medium, High, Ultra and custom values, saved per device.

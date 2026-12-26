@@ -26,7 +26,9 @@ void fragment() {
 	vec4 leaf = texture(albedo, UV);
 	float distance = length(VERTEX);
 	float noise = fract(52.9829189 * fract(dot(FRAGCOORD.xy, vec2(0.06711056, 0.00583715))));
-	if (noise < (distance - near_distance) / 5.0 || (cutout && leaf.a < 0.4)) {
+	// The sun, for which the shadows are drawn, sees in parallel and is always far away.
+	bool is_sun = PROJECTION_MATRIX[3][3] > 0.5;
+	if ((!is_sun && noise < (distance - near_distance) / 5.0) || (cutout && leaf.a < 0.4)) {
 		discard;
 	}
 	// The normals point out of the crown on both sides of a leaf.

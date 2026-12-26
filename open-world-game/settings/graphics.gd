@@ -30,6 +30,8 @@ const CUSTOM := 4
 const VERSION := 5  # of the presets; raise it when they change
 ## Below this everything is only squares, and it hardly gets faster.
 const MIN_RESOLUTION := 0.5
+## With the upscaler the world is drawn with this share of the lines: that pays for it.
+const UPSCALER_LINES := 0.88
 ## 3D is never drawn with more lines than this: on a small, very sharp screen nobody can tell.
 const MAX_LINES := 1080.0
 const MAX_LINES_PHONE := 900.0
@@ -52,9 +54,9 @@ const STRAIN_REACH: Array[float] = [1.0, 0.8, 0.6]
 ## Directional shadow map size, filter, distance in metres, number of splits.
 const SHADOW_LEVELS := [
 	null,
-	{size = 1024, filter = RenderingServer.SHADOW_QUALITY_HARD, distance = 24.0, mode = DirectionalLight3D.SHADOW_ORTHOGONAL},
-	{size = 2048, filter = RenderingServer.SHADOW_QUALITY_SOFT_LOW, distance = 45.0, mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS},
-	{size = 4096, filter = RenderingServer.SHADOW_QUALITY_SOFT_MEDIUM, distance = 80.0, mode = DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS},
+	{size = 1024, filter = RenderingServer.SHADOW_QUALITY_HARD, distance = 24.0},
+	{size = 2048, filter = RenderingServer.SHADOW_QUALITY_SOFT_LOW, distance = 45.0},
+	{size = 4096, filter = RenderingServer.SHADOW_QUALITY_SOFT_MEDIUM, distance = 80.0},
 ]
 
 ## Distances in metres: up to where trees are real models, and where the ground gets coarser.
@@ -72,6 +74,8 @@ var auto := true
 var preset := 1
 var values := {}
 var fps_limit := 60
+## Finds lost edges again after enlarging (settings/sharpen.gdshader). 0: from Medium on, 1: always, 2: never.
+var upscaler := 0
 ## 0: no, 1: the number, 2: and what holds the game up.
 var show_fps := 0
 ## Holds the frame rate even when the player chose the quality himself: first by a lower resolution, and when
@@ -90,6 +94,7 @@ var _try_after := TRY_AFTER
 var _trial := 0.0
 var _settle_time := 4.0
 var _strain := 0
+var _sharpen: ColorRect
 ## Milliseconds per picture, evened out. gpu is 0 where the device does not tell.
 var cpu_ms := 0.0
 var gpu_ms := 0.0
@@ -203,6 +208,15 @@ func set_guard(on: bool) -> void:
 	_commit()
 
 
+func set_upscaler(how: int) -> void:
+	upscaler = how
+	_commit()
+
+
+func is_upscaling() -> bool:
+	return upscaler == 1 or upscaler == 0 and values.detail >= 1
+
+
 func set_show_fps(how: int) -> void:
 	show_fps = how
 	_commit()
@@ -245,6 +259,9 @@ func apply() -> void:
 	var viewport := get_viewport()
 	var lines := maxf(get_window().size.y, 1.0)
 	viewport.scaling_3d_scale = clampf(values.resolution * adapted * minf(1.0, (MAX_LINES_PHONE if OS.has_feature("mobile") else MAX_LINES) / lines), 0.25, 1.0)
+	if is_upscaling():
+		viewport.scaling_3d_scale = maxf(viewport.scaling_3d_scale * UPSCALER_LINES, 0.25)
+	_show_upscaler(viewport.scaling_3d_scale)
 	viewport.msaa_3d = values.antialiasing
 
 	var shadow: Variant = SHADOW_LEVELS[values.shadows]
@@ -262,7 +279,8 @@ func apply() -> void:
 		sun.light_cull_mask = 0xFFFFF if shadow else 0xFFFFF & ~(1 << (House.INSIDE_LAYER - 1))
 		if shadow:
 			sun.directional_shadow_max_distance = shadow.distance
-			sun.directional_shadow_mode = shadow.mode
+			# One picture for all distances: with several, tall houses are missing in that of the nearest.
+			sun.directional_shadow_mode = DirectionalLight3D.SHADOW_ORTHOGONAL
 	for lamp: Light3D in get_tree().get_nodes_in_group(&"lamps"):
 		lamp.shadow_enabled = values.shadows >= 2
 
@@ -293,6 +311,23 @@ func apply() -> void:
 			sky.radiance_size = Sky.RADIANCE_SIZE_128 if values.detail >= 2 else Sky.RADIANCE_SIZE_32
 		world.environment.ssao_enabled = values.effects  # Forward+ only; ignored elsewhere
 	changed.emit()
+
+
+## A picture-sized rectangle behind all buttons and texts and in front of the world.
+func _show_upscaler(scale: float) -> void:
+	if _sharpen == null:
+		var layer := CanvasLayer.new()
+		layer.layer = -100
+		add_child(layer)
+		_sharpen = ColorRect.new()
+		_sharpen.set_anchors_preset(Control.PRESET_FULL_RECT)
+		_sharpen.color = Color(0, 0, 0, 0)  # if a phone cannot build the shader, nothing covers the world
+		_sharpen.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		_sharpen.material = ShaderMaterial.new()
+		(_sharpen.material as ShaderMaterial).shader = preload("res://settings/sharpen.gdshader")
+		layer.add_child(_sharpen)
+	_sharpen.visible = is_upscaling()
+	(_sharpen.material as ShaderMaterial).set_shader_parameter(&"small", scale)
 
 
 func _process(delta: float) -> void:
@@ -429,6 +464,7 @@ func _commit() -> void:
 	file.set_value("graphics", "fps_limit", fps_limit)
 	file.set_value("graphics", "show_fps", show_fps)
 	file.set_value("graphics", "guard", guard)
+	file.set_value("graphics", "upscaler", upscaler)
 	for key: StringName in values:
 		file.set_value("values", key, values[key])
 	file.save(SAVE_PATH)
@@ -441,6 +477,7 @@ func _load() -> void:
 	preset = clampi(file.get_value("graphics", "preset", 1), 0, CUSTOM) if found else guess_preset()
 	fps_limit = maxi(file.get_value("graphics", "fps_limit", 60), 0)
 	show_fps = clampi(int(file.get_value("graphics", "show_fps", 0)), 0, 2)
+	upscaler = clampi(int(file.get_value("graphics", "upscaler", 0)), 0, 2)
 	# The presets of an older version of the game do not count any more.
 	guard = file.get_value("graphics", "guard", true)
 	var old: bool = file.get_value("graphics", "version", 1) != VERSION

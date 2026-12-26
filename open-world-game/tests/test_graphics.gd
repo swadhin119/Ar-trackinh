@@ -109,6 +109,22 @@ func _run() -> void:
 	for i in 100:
 		graphics._adapt(0.1, 18.0)
 	_check(graphics.auto and graphics.preset < 3, "unless it is far too much: then it becomes automatic")
+
+	# The upscaler: fewer lines, sharpened again. A choice of its own beside the quality.
+	var lines := func(quality: int, how: int) -> float:
+		graphics.set_preset(quality)
+		graphics.set_upscaler(how)
+		return graphics.get_viewport().scaling_3d_scale
+	_check(lines.call(1, 0) < lines.call(1, 2) and lines.call(0, 0) == lines.call(0, 2), "the upscaler saves pixels from Medium on")
+	graphics.set_preset(0)
+	graphics.set_upscaler(1)
+	_check(graphics._sharpen.visible and graphics.preset == 0, "it can be switched on for every quality")
+	graphics.upscaler = 0
+	graphics._load()
+	_check(graphics.upscaler == 1, "and that is remembered")
+	graphics.set_upscaler(2)
+	_check(not graphics._sharpen.visible, "and off")
+	graphics.set_upscaler(0)
 	graphics.set_compatibility_mode(true)
 	_check(graphics.is_compatibility_mode_chosen(), "old phone mode on")
 	graphics.set_compatibility_mode(false)

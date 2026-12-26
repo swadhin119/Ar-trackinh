@@ -1,14 +1,16 @@
 class_name Road
 extends RefCounted
 ## The roads that the traffic drives: the ring, the loop through Kata Nagar, the highway, Madrid, the
-## desert and the south, each a closed line of points about 2 m apart. Places are given by `s`, the number of points
+## desert, the south and the inner streets of Sagar City, each a closed line of points about 2 m apart. Places are given by `s`, the number of points
 ## along the line (with a fraction), and `side`, the metres to the right of its middle. The points of
 ## each loop start CITY after those of the one before.
 
-const PATHS: Array[String] = ["res://world/terrain/road.bin", "res://world/city/road.bin", "res://world/lands/highway.bin", "res://world/lands/madrid_road.bin", "res://world/lands/nevada_road.bin", "res://world/lands/south_road.bin"]
+const PATHS: Array[String] = ["res://world/terrain/road.bin", "res://world/city/road.bin", "res://world/lands/highway.bin", "res://world/lands/madrid_road.bin", "res://world/lands/nevada_road.bin", "res://world/lands/south_road.bin", "res://world/lands/sagar_road.bin"]
 const CITY := 10000  # points of one loop at most
-enum {RING, KATA_NAGAR, HIGHWAY, MADRID, DESERT, SOUTH}
+enum {RING, KATA_NAGAR, HIGHWAY, MADRID, DESERT, SOUTH, SAGAR}
 const HALF_WIDTH := 3.6
+## So far beside the asphalt the wheels of one side still roll on it.
+const SHOULDER := 1.2
 ## Middle of a lane. People drive on the left.
 const LANE := 1.85
 
@@ -64,13 +66,13 @@ static func distances() -> Image:
 	return _distances
 
 
-## Is a place on a road, on the bridge or in the city?
+## Is a place on a road, on a bridge, in the tunnel or in the city?
 static func is_paved(place: Vector3) -> bool:
 	if City.distance(place) == 0.0 or Bridge.carries(place) or MilitaryBase.contains(place):
 		return true
 	if place.x > Terrain.HALF:
-		return Lands.APRON.has_point(flat(place)) or Lands.road_distance(place.x, place.z) < HALF_WIDTH + 0.7
-	return absf(distances().get_pixel(clampi(int(place.x + 512.0), 0, 1023), clampi(int(place.z + 512.0), 0, 1023)).r) < HALF_WIDTH + 0.7
+		return Lands.APRON.has_point(flat(place)) or Lands.way_distance(place.x, place.z) < HALF_WIDTH + SHOULDER or Lands.carries(place)
+	return absf(distances().get_pixel(clampi(int(place.x + 512.0), 0, 1023), clampi(int(place.z + 512.0), 0, 1023)).r) < HALF_WIDTH + SHOULDER or Lands.carries(place)
 
 
 static func _first(i: int) -> Vector3:
@@ -126,6 +128,15 @@ static func nearest_s(place: Vector3, only := -1) -> int:
 				if away < best:
 					best = away
 					found = s
+	return found
+
+
+## Where the roads pass that somebody at a place could see traffic and people on.
+static func ways_near(place: Vector3) -> Array[int]:
+	var found: Array[int] = [nearest_s(place)]
+	var loop := loop_of(found[0])
+	if loop >= SOUTH and Lands.city_distance(place.x, place.z) < 40.0:
+		found.append(nearest_s(place, SAGAR if loop == SOUTH else SOUTH))
 	return found
 
 

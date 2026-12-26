@@ -10,9 +10,13 @@ const COLORS: Array[Color] = [Color(0.62, 0.08, 0.07), Color(0.8, 0.8, 0.78), Co
 		Color(0.06, 0.28, 0.2), Color(0.75, 0.6, 0.35), Color(0.8, 0.35, 0.06), Color(0.25, 0.45, 0.6)]
 ## Number of cars per level of detail (settings).
 const COUNTS: Array[int] = [4, 6, 8, 10]
+## And in the cities, where nobody wants empty streets.
+const CITY_COUNTS: Array[int] = [8, 11, 15, 20]
 const FAR := 240.0  # cars farther away than this are taken back
 const NEW_FROM := 110.0  # new ones appear beyond this distance, or beyond SEEN_FROM in front of the camera
 const SEEN_FROM := 185.0
+## In a city houses hide what comes and goes, so its cars stay closer: more to see for the same work.
+const CITY_CLOSER := 0.7
 const ACCELERATION := 2.4
 const BRAKING := 4.0
 const THINK := 3  # physics frames
@@ -31,6 +35,7 @@ class Ride:
 	var yaw := 0.0
 	var waited := 0.0
 	var passing: Node3D
+	var is_parked := false
 	var loose := 0.0  # seconds since it stopped being part of the traffic
 	var id := 0
 	var look := 0  # index into FILES
@@ -67,6 +72,7 @@ var _beat := 0
 var _aside := {}  # node -> beats until it is looked at again; it is far from any road
 var _terrain: Terrain
 var _started := false
+var _closer := 1.0
 ## True while a friend hosts: his device decides, this one only shows.
 var _remote := false
 var _next_id := 1
@@ -77,6 +83,11 @@ var _strays: Array[Car] = []  # those cars
 func _ready() -> void:
 	add_to_group(&"traffic")
 	_terrain = get_tree().get_first_node_in_group(&"terrain")
+	var parked := ParkedCars.new()
+	parked.name = "Parked"
+	parked.traffic = self
+	parked.hero = hero
+	add_child(parked)
 	_thread = Thread.new()
 	_thread.start(_load_models, Thread.PRIORITY_LOW)
 
@@ -168,17 +179,19 @@ func _distance(place: Vector3) -> float:
 
 ## Brings the number of cars to what it should be and moves those left behind.
 func _keep_up() -> void:
-	var wanted := count if count >= 0 else ceili(COUNTS[Graphics.values.detail] * Graphics.bustle())
+	var in_city := is_city(hero.global_position)
+	_closer = CITY_CLOSER if in_city else 1.0
+	var wanted := count if count >= 0 else ceili((CITY_COUNTS if in_city else COUNTS)[Graphics.values.detail] * Graphics.bustle())
 	# Players that are together share the traffic, those elsewhere get their own.
 	var spots: Array[Vector3] = []
 	for viewer in _viewers():
 		if spots.all(func(spot: Vector3) -> bool: return spot.distance_to(viewer) > FAR * 0.7):
 			spots.append(viewer)
-	var most := wanted * spots.size()
+	var most := wanted * spots.size() + rides.filter(func(ride: Ride) -> bool: return ride.is_parked).size()
 	for i in range(rides.size() - 1, -1, -1):
 		var ride := rides[i]
 		var away := _distance(ride.car.global_position)
-		var useless := away > FAR or ride.car.is_wrecked and ride.loose > 20.0 and away > 50.0 or rides.size() > most and (away > 60.0 or count == 0)
+		var useless := away > FAR * (_closer + 0.1) or ride.car.is_wrecked and ride.loose > 20.0 and away > 50.0 or not ride.is_parked and rides.size() > most and (away > 60.0 or count == 0)
 		if useless and ride.car.driver == null:
 			rides.remove_at(i)
 			ride.car.queue_free()
@@ -186,7 +199,7 @@ func _keep_up() -> void:
 		ride.car.set_heard(ride.car.global_position.distance_to(spots[0]) < 60.0)
 	var enough := true
 	for spot in spots:
-		var near := rides.filter(func(ride: Ride) -> bool: return ride.car.global_position.distance_to(spot) < FAR).size()
+		var near := rides.filter(func(ride: Ride) -> bool: return not ride.is_parked and ride.car.global_position.distance_to(spot) < FAR * _closer).size()
 		if near < wanted and rides.size() < most and _models:
 			var ride := _free_spot(spot)
 			if ride:
@@ -195,10 +208,15 @@ func _keep_up() -> void:
 	_started = _started or enough
 
 
+static func is_city(place: Vector3) -> bool:
+	return City.distance(place) < 30.0 or place.x > Terrain.HALF and (Lands.city_distance(place.x, place.z) < 40.0 or Road.loop_of(Road.nearest_s(place)) == Road.MADRID)
+
+
 ## A new ride somewhere on the road where nobody sees it appear, or null.
 func _free_spot(center: Vector3) -> Ride:
 	var camera := get_viewport().get_camera_3d()
-	var here := Road.nearest_s(center)
+	var ways := Road.ways_near(center)
+	var here: int = ways[randi() % ways.size()]
 	var loop := Road.loop_of(here)
 	for attempt in 12:
 		var i := loop * Road.CITY + randi() % Road.count(loop)
@@ -207,8 +225,8 @@ func _free_spot(center: Vector3) -> Ride:
 		var place := Road.point(i)
 		var away := place.distance_to(center)
 		var seen := camera != null and (place - camera.global_position).dot(-camera.global_basis.z) > 0.0
-		var nearest := 45.0 if not _started else (SEEN_FROM if seen else NEW_FROM)
-		if minf(away, _distance(place)) < nearest or away > FAR - 15.0:
+		var nearest := 45.0 if not _started else (SEEN_FROM if seen else NEW_FROM) * _closer
+		if minf(away, _distance(place)) < nearest or away > FAR * _closer - 15.0:
 			continue
 		var ride := Ride.new()
 		ride.way = 1.0 if randf() < 0.5 else -1.0
@@ -261,6 +279,39 @@ func _make(ride: Ride, model: CarModel) -> void:
 
 func _lane(ride: Ride) -> float:
 	return -Road.LANE * ride.way
+
+
+## A parked car that somebody may get into, see ParkedCars. It belongs to the traffic, but does not drive.
+func add_parked(model: int, tint: int, at: Transform3D) -> Ride:
+	var ride := Ride.new()
+	var place := Road.locate(at.origin)
+	ride.s = place.x
+	ride.side = place.y
+	ride.way = 1.0 if at.basis.z.dot(Road.heading(place.x)) > 0.0 else -1.0
+	ride.is_parked = true
+	ride.tint = tint
+	ride.look = FILES.find(_names[model])
+	ride.id = _next_id
+	_next_id = _next_id % 60000 + 1
+	_make(ride, _models[model])
+	ride.car.follow(at, 0.0, 0.0, 0.0)
+	ride.car.reset_physics_interpolation()
+	ride.car.release(0.0)
+	if _remote:
+		_strays.append(ride.car)  # the host does not know it, so it is this player's own
+	else:
+		rides.append(ride)
+	return ride
+
+
+func holds(ride: Ride) -> bool:
+	return is_instance_valid(ride.car) and (rides.has(ride) or _strays.has(ride.car))
+
+
+func take_back(ride: Ride) -> void:
+	rides.erase(ride)
+	_strays.erase(ride.car)
+	ride.car.queue_free()
 
 
 # ---------------------------------------------------------------- driving
@@ -443,7 +494,7 @@ func _rest(ride: Ride, delta: float) -> void:
 		ride.loose = -INF  # it belongs to the player now
 		return
 	ride.loose += delta
-	if car.is_wrecked or ride.loose < 5.0 or car.linear_velocity.length() > 0.3 or car.global_basis.y.y < 0.95:
+	if ride.is_parked or car.is_wrecked or ride.loose < 5.0 or car.linear_velocity.length() > 0.3 or car.global_basis.y.y < 0.95:
 		return
 	var place := Road.locate(car.global_position)
 	if absf(place.y) > 4.0 or car.global_basis.z.dot(Road.heading(place.x)) * ride.way < 0.6 or _distance(car.global_position) < 3.5:

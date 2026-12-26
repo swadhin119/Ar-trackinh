@@ -15,7 +15,7 @@ var _mouse_mode := Input.MOUSE_MODE_VISIBLE
 
 
 func _ready() -> void:
-	layer = 10
+	layer = 11  # above the small map
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	_build()
 	Graphics.changed.connect(_update)
@@ -87,6 +87,8 @@ func _build() -> void:
 	style.bg_color = Color(0.09, 0.1, 0.12, 0.94)
 	style.set_corner_radius_all(14)
 	style.set_content_margin_all(20)
+	style.content_margin_top = 10
+	style.content_margin_bottom = 8
 	_panel.add_theme_stylebox_override(&"panel", style)
 	_panel.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
 	_panel.grow_horizontal = Control.GROW_DIRECTION_BOTH
@@ -98,7 +100,7 @@ func _build() -> void:
 		_fps.text = "Too heavy for this phone: quality is automatic now"
 		_note_time = 5.0)
 	var rows := VBoxContainer.new()
-	rows.add_theme_constant_override(&"separation", 3)
+	rows.add_theme_constant_override(&"separation", 1)
 	_panel.add_child(rows)
 
 	var title := HBoxContainer.new()
@@ -143,6 +145,7 @@ func _build() -> void:
 	_value_row(rows, "Trees and far view", &"detail", ["Low", "Medium", "High", "Ultra"], [0, 1, 2, 3])
 	_value_row(rows, "Smooth edges", &"antialiasing", ["Off", "2x", "4x"], [0, 1, 2])
 	_value_row(rows, "Glow effects", &"effects", ["Off", "On"], [false, true])
+	_row(rows, "Super resolution (like DLSS)", ["Auto", "On", "Off"], [0, 1, 2], func() -> int: return Graphics.upscaler, Graphics.set_upscaler)
 	_row(rows, "FPS limit", ["30", "45", "60", "90", "120", "No limit"], [30, 45, 60, 90, 120, 0],
 			func() -> int: return Graphics.fps_limit, Graphics.set_fps_limit)
 	_row(rows, "Keep the FPS up", ["Off", "On"], [false, true], func() -> bool: return Graphics.guard, Graphics.set_guard)

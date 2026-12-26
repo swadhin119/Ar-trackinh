@@ -29,6 +29,7 @@ var _playing := &""
 var _rate := 1.0
 var _pace := randf_range(0.92, 1.1)
 var _pause := 0.0
+var _friend: Person
 var _until_pause := randf_range(4.0, 30.0)
 var _flee := 0.0
 var _ground := 0.0
@@ -80,6 +81,13 @@ func place(where: Vector3, yaw: float) -> void:
 	_yaw = yaw
 	rotation.y = yaw
 	reset_physics_interpolation()
+
+
+## Walks as fast as somebody and stops with him.
+func keep_with(other: Person) -> void:
+	_pace = other._pace
+	_until_pause = other._until_pause
+	_friend = other
 
 
 func is_down() -> bool:
@@ -150,6 +158,11 @@ func _think(delta: float) -> void:
 		if _until_pause < 0.0 and _flee <= 0.0:
 			_until_pause = randf_range(12.0, 50.0)
 			_pause = randf_range(2.0, 7.0)
+	if _friend and _flee <= 0.0:
+		if not is_instance_valid(_friend) or _friend.is_down() or _friend._flee > 0.0 or _friend.way != way or absf(Road.way(s, _friend.s)) > 4.0:
+			_friend = null
+		else:
+			wanted = _friend.speed
 	speed = move_toward(speed, wanted, delta * 4.0)
 	if speed > 0.01:
 		s = Road.around(s + speed * way * delta / Road.step(s))
