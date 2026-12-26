@@ -7,7 +7,7 @@ extends Node
 signal changed
 signal message(text: String)
 
-const VERSION := 11  # raise it whenever the messages below change
+const VERSION := 12  # raise it whenever the messages below change
 const PORT := 24565
 const MAX_PLAYERS := 6
 const GIFT_MOST := 100000  # Rs
@@ -55,6 +55,9 @@ var _join_time := 0.0
 ## The car the others see: the one driven last.
 var _my_car: Car
 var _my_car_info := {}
+var _is_harmed := false  # friends do not know yet what happened to it
+var _next_harm := 0.0
+var _harms := {}  # peer id -> what his car has been through
 var _own_files := {}  # key -> path of GLB files that others may ask for
 ## Peer id -> description of his car
 var _infos := {}
@@ -283,6 +286,7 @@ func _end(text: String) -> void:
 			_estate.unshare(friend.peer)
 	friends.clear()
 	_infos.clear()
+	_harms.clear()
 	_loads.clear()
 	_own_files.clear()
 	if Session.online:
@@ -314,6 +318,7 @@ func _peer_left(id: int) -> void:
 			_estate.unshare(id)
 		friends.erase(id)
 	_infos.erase(id)
+	_harms.erase(id)
 	for key: String in _loads.keys():
 		if _loads[key].peer == id:
 			_loads.erase(key)
@@ -461,6 +466,7 @@ func _physics_process(delta: float) -> void:
 	_since_moment += delta
 	if _since_moment >= 1.0 / MOMENTS_PER_SECOND:
 		_since_moment = fmod(_since_moment, 1.0 / MOMENTS_PER_SECOND)
+		_tell_harm(1.0 / MOMENTS_PER_SECOND)
 		_moment.rpc(_moment_now().pack())
 	if multiplayer.is_server():
 		_since_traffic += delta
@@ -679,10 +685,38 @@ func _on_car_brought(car: Car) -> void:
 func _take_car(car: Car) -> void:
 	if is_instance_valid(_my_car) and _my_car.honked.is_connected(_on_honk):
 		_my_car.honked.disconnect(_on_honk)
+	if is_instance_valid(_my_car) and _my_car.damage and _my_car.damage.changed.is_connected(_on_harm):
+		_my_car.damage.changed.disconnect(_on_harm)
 	_my_car = car
 	_my_car.honked.connect(_on_honk)
+	_my_car.harm().changed.connect(_on_harm)
 	_my_car_info = _describe(_my_car)
 	_send_car(0)
+	_on_harm()
+
+
+func _on_harm() -> void:
+	_is_harmed = true
+
+
+## A few times per second at most.
+func _tell_harm(delta: float) -> void:
+	_next_harm -= delta
+	if _is_harmed and _next_harm <= 0.0 and is_instance_valid(_my_car) and _my_car.damage:
+		_is_harmed = false
+		_next_harm = 0.25
+		_harm.rpc(_my_car.damage.pack())
+
+
+@rpc("any_peer", "reliable")
+func _harm(data: PackedFloat32Array) -> void:
+	var id := multiplayer.get_remote_sender_id()
+	var friend: Friend = friends.get(id)
+	if friend == null:
+		return
+	_harms[id] = data
+	if friend.car:
+		friend.car.harm().show_state(data)
 
 
 ## Where it stays when nobody flies it any more, exactly.
@@ -738,6 +772,7 @@ func _describe(car: Car) -> Dictionary:
 
 func _send_car(id: int) -> void:
 	if _my_car_info:
+		_is_harmed = true
 		var i := _my_car_info
 		_car.rpc_id(id, i.file, i.key, i.bytes, i.flip, i.size, i.tint, i.tuning)
 
@@ -748,6 +783,9 @@ func _car(file: String, key: String, bytes: int, flip: bool, size: float, tint: 
 	if key and (key.length() != 32 or not key.is_valid_hex_number() or bytes <= 0 or bytes > CAR_MAX):
 		return
 	size = clampf(size, 0.5, 2.0) if is_finite(size) else 1.0
+	_harms.erase(id)
+	if friends.has(id) and friends[id].car and friends[id].car.is_wrecked:
+		friends[id].set_car(null)
 	_infos[id] = {file = file.left(60), key = key.to_lower(), bytes = bytes, flip = flip, size = size, tint = tint, tuning = tuning}
 	_show_car(id)
 
@@ -786,6 +824,8 @@ func _show_car(id: int) -> void:
 
 func _give_car(friend: Friend, car: Car) -> void:
 	friend.set_car(car)
+	if _harms.has(friend.peer):
+		car.harm().show_state(_harms[friend.peer])
 	car.night = _day_night.night_amount()
 	for blob: Node3D in car.find_children("*", "BlobShadow", true, false):
 		blob.visible = Graphics.values.shadows == 0

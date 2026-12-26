@@ -14,6 +14,7 @@ const ALL: Array[Dictionary] = [
 	{id = "backflip", title = "Backflip", price = 5000}, {id = "bollywood", title = "Bollywood", price = 6000}, {id = "bharatanatyam", title = "Bharatanatyam", price = 8000}, {id = "breakdance", title = "Breakdance", price = 10000},
 	{id = "phone", title = "Phone call", price = -1},  # not for sale: he does it by himself
 	{id = "swim", title = "Swim", price = -1},  # in deep water
+	{id = "kick", title = "Kick", price = -1}, {id = "punch", title = "Punch", price = -1}, {id = "open", title = "Open a door", price = -1},  # at a car, see Boarding
 ]
 
 static var _library: AnimationLibrary

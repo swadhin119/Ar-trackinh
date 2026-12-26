@@ -141,7 +141,7 @@ func _physics_process(delta: float) -> void:
 			_rest(ride, delta)
 			continue
 		if movers and _is_hit(ride, movers):
-			ride.car.release(ride.speed)
+			ride.car.release(ride.speed, true)
 			ride.loose = 0.0
 			continue
 		if _beat == 0:
@@ -494,7 +494,7 @@ func _rest(ride: Ride, delta: float) -> void:
 		ride.loose = -INF  # it belongs to the player now
 		return
 	ride.loose += delta
-	if ride.is_parked or car.is_wrecked or ride.loose < 5.0 or car.linear_velocity.length() > 0.3 or car.global_basis.y.y < 0.95:
+	if ride.is_parked or car.is_wrecked or car.health < car.most_health * 0.6 or ride.loose < 5.0 or car.linear_velocity.length() > 0.3 or car.global_basis.y.y < 0.95:
 		return
 	var place := Road.locate(car.global_position)
 	if absf(place.y) > 4.0 or car.global_basis.z.dot(Road.heading(place.x)) * ride.way < 0.6 or _distance(car.global_position) < 3.5:
@@ -671,7 +671,7 @@ func _show_remote(delta: float) -> void:
 func hit(id: int) -> void:
 	for ride in rides:
 		if ride.id == id and ride.car.autopilot:
-			ride.car.release(ride.speed)
+			ride.car.release(ride.speed, true)
 			ride.loose = 0.0
 
 

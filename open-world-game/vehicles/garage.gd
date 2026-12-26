@@ -50,6 +50,9 @@ static var _kept := {}
 ## Paths that are waiting or being built.
 var busy: Array[String] = []
 
+## He walks to a door and opens it, or breaks it open.
+var boarding := Boarding.new(self)
+
 var _save := ConfigFile.new()
 var _thread: Thread
 var _result: CarModel
@@ -65,6 +68,7 @@ var _spots := {}
 
 func _ready() -> void:
 	add_to_group(&"garage")
+	add_child(boarding)
 	process_mode = PROCESS_MODE_ALWAYS  # goes on building while the menu is open
 	DirAccess.make_dir_recursive_absolute(USER_DIR)
 	_save.load(SAVE_PATH)
@@ -499,7 +503,7 @@ func _physics_process(_delta: float) -> void:
 	_friend = null
 	if host:
 		_ride_along()
-	if ride():
+	if ride() or boarding.is_busy():
 		return
 	var closest := ENTER_DISTANCE
 	for car: Car in get_tree().get_nodes_in_group(&"cars"):  # those in the traffic too, once they stand
@@ -524,6 +528,8 @@ func _physics_process(_delta: float) -> void:
 			_nearest = null
 			_friend = null
 			_aircraft = aircraft
+	if _nearest:
+		_nearest.harm().prepare()
 
 
 ## Sitting beside a friend: goes where his car goes, and gets out when he does.
@@ -599,11 +605,15 @@ func use() -> void:
 		(get_tree().get_first_node_in_group(&"party") as Party).ask_for_seat(_friend)
 	elif _aircraft:
 		fly(_aircraft)
-	elif _nearest:
+	elif boarding.is_busy():
+		return
+	elif _nearest and not boarding.begin(_nearest, hero):
 		enter(_nearest)
 
 
 func enter(car: Car) -> void:
+	if boarding.is_busy():
+		boarding.stop()
 	driven = car
 	car.enter(hero)
 	if not car.message.is_connected(message.emit):

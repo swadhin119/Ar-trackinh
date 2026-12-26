@@ -23,6 +23,8 @@ const WADES := 0.45  # metres of water that a car still drives through
 const DROWNS := 0.85
 const SAG := 0.085  # how far the springs give under the weight
 const REST := 0.16
+const DENTS_AT := 3.2  # m/s that a crash takes away; less only scratches the paint
+const CRASHED := 0.18  # of its health always remains after crashes
 const VISIBLE_DISTANCE := 260.0
 const DETAILED := 30.0  # farther away a simple version is shown, if there is one
 ## Fastest turning of a wheel that is shown, in radians per second. Really they turn up to five times
@@ -65,6 +67,12 @@ var ai := false
 var extra_power := 1.0
 var extra_grip := 1.0
 var armour := 1.0
+## 0: sheet metal, 1: no crash leaves a trace (tanks).
+var sturdy := 0.0
+## Dents, open doors, smoke; null as long as nothing happened to it. See harm().
+var damage: CarDamage
+## The player has been in it: its door opens without force.
+var unlocked := false
 
 var _wheels: Array[VehicleWheel3D] = []
 var _steer := 0.0
@@ -85,6 +93,7 @@ var _pivot: Node3D
 var _arm: SpringArm3D
 var _camera: Camera3D
 var _body: MeshInstance3D
+var _noises := {}
 var _far: MeshInstance3D
 var _roll := 0.0
 var _shown_steer := 0.0
@@ -106,6 +115,10 @@ var _gas := 0.0  # the pedals take a moment
 var _brake := 0.0
 var _look_at_ground := 0
 var _last_velocity := Vector3.ZERO
+var _last_turn := 0.0
+var _before := Vector3.ZERO  # how it moved before the crash that goes on now
+var _before_turn := 0.0
+var _crash_left := 0  # physics steps
 var _since_crash := 1.0
 var _shake := 0.0
 var _placed := 0  # frames since it was put somewhere
@@ -309,6 +322,7 @@ func _add_camera() -> void:
 
 func enter(hero: Hero) -> void:
 	driver = hero
+	unlocked = true
 	release(speed)
 	if _camera == null:
 		_add_camera()
@@ -349,6 +363,14 @@ func drop(hero: Hero) -> void:
 	passenger = null
 	_door.play()
 	hero.stand_up(_free_spot(), _yaw)
+	_swing_door(hero)
+
+
+## The door he came out of falls shut behind him.
+func _swing_door(hero: Hero) -> void:
+	var at := to_local(hero.global_position)
+	if damage and damage.is_ready() and not is_wrecked and absf(at.x) > model.size.x / 2.0 and at.y < 1.5:
+		damage.open(CarDamage.Side.LEFT if at.x > 0.0 else CarDamage.Side.RIGHT, true, 0.75)
 
 
 ## Metres from a place to the outline of the car, or INF if it is far above or below.
@@ -365,6 +387,8 @@ func unpaint() -> void:
 		_body.set_surface_override_material(surface, null)
 	if _far:
 		_far.set_surface_override_material(0, null)
+	if damage:
+		damage.dress()
 
 
 ## Gives the main colour of the body another one (transparent: leaves it). Returns its material.
@@ -390,6 +414,8 @@ func paint(color: Color) -> StandardMaterial3D:
 		var simple: StandardMaterial3D = model.far.surface_get_material(0).duplicate()
 		simple.albedo_color = color
 		_far.set_surface_override_material(0, simple)
+	if damage:
+		damage.dress()
 	return painted
 
 
@@ -454,8 +480,8 @@ func _turn_wheels(steer: float, delta: float, sprung: bool) -> void:
 		_rims[i].transform = Transform3D(turn * Basis(Vector3.RIGHT, _roll), at)
 
 
-## Back to real physics, moving on at the given speed: after a crash, or when somebody gets in.
-func release(with_speed: float) -> void:
+## Back to real physics, moving on at the given speed: after a crash (`was_hit`), or when somebody gets in.
+func release(with_speed: float, was_hit := false) -> void:
 	if not autopilot:
 		return
 	autopilot = false
@@ -465,6 +491,8 @@ func release(with_speed: float) -> void:
 	_wake()
 	linear_velocity = global_basis.z * with_speed
 	_last_velocity = linear_velocity
+	if was_hit:
+		_placed = 100  # it has long been standing on its wheels
 
 
 func honk() -> void:
@@ -489,6 +517,7 @@ func leave() -> void:
 	_door.play()
 	_headlight.visible = false
 	hero.stand_up(_free_spot(), _yaw)
+	_swing_door(hero)
 
 
 func _free_spot() -> Vector3:
@@ -514,6 +543,51 @@ func _free_spot() -> Vector3:
 
 # ---------------------------------------------------------------- shots and explosions
 
+func harm() -> CarDamage:
+	if damage == null:
+		damage = CarDamage.of(self)
+	return damage
+
+
+func is_damaged() -> bool:
+	return damage != null and (damage.is_broken or damage.is_apart())
+
+
+## Shows the body in one piece, or not because its parts are there instead.
+func show_body(on: bool) -> void:
+	_body.visible = on
+
+
+## The material that a surface of the body has now, painted or not.
+func surface_look(surface: int) -> Material:
+	return _body.get_active_material(surface)
+
+
+## A noise at a place on the car, now and then needed.
+func sound(name: String, at: Vector3, db := 0.0) -> void:
+	if not _noises.has(name):
+		_noises[name] = Sounds.add(self, name, at, 60.0)
+	var player: AudioStreamPlayer3D = _noises[name]
+	player.position = at
+	player.volume_db = db
+	player.pitch_scale = randf_range(0.92, 1.08)
+	player.play()
+
+
+static func burnt() -> StandardMaterial3D:
+	if _burnt == null:
+		_burnt = StandardMaterial3D.new()
+		_burnt.albedo_color = Color(0.035, 0.032, 0.03)
+		_burnt.roughness = 0.95
+		_burnt.cull_mode = BaseMaterial3D.CULL_DISABLED
+	return _burnt
+
+
+## A bullet hit it there.
+func struck(where: Vector3, normal: Vector3) -> void:
+	if not puppet:
+		harm().shot(where, normal)
+
 ## Damage by `by`; `push`: the direction an explosion throws it.
 func hurt(amount: float, by: Node3D = null, push := Vector3.ZERO) -> void:
 	if puppet or is_wrecked or amount <= 0.0:
@@ -528,27 +602,32 @@ func hurt(amount: float, by: Node3D = null, push := Vector3.ZERO) -> void:
 	if health <= 0.0:
 		is_wrecked = true
 		_burn.call_deferred(by)
+	elif health < most_health * CarDamage.SMOKES:
+		harm().ail(by)
 
 
 func _burn(by: Node3D) -> void:
 	var inside := driver
 	if inside:
 		(get_tree().get_first_node_in_group(&"garage") as Garage).leave()
-	_engine.stop()
-	if _burnt == null:
-		_burnt = StandardMaterial3D.new()
-		_burnt.albedo_color = Color(0.035, 0.032, 0.03)
-		_burnt.roughness = 0.95
-	for part: MeshInstance3D in find_children("*", "MeshInstance3D", true, false):
-		if part.cast_shadow != GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY and not part is BlobShadow and part not in _lamps.front and part not in _lamps.rear:
-			part.material_override = _burnt
-	_shine(&"front", Color.BLACK)
-	_shine(&"rear", Color.BLACK)
+	burn_out()
 	_wake()
 	apply_central_impulse(Vector3.UP * mass * 3.5)
 	var combat: Combat = get_tree().get_first_node_in_group(&"combat")
 	if combat:
 		combat.explode(global_position + Vector3.UP * 0.6, 6.0, 90.0, by if is_instance_valid(by) else null)
+
+
+## What is left after an explosion.
+func burn_out() -> void:
+	is_wrecked = true
+	_engine.stop()
+	for part: MeshInstance3D in find_children("*", "MeshInstance3D", true, false):
+		if part.cast_shadow != GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY and not part is BlobShadow and part not in _lamps.front and part not in _lamps.rear:
+			part.material_override = burnt()
+	_shine(&"front", Color.BLACK)
+	_shine(&"rear", Color.BLACK)
+	harm().blow_up()
 
 
 ## What is in the middle of the screen of whoever drives.
@@ -711,18 +790,61 @@ func _feel_ground() -> void:
 
 ## A sudden change of the motion that no tyre could cause is a crash.
 func _feel_crash(delta: float) -> void:
-	var change := (linear_velocity - _last_velocity).length()
+	var blow := linear_velocity - _last_velocity
+	var change := blow.length()
+	var turned := angular_velocity.dot(global_basis.y) - _last_turn
 	_last_velocity = linear_velocity
+	_last_turn += turned
 	_since_crash += delta
 	_placed += 1
+	if _crash_left > 0:
+		_crash_left -= 1
+		if _crash_left == 0:
+			_take_crash(global_basis.inverse() * (linear_velocity - _before), _last_turn - _before_turn)
 	if _placed < 40 or freeze or change < 1.6 or _since_crash < 0.18:
 		return
 	_since_crash = 0.0
+	_before = linear_velocity - blow
+	_before_turn = _last_turn - turned
+	_crash_left = 4  # sheet metal gives way for a moment; then one knows how hard it was
 	_hit.stream = Sounds.stream("bump" if change < 4.0 else "crash_%d" % randi_range(1, 2))
 	_hit.volume_db = lerpf(-10.0, 5.0, clampf(change / 12.0, 0.0, 1.0))
 	_hit.pitch_scale = randf_range(0.9, 1.1)
 	_hit.play()
 	_shake = clampf(change / 14.0, _shake, 1.0)
+
+
+## Dents it and costs strength, but only shots and explosions set it on fire.
+func _take_crash(blow: Vector3, turned: float) -> void:
+	var hard := Vector2(blow.x, blow.z).length()
+	if hard < DENTS_AT or hard < absf(blow.y) * 0.8 or sturdy >= 1.0 or is_wrecked:
+		return
+	var at := to_global(harm().crash(blow, turned))
+	weaken(hard)
+	# Whatever stands there gets the same.
+	for other: Car in get_tree().get_nodes_in_group(&"cars"):
+		if other == self or other.puppet or other._since_crash < 0.18 or other.global_position.distance_squared_to(at) > 100.0 or other.gap(at) > 0.6:
+			continue
+		var half := other.model.size / 2.0
+		var there := other.to_local(at).clamp(Vector3(-half.x, half.y * 0.5, -half.z), Vector3(half.x, half.y * 1.1, half.z))
+		var way := other.global_basis.inverse() * (global_basis * -blow)
+		other._since_crash = 0.0
+		other._crash_left = 0
+		if other.autopilot:
+			other.release(other.speed, true)
+		other._wake()
+		other.harm().hit(there, Vector3(way.x, 0.0, way.z).normalized(), hard * 0.9)
+		other.weaken(hard * 0.9)
+
+
+## A crash with so many metres per second.
+func weaken(hard: float) -> void:
+	if is_wrecked or puppet:
+		return
+	var least := most_health * CRASHED
+	health = maxf(health - (hard - DENTS_AT) * 0.022 * most_health * (1.0 - sturdy) / armour, minf(health, least))
+	if health < most_health * CarDamage.SMOKES:
+		harm().ail(null)
 
 
 ## Turns the car back on its wheels, and lifts it out if it got below the ground.
@@ -744,6 +866,8 @@ func mend() -> void:
 		health = most_health
 		is_drowned = false
 		in_water = 0.0
+		if damage:
+			damage.reset()
 
 
 ## Moves the car somewhere, standing still. `turn` is the direction of its front around y.
@@ -754,6 +878,8 @@ func place(where: Vector3, turn: float) -> void:
 	linear_velocity = Vector3.ZERO
 	angular_velocity = Vector3.ZERO
 	_last_velocity = Vector3.ZERO
+	_last_turn = 0.0
+	_crash_left = 0
 	_placed = 0
 	is_drowned = false
 	in_water = 0.0

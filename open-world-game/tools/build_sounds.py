@@ -151,3 +151,10 @@ def melody(seconds, notes):
     return out
 save("ring", melody(2.6, [(k * .16 + r * .8, f) for r in range(2) for k, f in enumerate((988, 1319, 1175, 1568))]), .45)
 s = time(3.); save("dial", (np.sin(TAU * 425 * s) * .5) * (np.clip(s / .02, 0, 1) * np.clip((1. - s) / .02, 0, 1)), .22)
+# ------------------------------------------------------------------ what breaks at a car
+out = burst(1.3, .03, (3200, 1.1, 1), (1300, .8, .5)) * 1.2
+for _ in range(70): add(out, struck(.2, [(rng.uniform(2600, 9000), rng.uniform(.01, .05), 1)]), min(rng.exponential(.22), 1.0), rng.uniform(.03, .3))
+save("glass", np.tanh(out * 1.3), .75)
+n = 2 * RATE; out = noise(n, (260, 1.3, 1), (700, 1, .5)) * (.6 + .4 * noise(n, (3, 1, 1)))
+for _ in range(150): add_round(out, burst(.03, .004, (rng.uniform(900, 4500), .6, 1)), rng.uniform(0, 2), rng.uniform(.1, 1.1))
+save("fire", np.tanh(out), .5, True)

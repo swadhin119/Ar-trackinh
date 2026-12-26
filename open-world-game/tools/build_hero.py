@@ -328,7 +328,8 @@ EMOTES = {
     "wave": ("113_27", .2, 2.6, 0), "bow": ("111_02", .4, 3.4, 0), "shrug": ("141_21", .3, 2.1, 0), "laugh": ("13_14", 0, 6, 0), "backflip": ("87_04", .5, 1.75, 0),
     "chicken": ("143_34", .1, 6.3, 1), "twist": ("141_12", .8, 4.2, 1), "macarena": ("143_35", .7, 9.8, 1), "charleston": ("93_03", .3, 3.4, 1), "hiphop": ("111_05", .3, 7.4, 1),
     "robot": ("120_21", 8.7, 20, 1), "moonwalk": ("90_32", .4, 5.8, 1), "russian": ("90_30", 4.6, 9.8, 1), "salsa": ("60_01", 1, 17.5, 1), "bollywood": ("94_08", .5, 21, 1),
-    "bharatanatyam": ("94_03", .5, 26, 1), "breakdance": ("85_14", .6, 23.5, 1), "exercise": ("13_29", 1, 16, 1), "drums": ("79_18", .9, 5.6, 1), "sit": ("82_05", 1, 12, 1), "phone": ("80_25", 3.2, 6.7, 1), "swim": ("125_02", 0, 99, 1)}
+    "bharatanatyam": ("94_03", .5, 26, 1), "breakdance": ("85_14", .6, 23.5, 1), "exercise": ("13_29", 1, 16, 1), "drums": ("79_18", .9, 5.6, 1), "sit": ("82_05", 1, 12, 1), "phone": ("80_25", 3.2, 6.7, 1), "swim": ("125_02", 0, 99, 1),
+    "kick": ("143_24", 4.5, 5.75, 0), "punch": ("02_05", 2.2, 3.5, 0), "open": ("02_05", 2.3, 3.4, 0)}
 if args.emotes:
     import bpy
     from mathutils import Matrix
@@ -342,6 +343,8 @@ if args.emotes:
         if name == "swim":                               # lies in the water, his head towards +Z; the best round trip of one stroke
             z = D["Hips"][:, :, 1].mean(0); Y = rot("X", np.array(-.24)) @ rot("Y", np.array(-np.arctan2(z[0], z[2]))); D = {k: Y @ d for k, d in D.items()}; h = h @ Y.T
             D, h, _, _ = cut_loop(D, h, 130, 300, 150); h = h * [0, 1, 0] + HIP0 * [1, 0, 1]; h[:, 1] += 1 - h[:, 1].mean(); t1, closed = 99, 2
+        if name == "open":                               # reaches for the handle of a car's door, slower and lower than a punch
+            low = rot("X", np.array(.62)); D = {k: low @ d if k in ("RightUpperArm", "RightLowerArm", "RightHand") else d for k, d in D.items()}
         a, b = int(t0 * 120), min(int(t1 * 120), len(h) - 1); pad = 48 if closed == 1 else 0
         b += closed == 2
         f = D["Hips"][a:a + 60, :, 2].mean(0) if name not in ("phone", "swim") else D["Hips"][:, :, 2].mean(0) if name == "phone" else np.array([0, 0, 1]); Y = rot("Y", np.array(-np.arctan2(f[0], f[2]))); D = {k: Y @ d for k, d in D.items()}; h = h @ Y.T
@@ -351,7 +354,7 @@ if args.emotes:
         if closed == 1:                                  # the end runs into what comes before the start
             D = {k: ortho(d[a:b] * (1 - w)[:, None, None] + d[j] * w[:, None, None]) for k, d in D.items()}; h = h[a:b] * (1 - w)[:, None] + h[j] * w[:, None]
         else: D = {k: d[a:b] for k, d in D.items()}; h = h[a:b].copy()
-        n = round((b - a) / 120 * 15); D, h = resample(D, h, n, bool(closed)); low = np.minimum(sole(D, h).min(0), fk(D, h)[0]["Hips"][:, 1] - .1)
+        n = round((b - a) / 120 * 15 * (1.25 if name == "open" else 1)); D, h = resample(D, h, n, bool(closed)); low = np.minimum(sole(D, h).min(0), fk(D, h)[0]["Hips"][:, 1] - .1)
         h[:, 1] -= np.percentile(low, 12) if closed < 2 else 0; pos, full = fk(D, h); q = np.zeros((n, len(names), 4))
         for i, bone in enumerate(names):
             up = BONES[bone][0]

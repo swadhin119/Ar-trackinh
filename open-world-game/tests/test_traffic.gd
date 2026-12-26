@@ -112,6 +112,7 @@ func _run() -> void:
 	_check(ride.speed < 0.1 and garage.car_in_reach() == ride.car, "it waits while the hero stands at the door")
 	garage.use()
 	var taken = ride.car
+	await _until(func() -> bool: return garage.driven == taken, 400)
 	_check(garage.driven == taken and not taken.autopilot and root.get_camera_3d() == taken._camera, "the hero takes the car")
 	var from: Vector3 = taken.global_position
 	Input.action_press(&"move_forward")

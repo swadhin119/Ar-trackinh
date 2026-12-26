@@ -34,6 +34,7 @@ static func make(kind: String) -> Car:
 	var car: Car = Tank.new() if kind == "tank" else (Launcher.new() if kind == "launcher" else Car.new())
 	car.model = model_of(kind)
 	car.source = DIR + kind + ".glb"
+	car.sturdy = {"jeep": 0.3, "launcher": 0.5, "tank": 1.0}[kind]
 	car._build()
 	return car
 

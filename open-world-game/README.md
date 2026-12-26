@@ -287,6 +287,16 @@ After changing the land or plants, run `tools/build_world.py`, then `tools/bake_
   skyline. Nothing is drawn twice; one look into a picture is all it costs. After changing houses run `tools/bake_skylines.gd`.
   Low draws none (`mirror_power`, set in `settings/graphics.gd`). `tests/test_cities.gd` checks that streets, shops and banks stay free.
 
+**Step 20**
+
+- Every car can be broken: `vehicles/car_parts.gd` cuts the one body mesh of a car into doors, windows, bonnet and the rest. The outlines
+  of the game's own cars stand in `KNOWN`; for a GLB file from the player they are worked out from its wheels and size.
+  This happens in a thread and only for a car that somebody touches. All others stay one mesh, so they cost what they did before.
+- `vehicles/car_damage.gd`: dents, cracks, scratches, bullet holes, loose and torn-off doors, smoke, fire and the explosion.
+  `vehicles/bodyshop.gd` holds what all cars share. The mechanic makes a car new; friends see the same damage.
+- `vehicles/boarding.gd`: he walks to the door and opens it. A parked car is locked: a kick, a punch through the window, then he tears it open.
+- `tools/build_damage.py` paints the marks. `tests/test_damage.gd` checks all of it.
+
 ## Graphics quality
 
 SETTINGS (top right) offers Auto, Low, Medium, High, Ultra and custom values, saved per device.

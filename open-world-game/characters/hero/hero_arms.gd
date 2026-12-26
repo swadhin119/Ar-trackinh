@@ -120,7 +120,7 @@ func _unhandled_input(event: InputEvent) -> void:
 
 ## On his feet, with nothing open in front of him.
 func is_free() -> bool:
-	return _life_of() != null and hero.model.visible and not hero.fallen and not Session.is_held(get_tree())
+	return _life_of() != null and hero.model.visible and not hero.held and not hero.fallen and not Session.is_held(get_tree())
 
 
 func _physics_process(delta: float) -> void:

@@ -66,6 +66,7 @@ func _init(wanted: Wanted, what: StringName, there: Transform3D) -> void:
 		car.extra_power = 1.35
 		car.extra_grip = 1.2
 		car.health = 420.0
+		car.most_health = 420.0
 		_dress()
 	else:
 		car = Army.make("tank" if kind == &"tank" else "jeep")

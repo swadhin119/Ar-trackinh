@@ -123,9 +123,13 @@ func _guest(report: String) -> void:
 	# The host needs a moment to build it, and has to see it being driven.
 	tell.call("waiting", true)
 	await _until(func() -> bool: return FileAccess.file_exists(report + ".go5"), 60.0)
+	garage.cars[path].place(Vector3(14, 0, 21), PI / 2.0)  # with nothing in front of it
+	await _until(func() -> bool: return false, 0.5)
 	garage.enter(garage.cars[path])
 	Input.action_press(&"move_forward")
 	await _until(func() -> bool: return garage.driven.speed > 5.0, 6.0)
+	garage.driven._take_crash(Vector3(-2, 0, -9), 0.3)
+	garage.driven.damage.break_window(1)
 	tell.call("driving", true)
 	Input.action_release(&"move_forward")
 	Input.action_press(&"jump")
@@ -310,6 +314,7 @@ func _host() -> void:
 		await _until(func() -> bool: return false, 0.3)
 		turned = friend.car == null or absf(friend.car._roll - before) > 0.1
 	_check(turned, "the wheels of his car turn")
+	_check(await _until(func() -> bool: return friend.car and friend.car.damage and friend.car.damage.dents.size() >= 7 and not friend.car.damage.windows[1], 10.0), "one sees the dent and the broken window")
 	await _until(func() -> bool: return told.call("parked") != null, 20.0)
 	var infos: Dictionary = party._infos
 	_infos_seen = infos.values()

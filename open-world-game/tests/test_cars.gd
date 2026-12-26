@@ -129,6 +129,7 @@ func _run() -> void:
 	await _wait(60)
 	_check(garage.car_in_reach() == car, "the hero stands next to it")
 	garage.use()
+	await _until(func() -> bool: return garage.driven == car)  # he walks to the door and opens it
 	_check(garage.driven == car and not hero.model.visible and root.get_camera_3d() == car._camera, "gets in")
 	var start: Vector3 = car.global_position
 	var time := 0

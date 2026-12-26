@@ -247,7 +247,7 @@ func _give_back(here: Vector3) -> void:
 		if ride and not traffic.holds(ride):
 			_empty[place] = null
 			ride = null
-		if ride and away > REAL_UNTIL and ride.car.driver == null and ride.car.global_position.distance_to(place.at.origin) < 0.6 and not ride.car.is_wrecked:
+		if ride and away > REAL_UNTIL and ride.car.driver == null and ride.car.global_position.distance_to(place.at.origin) < 0.6 and not ride.car.is_wrecked and not ride.car.is_damaged():
 			traffic.take_back(ride)
 			_empty.erase(place)
 		elif ride == null and away > REACH + 30.0:

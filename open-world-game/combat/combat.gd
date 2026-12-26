@@ -144,6 +144,8 @@ func shoot(from: Vector3, to: Vector3, damage: float, by: Node3D, leave_out: Arr
 			result.car = car
 		if hit.collider.has_method(&"hurt"):
 			hit.collider.hurt(damage, by)
+		if car:
+			car.struck(hit.position, hit.normal)
 	return result
 
 

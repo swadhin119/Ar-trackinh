@@ -58,6 +58,11 @@ var _emote_left := 0.0
 var _emote_slot := 0
 var _clips: Array[AnimationNodeAnimation] = []
 var _player: AnimationPlayer
+## Something else moves him, see Boarding: the player's sticks do nothing, and he goes to `sent`, if that is a place.
+var held := false
+var _solid_in := 0  # physics steps
+var _got_out := 0.0  # seconds left in which he may still be coming down after getting out of a car
+var sent := Vector3.INF
 var _handset: Node3D
 var _glided := 0.0
 var _terrain: Terrain
@@ -155,7 +160,7 @@ func face(direction: Vector3) -> void:
 
 ## Starts a dance or gesture; "" ends it. Walking ends it too.
 func perform(id: String) -> void:
-	if id and (fallen or gliding or not model.visible or not puppet and not is_on_floor() and not swimming or Emotes.find(id) < 0):
+	if id and (fallen or gliding or not model.visible or not puppet and not is_on_floor() and _got_out == 0.0 and not swimming or Emotes.find(id) < 0):
 		return
 	if swimming and id != "swim":
 		return
@@ -319,7 +324,13 @@ func _set_present(on: bool) -> void:
 	model.visible = on
 	$BlobShadow.process_mode = PROCESS_MODE_INHERIT if on else PROCESS_MODE_DISABLED
 	$BlobShadow.transparency = 0.0 if on else 1.0
-	$CollisionShape3D.disabled = not on
+	# Solid again only when the physics know that he is no longer inside the car: it would be thrown away otherwise.
+	if on and $CollisionShape3D.disabled:
+		_solid_in = 3
+		_got_out = 0.3
+	elif not on:
+		_solid_in = 0
+		$CollisionShape3D.disabled = true
 	_anim.active = on
 	set_process(on)
 	set_physics_process(on)
@@ -345,9 +356,16 @@ func _process(delta: float) -> void:
 
 
 func _physics_process(delta: float) -> void:
-	var input := Vector2.ZERO if Session.reading or fallen else Input.get_vector(&"move_left", &"move_right", &"move_forward", &"move_back")
+	_got_out = maxf(_got_out - delta, 0.0)
+	if _solid_in > 0:
+		_solid_in -= 1
+		$CollisionShape3D.disabled = _solid_in > 0
+	var input := Vector2.ZERO if Session.reading or fallen or held else Input.get_vector(&"move_left", &"move_right", &"move_forward", &"move_back")
 	var direction := Vector3(input.x, 0.0, input.y).rotated(Vector3.UP, _yaw)
 	var top_speed := jog_speed
+	if held and sent.is_finite():
+		direction = Vector3(sent.x - global_position.x, 0.0, sent.z - global_position.z)
+		direction = direction.limit_length(0.25) * 4.0
 	if Input.is_action_pressed(&"walk"):
 		top_speed = walk_speed
 	elif arms.is_raised():
@@ -375,7 +393,7 @@ func _physics_process(delta: float) -> void:
 		velocity.y -= _gravity * delta
 		if gliding:
 			velocity.y = maxf(velocity.y, minf(velocity.y + _gravity * delta * 3.0, -4.2))
-	elif Input.is_action_just_pressed(&"jump") and not Session.reading and not fallen:
+	elif Input.is_action_just_pressed(&"jump") and not Session.reading and not fallen and not held:
 		velocity.y = sqrt(2.0 * _gravity * jump_height)
 	var fall_speed := -velocity.y
 	move_and_slide()
@@ -435,7 +453,7 @@ func _animate(delta: float, fall_speed: float) -> void:
 		return
 	if emote:
 		_emote_left -= delta
-		if speed < 0.6 and is_on_floor() and _emote_left > 0.0 and not arms.is_raised():
+		if speed < 0.6 and (is_on_floor() or _got_out > 0.0) and _emote_left > 0.0 and not arms.is_raised():
 			return
 		perform("")
 
