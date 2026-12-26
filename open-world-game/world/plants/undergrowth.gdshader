@@ -1,5 +1,5 @@
 shader_type spatial;
-render_mode cull_disabled, world_vertex_coords;
+render_mode cull_disabled, world_vertex_coords, vertex_lighting, specular_disabled;
 #include "res://world/color_space.gdshaderinc"
 // Undergrowth of the jungle: the shader wraps every clump around the camera and sets it on the ground.
 
@@ -54,10 +54,6 @@ void vertex() {
 }
 
 void fragment() {
-	if (!FRONT_FACING) {
-		NORMAL = -NORMAL;
-	}
 	ALBEDO = color;
-	ROUGHNESS = 0.85;
-	SPECULAR = 0.08;
+	ROUGHNESS = 1.0;
 }

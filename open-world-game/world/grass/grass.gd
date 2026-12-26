@@ -9,12 +9,22 @@ extends MultiMeshInstance3D
 
 const EXTENT := 44.0
 
+var _amount := 1.0
+
 
 ## Share of the tufts in use. Fewer tufts cover a smaller square, equally thick.
 func set_amount(amount: float) -> void:
+	_amount = amount
 	visible = amount > 0.0
 	multimesh.visible_instance_count = int(multimesh.instance_count * amount)
 	material_override.set_shader_parameter(&"extent", EXTENT * sqrt(amount))
+
+
+## It only grows in the valley; elsewhere the tufts would be worked out for nothing.
+func _process(_delta: float) -> void:
+	var camera := get_viewport().get_camera_3d()
+	if camera:
+		visible = _amount > 0.0 and camera.global_position.x < Terrain.HALF + EXTENT
 
 
 func _ready() -> void:

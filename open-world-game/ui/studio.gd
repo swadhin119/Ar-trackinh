@@ -103,7 +103,7 @@ func _open() -> void:
 func _unhandled_input(event: InputEvent) -> void:
 	if not is_open:
 		return
-	if event is InputEventScreenDrag or event is InputEventMouseMotion and event.button_mask & MOUSE_BUTTON_MASK_LEFT:
+	if event is InputEventMouseMotion and event.button_mask & MOUSE_BUTTON_MASK_LEFT:
 		_turn -= event.relative.x * 0.008
 		_look()
 	elif event.is_action_pressed(&"ui_cancel"):

@@ -165,6 +165,29 @@ big bridge, and a jungle with a village and a bandit camp. MAP > "World" shows a
 - `tools/build_hero.py --person NAME`, `build_weapons.py`, `build_sounds.py`, `import_army.py` and `bake_army.gd` make the files.
 - `tests/test_fight.gd` plays all of it through.
 
+## Lobby, police, banks, land and customizing
+
+**Step 13**
+
+| Input | Keyboard / mouse | Touch |
+|---|---|---|
+| Whatever is offered here: shop, ROB, BUY LAND, HOUSE | B | button with its name |
+| Aeroplane: power up / down | Space / Shift | PWR+ / PWR- |
+| Aeroplane: nose up / down, turn | S / W, A / D | stick |
+| Jump out with the parachute | E twice | OUT twice |
+
+- `lobby/lobby.tscn` is the start: character and car on a stage, PLAY, CHARACTER, CAR, FRIENDS. The world loads meanwhile.
+- `police/wanted.gd` - six stars, from an officer on foot to the helicopter and tanks. They are lost by keeping out of sight,
+  faster in another car changed in a lonely place. `police/base_guard.gd` guards the base: barrier, towers, a warning, then the alarm.
+- `world/bank/` - three banks. The vault takes 45 to 75 seconds, the money counts only once the police are lost.
+- `world/land/` - `Estate` sells land wherever it is free and fairly level, `OwnHouse` builds the house from `HouseStyle`,
+  `user://land.cfg` keeps it. Health comes back there, and who was hurt wakes up there. Friends do not see the house.
+- `characters/hero/hero_look.gd` - clothes, hair, skin, hats; `vehicles/car_tuning.gd` - paint, rims, neon, wing, engine, tyres,
+  armour, number plate. Friends see both. `ui/studio.gd` changes them during the game, `ui/choice_panel.gd` is the list.
+- `vehicles/planes/airplane.gd` - lift, drag and stall for the airliner, the F-15 and the Rafale.
+- `world/plants/jungle.gd` - undergrowth, only drawn within the jungle; the grass of the valley is only drawn in the valley.
+- `tests/test_police.gd`, `test_bank.gd`, `test_planes.gd` and `test_custom.gd` play it through.
+
 ## Playing with friends
 
 **Step 6**: up to 6 players in one world.

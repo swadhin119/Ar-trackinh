@@ -350,7 +350,7 @@ func _done(now: Dictionary) -> void:
 
 ## Turns the one or the other.
 func _unhandled_input(event: InputEvent) -> void:
-	if event is InputEventScreenDrag or event is InputEventMouseMotion and event.button_mask & MOUSE_BUTTON_MASK_LEFT:
+	if event is InputEventMouseMotion and event.button_mask & MOUSE_BUTTON_MASK_LEFT:
 		if _doing == "hero":
 			_hero.rotation.y += event.relative.x * 0.01
 		elif _car:

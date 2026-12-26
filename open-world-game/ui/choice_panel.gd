@@ -22,6 +22,7 @@ var _purse := Label.new()
 var _rows := VBoxContainer.new()
 var _accept: Button
 var _refresh: Array[Callable] = []
+var _line: LineEdit
 
 
 func _init() -> void:
@@ -59,6 +60,19 @@ func _init() -> void:
 	_accept.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	bottom.add_child(_accept)
 	all.add_child(bottom)
+
+
+## Moves up while the keyboard of the phone covers the line one types in.
+func _process(_delta: float) -> void:
+	var up := 0.0
+	if is_visible_in_tree() and is_instance_valid(_line) and _line.has_focus():
+		var keyboard := DisplayServer.virtual_keyboard_get_height()
+		if keyboard > 0:
+			var screen := get_viewport_rect().size.y
+			var free := screen * (1.0 - keyboard / maxf(get_window().size.y, 1.0))
+			up = maxf(_line.global_position.y - (position.y - 20.0) + _line.size.y + 12.0 - free, 0.0)
+	if absf(position.y - (20.0 - up)) > 1.0:
+		position.y = 20.0 - up
 
 
 ## On the right side of the screen.
@@ -100,6 +114,7 @@ func add_text(key: String, title: String, most: int, tidy: Callable) -> void:
 		refresh()
 		changed.emit(now))
 	row.add_child(line)
+	_line = line
 	_rows.add_child(row)
 
 
