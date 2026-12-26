@@ -181,7 +181,7 @@ big bridge, and a jungle with a village and a bandit camp. MAP > "World" shows a
   faster in another car changed in a lonely place. `police/base_guard.gd` guards the base: barrier, towers, a warning, then the alarm.
 - `world/bank/` - three banks. The vault takes 45 to 75 seconds, the money counts only once the police are lost.
 - `world/land/` - `Estate` sells land wherever it is free and fairly level, `OwnHouse` builds the house from `HouseStyle`,
-  `user://land.cfg` keeps it. Health comes back there, and who was hurt wakes up there. Friends do not see the house.
+  `user://land.cfg` keeps it. Health comes back there, and who was hurt wakes up there. Friends see the houses of each other.
 - `characters/hero/hero_look.gd` - clothes, hair, skin, hats; `vehicles/car_tuning.gd` - paint, rims, neon, wing, engine, tyres,
   armour, number plate. Friends see both. `ui/studio.gd` changes them during the game, `ui/choice_panel.gd` is the list.
 - `vehicles/planes/airplane.gd` - lift, drag and stall for the airliner, the F-15 and the Rafale.

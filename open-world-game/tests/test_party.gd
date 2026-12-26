@@ -6,6 +6,9 @@ extends SceneTree
 ##      godot --headless --path . -s tests/test_party.gd -- ws://127.0.0.1:8787
 
 const PORT := 24599
+## x, turn, z
+const HOST_PLOT := Vector3(-180.0, 1.0, 180.0)
+const GUEST_PLOT := Vector3(60.0, 0.0, 90.0)
 
 var _failures := 0
 var relay := ""  # address, or "" for playing in the same Wi-Fi
@@ -53,6 +56,11 @@ func _open() -> void:
 	await physics_frame
 
 
+func _build(estate: Node, plot: Vector3, title: String) -> void:
+	estate._add({x = plot.x, z = plot.z, turn = plot.y}, load("res://world/land/house_style.gd").read({name = title, floors = 1, walls = 4}))
+	estate.changed.emit()
+
+
 # ---------------------------------------------------------------- the second copy
 
 ## Writes what it sees into a file, for the host to compare.
@@ -76,6 +84,10 @@ func _guest(report: String) -> void:
 		tell.call("found_name", party.finder.games.values()[0].name if party.finder.games else "")
 		party.finder.stop()
 		party.join("127.0.0.1", PORT)
+	# He has a house, sees that of the host, and paints his own later.
+	var estate: Node = home.get_node(^"Estate")
+	tell.call("host_house", await _until(func() -> bool: return estate.guests.size() == 1, 15.0) and estate.guests[0][1].style.name == "HOST HOME")
+	_build(estate, GUEST_PLOT, "GUEST HOME")
 	tell.call("joined", await _until(func() -> bool: return Session.online and party.friends.size() == 1, 10.0))
 	await _until(func() -> bool: return absf(home.get_node(^"DayNight").hour - 15.0) < 0.5, 5.0)
 	tell.call("hour", home.get_node(^"DayNight").hour)
@@ -86,7 +98,7 @@ func _guest(report: String) -> void:
 	Input.action_release(&"move_forward")
 	await _until(func() -> bool: return false, 0.5)
 	tell.call("walked", hero.global_position)
-	await _until(func() -> bool: return FileAccess.file_exists(report + ".go1"), 15.0)
+	await _until(func() -> bool: return FileAccess.file_exists(report + ".go1"), 40.0)
 	# In a car of his own, from a GLB file that the host does not have.
 	var path: String = garage.add_file(ProjectSettings.globalize_path("res://tests/data/suv.glb"))
 	await _until(func() -> bool: return garage.cars.has(path), 25.0)
@@ -133,6 +145,7 @@ func _guest(report: String) -> void:
 	await _until(func() -> bool: return FileAccess.file_exists(report + ".go4"), 15.0)
 	# The host ends the game.
 	tell.call("left", await _until(func() -> bool: return not Session.online, 15.0))
+	tell.call("no_house", estate.guests.is_empty() and estate.houses.size() == 1)
 	tell.call("alone", party.friends.is_empty())
 	await _until(func() -> bool: return traffic.rides.size() > 0, 5.0)
 	tell.call("own_traffic", traffic.rides.size())
@@ -196,6 +209,11 @@ func _host() -> void:
 	home.get_node(^"PartyMenu").open()
 	_check(not paused and Session.is_held(self), "menus do not stop the game for the others")
 	home.get_node(^"PartyMenu").close()
+	var estate: Node = home.get_node(^"Estate")
+	for old: Node in estate.houses:  # those of earlier games on this computer
+		old.queue_free()
+	estate.houses.clear()
+	_build(estate, HOST_PLOT, "HOST HOME")
 	# The second copy gets its own folder for files.
 	var own := OS.get_environment("XDG_DATA_HOME")
 	OS.set_environment("XDG_DATA_HOME", dir)
@@ -214,6 +232,14 @@ func _host() -> void:
 		_check(told.call("found") == true, "a wrong code leads nowhere")
 	else:
 		_check(told.call("found") == true and told.call("found_name") == "Host", "the guest found the game by itself")
+	_check(await _until(func() -> bool: return estate.guests.size() == 1, 15.0) and estate.guests[0][1].style.name == "GUEST HOME" and estate.guests[0][1].style.floors == 1, "his house stands here, with its name")
+	_check(await _until(func() -> bool: return told.call("host_house") == true, 15.0), "and he sees the host's")
+	_check(not estate.can_build({x = GUEST_PLOT.x, z = GUEST_PLOT.z, turn = 0.0}), "nobody can build on his land")
+	estate.share(99, [[1.0, 2.0], "x", [NAN, 0.0, 0.0, {}], [0.0, 26.0, 0.0, {}], [HOST_PLOT.x, HOST_PLOT.z, 0.0, {}]], Color.RED)
+	for i in 10:
+		await physics_frame
+	_check(estate.guests.size() == 1 and estate.houses.size() == 1, "no houses on the road or over one's own")
+	estate.unshare(99)
 	_check(friend.title == "Guest of the v", "his name arrives, cleaned: " + friend.title)
 	await _until(func() -> bool: return told.call("walked") != null, 40.0)
 	_check(told.call("joined") == true, "the guest sees the host")
@@ -279,9 +305,11 @@ func _host() -> void:
 	await _until(func() -> bool: return false, 0.5)
 	party.leave()
 	_check(party.friends.is_empty() and not Session.online and get_nodes_in_group(&"friends").all(func(node: Node) -> bool: return node.is_queued_for_deletion()), "the host is alone after ending the game")
+	_check(estate.guests.is_empty() and estate.houses.size() == 1, "his house went with him")
 	_check(await _until(func() -> bool: return told.call("done") == true, 30.0), "the guest got through")
 	_check(told.call("not_back") == true, "the car he took did not come twice")
 	_check(told.call("left") == true and told.call("alone") == true, "the guest notices the end and plays on alone")
+	_check(told.call("no_house") == true, "and without the host's house")
 	_check(int(told.call("own_traffic")) > 0, "with traffic of his own")
 	_finish(guest, dir)
 

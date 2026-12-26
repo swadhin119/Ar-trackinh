@@ -95,7 +95,7 @@ func _ready() -> void:
 	set_near_distance(near_distance)
 
 
-## Takes away what grows within a circle (x, z, radius). restore() brings back what was taken since keep().
+## Takes away what grows within a circle (x, z, radius).
 func cut(spot: Vector3) -> void:
 	var changed := {}
 	for group: Dictionary in [_far, _rock_cells]:
@@ -111,15 +111,18 @@ func cut(spot: Vector3) -> void:
 	_redraw(changed)
 
 
-func restore() -> void:
+## Brings back what was cut there, except on the player's own land.
+func grow(spot: Vector3) -> void:
+	var changed := {}
 	for i: int in _cut:
-		_data[i * FLOATS + 4] = _cut[i]
-	_redraw(_cut)
-	_cut = {}
-
-
-func keep() -> void:
-	_cut = {}
+		var x := _data[i * FLOATS]
+		var z := _data[i * FLOATS + 2]
+		if Vector2(x - spot.x, z - spot.y).length_squared() < spot.z * spot.z and not _is_cleared(x, z):
+			_data[i * FLOATS + 4] = _cut[i]
+			changed[i] = true
+	for i: int in changed:
+		_cut.erase(i)
+	_redraw(changed)
 
 
 func _redraw(changed: Dictionary) -> void:

@@ -275,6 +275,9 @@ func _draw_marks(view: Control, picture: ColorRect) -> void:
 			_dot(view, pinned.call(Road.flat(car.global_position)), 5.0, CAR_COLOR)
 	for house in _estate.houses if _estate else ([] as Array[OwnHouse]):
 		_house(view, pinned.call(Road.flat(house.position)), turn if inside.call(Road.flat(house.position)) else 0.0, 10.0, OWN_COLOR)
+	for guest: Array in _estate.guests if _estate else []:
+		if inside.call(Road.flat(guest[1].position)):
+			_house(view, spot.call(Road.flat(guest[1].position)), turn, 10.0, guest[2].color)
 	_house(view, pinned.call(HOME), turn if inside.call(HOME) else 0.0, 13.0, HOME_COLOR)
 	var city := City.AREA.get_center()
 	if not small or here.x < Terrain.HALF and not inside.call(city) and City.distance(Vector3(here.x, 0.0, here.y)) > 0.0:

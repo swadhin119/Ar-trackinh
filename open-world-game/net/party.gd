@@ -7,7 +7,7 @@ extends Node
 signal changed
 signal message(text: String)
 
-const VERSION := 7  # raise it whenever the messages below change
+const VERSION := 8  # raise it whenever the messages below change
 const PORT := 24565
 const MAX_PLAYERS := 6
 const MOMENTS_PER_SECOND := 15.0
@@ -34,6 +34,8 @@ var own_server := ""
 var code := ""
 ## Peer id -> Friend
 var friends := {}
+
+var _estate: Estate
 var finder := Finder.new()
 ## True from the tap on JOIN until the host has answered.
 var joining := false
@@ -64,6 +66,9 @@ var _models := {}  # built from GLB files
 func _ready() -> void:
 	hero.look_changed.connect(_on_look_changed)
 	garage.changed.connect(_on_garage_changed)
+	_estate = get_node_or_null(^"../Estate")
+	if _estate:
+		_estate.changed.connect(_on_land_changed)
 	add_to_group(&"party")
 	process_mode = PROCESS_MODE_ALWAYS
 	_day_night = get_tree().get_first_node_in_group(&"day_night")
@@ -265,6 +270,8 @@ func _end(text: String) -> void:
 	multiplayer.multiplayer_peer = OfflineMultiplayerPeer.new()
 	for friend: Friend in friends.values():
 		friend.queue_free()
+		if _estate:
+			_estate.unshare(friend.peer)
 	friends.clear()
 	_infos.clear()
 	_loads.clear()
@@ -283,12 +290,16 @@ func _peer_came(id: int) -> void:
 		_start()
 	_introduce.rpc_id(id, VERSION, player_name, HeroLook.pack(HeroLook.load_saved()))
 	_send_car(id)
+	if _estate:
+		_land.rpc_id(id, _estate.pack())
 
 
 func _peer_left(id: int) -> void:
 	if friends.has(id):
 		message.emit("%s has left." % friends[id].title)
 		friends[id].queue_free()
+		if _estate:
+			_estate.unshare(id)
 		friends.erase(id)
 	_infos.erase(id)
 	for key: String in _loads.keys():
@@ -339,6 +350,19 @@ func _introduce(version: int, title: String, look: PackedByteArray) -> void:
 func _on_look_changed() -> void:
 	if Session.online:
 		_dressed.rpc(HeroLook.pack(HeroLook.load_saved()))
+
+
+func _on_land_changed() -> void:
+	if Session.online:
+		_land.rpc(_estate.pack())
+
+
+## The houses of a friend.
+@rpc("any_peer", "reliable")
+func _land(plots: Array) -> void:
+	var friend: Friend = friends.get(multiplayer.get_remote_sender_id())
+	if friend and _estate:
+		_estate.share(friend.peer, plots, friend.color)
 
 
 @rpc("any_peer", "reliable")

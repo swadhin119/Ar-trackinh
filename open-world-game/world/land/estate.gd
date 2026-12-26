@@ -10,6 +10,8 @@ const SAVE_PATH := "user://land.cfg"
 const MOST := 6
 const LAND_COST := 1500
 const AHEAD := 13.0
+const ROOM := 34.0  # metres between two houses
+const CLEAR := OwnHouse.HALF_PLOT * 1.35  # radius without trees
 const FLOOR := 0.45  # above the highest corner
 const STEEP := 3.6  # metres between the highest and the lowest corner of the house
 
@@ -18,6 +20,12 @@ const STEEP := 3.6  # metres between the highest and the lowest corner of the ho
 @export var life: Life
 
 var houses: Array[OwnHouse] = []
+
+## Houses of friends in the game: number of the friend -> what he sent, with his colour.
+var _shared := {}
+## [number of the friend, house, colour]
+var guests: Array[Array] = []
+var _to_build: Array[Array] = []
 
 var _terrain: Terrain
 var _still := 0.0
@@ -31,7 +39,7 @@ var _heal := 0.0
 func _enter_tree() -> void:
 	Plants.clearings.clear()
 	for plot in _load():
-		Plants.clearings.append(Vector3(plot.x, plot.z, OwnHouse.HALF_PLOT * 1.35))
+		Plants.clearings.append(Vector3(plot.x, plot.z, CLEAR))
 
 
 func _ready() -> void:
@@ -65,6 +73,12 @@ func save() -> void:
 
 
 func _add(plot: Dictionary, style: Dictionary) -> OwnHouse:
+	var house := _raise(plot, style)
+	houses.append(house)
+	return house
+
+
+func _raise(plot: Dictionary, style: Dictionary) -> OwnHouse:
 	var house := OwnHouse.new()
 	var there := Transform3D(Basis(Vector3.UP, plot.turn), Vector3(plot.x, 0.0, plot.z))
 	house.transform = there
@@ -73,9 +87,18 @@ func _add(plot: Dictionary, style: Dictionary) -> OwnHouse:
 		var at := there * Vector3(x, 0.0, z)
 		return _terrain.height_at(at.x, at.z) - house.position.y
 	add_child(house)
+	var day: DayNight = get_tree().get_first_node_in_group(&"day_night")
+	house.night = day.night_amount() if day else 0.0
 	house.build(style)
-	houses.append(house)
 	return house
+
+
+func _clear(x: float, z: float, on: bool) -> void:
+	for plants: Plants in get_tree().get_nodes_in_group(&"plants"):
+		if on:
+			plants.cut(Vector3(x, z, CLEAR))
+		else:
+			plants.grow(Vector3(x, z, CLEAR))
 
 
 ## Lowest and highest ground below the house.
@@ -99,6 +122,87 @@ func at(where: Vector3) -> OwnHouse:
 	return null
 
 
+# ---------------------------------------------------------------- friends
+
+## All his houses, for the devices of friends.
+func pack() -> Array:
+	var plots := []
+	for house in houses:
+		if house != _draft:
+			plots.append([house.position.x, house.position.z, house.rotation.y, house.style])
+	return plots
+
+
+## The houses of a friend, as they came from his device. Nothing in it is trusted.
+func share(peer: int, plots: Array, color: Color) -> void:
+	var good: Array[Dictionary] = []
+	for plot: Variant in plots.slice(0, MOST):
+		if plot is Array and plot.size() == 4 and plot.slice(0, 3).all(func(v: Variant) -> bool: return v is float and is_finite(v) and absf(v) < 10000.0):
+			var clean := {x = plot[0], z = plot[1], turn = plot[2], style = HouseStyle.read(plot[3]), color = color}
+			if _is_good_ground(clean):
+				good.append(clean)
+	var old: Array = _shared.get(peer, [])
+	if old == good:
+		return
+	_shared[peer] = good
+	_take_down(peer, good)
+	_queue(peer)
+
+
+## He has left.
+func unshare(peer: int) -> void:
+	if _shared.erase(peer):
+		_take_down(peer, [])
+		_to_build = _to_build.filter(func(entry: Array) -> bool: return entry[0] != peer)
+		_share_again()
+
+
+## Removes what is not among `plots` any more.
+func _take_down(peer: int, plots: Array) -> void:
+	for guest in guests.duplicate():
+		if guest[0] == peer and guest[2] not in plots:
+			guests.erase(guest)
+			var house: OwnHouse = guest[1]
+			remove_child(house)
+			house.queue_free()
+			_clear(house.position.x, house.position.z, false)
+
+
+func _share_again() -> void:
+	for peer: int in _shared:
+		_queue(peer)
+
+
+func _queue(peer: int) -> void:
+	_to_build = _to_build.filter(func(entry: Array) -> bool: return entry[0] != peer)
+	for plot: Dictionary in _shared[peer]:
+		if not guests.any(func(guest: Array) -> bool: return guest[0] == peer and guest[2] == plot):
+			_to_build.append([peer, plot])
+
+
+## One at a time, so that nothing stutters. Where this player has a house of his own, only that is shown.
+func _build_next() -> void:
+	var entry: Array = _to_build.pop_front()
+	var plot: Dictionary = entry[1]
+	var where := Vector3(plot.x, 0.0, plot.z)
+	if _is_taken(where, ROOM - 1.0):
+		return
+	var vehicles: Array = garage.cars.values()
+	if garage.ride():
+		vehicles.append(garage.ride())
+	if vehicles.any(func(vehicle: Node3D) -> bool: return Road.flat(vehicle.global_position).distance_to(Road.flat(where)) < CLEAR):
+		_to_build.append(entry)  # not on top of a car: later
+		return
+	_clear(plot.x, plot.z, true)
+	var house := _raise(plot, plot.style)
+	guests.append([entry[0], house, plot])
+	var at_home := house.to_local(hero.global_position)
+	if not garage.ride() and absf(at_home.x) < CLEAR and absf(at_home.z) < CLEAR and absf(at_home.y) < 8.0:
+		var door := house.to_global(Vector3(0.0, 0.0, OwnHouse.HALF_PLOT + 2.0))
+		door.y = _terrain.height_at(door.x, door.z) + 0.2
+		hero.stand_up(door, house.rotation.y)
+
+
 # ---------------------------------------------------------------- buying
 
 func _plot() -> Dictionary:
@@ -107,8 +211,17 @@ func _plot() -> Dictionary:
 	return {x = middle.x, z = middle.z, turn = turn + PI}
 
 
+func _is_taken(where: Vector3, room: float) -> bool:
+	return houses.any(func(house: OwnHouse) -> bool: return Road.flat(house.position).distance_to(Road.flat(where)) < room) \
+			or guests.any(func(guest: Array) -> bool: return Road.flat(guest[1].position).distance_to(Road.flat(where)) < room)
+
+
 ## Is it free, fairly level ground, away from roads and water?
 func can_build(plot: Dictionary) -> bool:
+	return _is_good_ground(plot) and not _is_taken(Vector3(plot.x, 0.0, plot.z), ROOM) and not _is_built_up(plot)
+
+
+func _is_good_ground(plot: Dictionary) -> bool:
 	var where := Vector3(plot.x, 0.0, plot.z)
 	var bounds := absf(where.x) < 470.0 and absf(where.z) < 470.0
 	if where.x > Terrain.HALF:
@@ -126,15 +239,16 @@ func can_build(plot: Dictionary) -> bool:
 	for bank in BankSites.PLACES:
 		if (bank.at as Vector2).distance_to(Road.flat(where)) < 34.0:
 			return false
-	for house in houses:
-		if Road.flat(house.position).distance_to(Road.flat(where)) < 34.0:
-			return false
 	if Road.flat(where).length() < 34.0 or where.distance_to(Lands.camp() * Vector3(1, 0, 1)) < 45.0:
 		return false
 	var heights := _heights(there)
-	if heights.y - heights.x > STEEP:
-		return false
-	# Nothing else built there. Trees do not matter, they are felled.
+	return heights.y - heights.x <= STEEP
+
+
+## Trees do not matter, they are felled.
+func _is_built_up(plot: Dictionary) -> bool:
+	var there := Transform3D(Basis(Vector3.UP, plot.turn), Vector3(plot.x, 0.0, plot.z))
+	var heights := _heights(there)
 	var query := PhysicsShapeQueryParameters3D.new()
 	query.shape = BoxShape3D.new()
 	query.shape.size = Vector3(21.0, 6.0, 21.0)
@@ -142,8 +256,8 @@ func can_build(plot: Dictionary) -> bool:
 	query.collision_mask = 1
 	for hit in get_world_3d().direct_space_state.intersect_shape(query, 16):
 		if not (hit.collider is StaticBody3D and (hit.collider.get_parent() is Terrain or hit.collider.get_parent() is Lands or hit.collider.get_parent() is Plants)):
-			return false
-	return true
+			return true
+	return false
 
 
 static func _road(where: Vector3) -> float:
@@ -172,10 +286,8 @@ func use() -> void:
 	var plot := _plot()
 	if not can_build(plot):
 		return
-	for plants: Plants in get_tree().get_nodes_in_group(&"plants"):
-		plants.cut(Vector3(plot.x, plot.z, OwnHouse.HALF_PLOT * 1.35))
+	_clear(plot.x, plot.z, true)
 	_draft = _add(plot, HouseStyle.usual())
-	_draft.night = (get_tree().get_first_node_in_group(&"day_night") as DayNight).night_amount() if get_tree().get_first_node_in_group(&"day_night") else 0.0
 	studio.open_house(_draft, true)
 
 
@@ -187,14 +299,9 @@ func settle(house: OwnHouse, was: Dictionary, now: Dictionary) -> void:
 	_next = 0.0
 	var cost := price(was, now, is_new) if now else 0
 	var bought: bool = not now.is_empty() and life.pay(cost)
-	for plants: Plants in get_tree().get_nodes_in_group(&"plants"):
-		if is_new and not bought:
-			plants.restore()
-		else:
-			plants.keep()
 	if bought:
 		if is_new:
-			Plants.clearings.append(Vector3(house.position.x, house.position.z, OwnHouse.HALF_PLOT * 1.35))
+			Plants.clearings.append(Vector3(house.position.x, house.position.z, CLEAR))
 			message.emit("This land is yours now.")
 		house.build(now)
 		save()
@@ -202,6 +309,8 @@ func settle(house: OwnHouse, was: Dictionary, now: Dictionary) -> void:
 		houses.erase(house)
 		remove_child(house)
 		house.queue_free()
+		_clear(house.position.x, house.position.z, false)
+		_share_again()  # one of a friend may have waited for this place
 	else:
 		house.build(was)
 	changed.emit()
@@ -224,7 +333,9 @@ func _physics_process(delta: float) -> void:
 	var here := hero.global_position
 	_still = _still + delta if here.distance_to(_was_at) < 0.03 else 0.0
 	_was_at = here
-	for house in houses:
+	if _to_build:
+		_build_next()
+	for house: OwnHouse in houses + guests.map(func(guest: Array) -> OwnHouse: return guest[1]):
 		house.swing(delta, not garage.ride() and here.distance_to(house.to_global(Vector3(0.0, 0.0, OwnHouse.BACK + house.size().y / 2.0))) < 2.6)
 		if life.health < Life.MOST and not life.is_down and house.holds(here) and _heal <= 0.0:
 			_heal = 0.25
