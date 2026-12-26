@@ -177,6 +177,7 @@ big bridge, and a jungle with a village and a bandit camp. MAP > "World" shows a
 | Jump out with the parachute | E twice | OUT twice |
 
 - `lobby/lobby.tscn` is the start: character and car on a stage, PLAY, CHARACTER, CAR, FRIENDS. The world loads meanwhile.
+  GLB files can be added here too, and the cars of the player are built for the stage as in the garage. Friends see a car as soon as it is there (files up to 100 MB).
 - `police/wanted.gd` - six stars, from an officer on foot to the helicopter and tanks. They are lost by keeping out of sight,
   faster in another car changed in a lonely place. `police/base_guard.gd` guards the base: barrier, towers, a warning, then the alarm.
 - `world/bank/` - three banks. The vault takes 45 to 75 seconds, the money counts only once the police are lost.
@@ -199,7 +200,7 @@ big bridge, and a jungle with a village and a bandit camp. MAP > "World" shows a
   show up, they type the address that the host's panel shows.
 
 - `net/party.gd` - hosting, joining, all messages. Raise `VERSION` when a message changes. The host runs the traffic and the
-  clock; everybody moves his own hero, car and helicopter (there is one). GLB cars that a player added (up to 30 MB) are sent to the others.
+  clock; everybody moves his own hero, car and helicopter (there is one). GLB cars that a player added (up to 100 MB) are sent to the others.
 - `net/relay_peer.gd` - carries the same messages through the relay, collected into 20 messages a second.
 - `net/friend.gd` - another player: shown 0.13 s late (online 0.26 s), so that he moves smoothly. `net/moment.gd` - what is sent 15 times a second.
 - `net/finder.gd` - finds games in the network. `net/session.gd` - menus pause the game only when alone.

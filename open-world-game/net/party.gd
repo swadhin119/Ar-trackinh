@@ -17,7 +17,7 @@ const JOIN_ONLINE_SECONDS := 25.0
 const SAVE_PATH := "user://player.cfg"
 ## GLB cars of friends, named by the MD5 of their contents.
 const CAR_DIR := "user://friends"
-const CAR_MAX := 30 * 1024 * 1024
+const CAR_MAX := 100 * 1024 * 1024
 const CAR_DIR_MAX := 200 * 1024 * 1024
 const CHUNK := 24 * 1024
 const CHUNKS_AT_ONCE := 6
@@ -66,6 +66,7 @@ var _models := {}  # built from GLB files
 func _ready() -> void:
 	hero.look_changed.connect(_on_look_changed)
 	garage.changed.connect(_on_garage_changed)
+	garage.brought.connect(_on_car_brought)
 	_estate = get_node_or_null(^"../Estate")
 	if _estate:
 		_estate.changed.connect(_on_land_changed)
@@ -254,6 +255,8 @@ func _start() -> void:
 	Session.set_online(get_tree(), true)
 	_my_car = null
 	_my_car_info = {}
+	if is_instance_valid(garage.latest):
+		_take_car(garage.latest)
 	_tidy_up()
 	changed.emit()
 
@@ -588,12 +591,22 @@ func _skip() -> void:
 ## Tells the others when this player drives another car than before.
 func _watch_car() -> void:
 	if garage.driven and garage.driven != _my_car:
-		if is_instance_valid(_my_car) and _my_car.honked.is_connected(_on_honk):
-			_my_car.honked.disconnect(_on_honk)
-		_my_car = garage.driven
-		_my_car.honked.connect(_on_honk)
-		_my_car_info = _describe(_my_car)
-		_send_car(0)
+		_take_car(garage.driven)
+
+
+## The others see a car as soon as it was brought, not only when he drives it.
+func _on_car_brought(car: Car) -> void:
+	if Session.online and garage.driven == null:
+		_take_car(car)
+
+
+func _take_car(car: Car) -> void:
+	if is_instance_valid(_my_car) and _my_car.honked.is_connected(_on_honk):
+		_my_car.honked.disconnect(_on_honk)
+	_my_car = car
+	_my_car.honked.connect(_on_honk)
+	_my_car_info = _describe(_my_car)
+	_send_car(0)
 
 
 ## Where it stays when nobody flies it any more, exactly.
@@ -616,7 +629,13 @@ func _helicopter_stands(there: Transform3D) -> void:
 
 ## The car he drives got another colour or something new.
 func _on_garage_changed() -> void:
-	if not Session.online or not is_instance_valid(_my_car) or _my_car_info.is_empty():
+	if not Session.online or _my_car_info.is_empty():
+		return
+	if not is_instance_valid(_my_car) or _my_car.is_queued_for_deletion():
+		# Built anew, larger or turned round.
+		for car: Car in garage.cars.values():
+			if not car.is_queued_for_deletion() and car.source == _my_car_info.source:
+				return _take_car(car)
 		return
 	var tuning := CarTuning.pack(garage.tuning_of(_my_car.source))
 	if garage.cars.values().has(_my_car) and tuning != _my_car_info.tuning:
@@ -629,7 +648,7 @@ func _on_honk() -> void:
 
 
 func _describe(car: Car) -> Dictionary:
-	var info := {file = car.source.get_file().get_basename(), key = "", bytes = 0, flip = car.flipped, size = car.size_factor, tint = car.tint, tuning = CarTuning.pack(garage.tuning_of(car.source)) if garage.cars.values().has(car) else PackedByteArray()}
+	var info := {source = car.source, file = car.source.get_file().get_basename(), key = "", bytes = 0, flip = car.flipped, size = car.size_factor, tint = car.tint, tuning = CarTuning.pack(garage.tuning_of(car.source)) if garage.cars.values().has(car) else PackedByteArray()}
 	if car.source.begins_with("user://") and FileAccess.file_exists(car.source):
 		var file := FileAccess.open(car.source, FileAccess.READ)
 		info.bytes = file.get_length() if file else 0
@@ -747,6 +766,8 @@ func _part(key: String, index: int, data: PackedByteArray) -> void:
 		return
 	load.parts[index] = data
 	load.got += 1
+	if load.parts.size() > 80 and load.got * 4 / load.parts.size() > (load.got - 1) * 4 / load.parts.size() and load.got < load.parts.size() and friends.has(load.peer):
+		message.emit("%s's car: %d %%" % [friends[load.peer].title, load.got * 100 / load.parts.size()])
 	load.time = 0.0
 	if load.got < load.parts.size():
 		return

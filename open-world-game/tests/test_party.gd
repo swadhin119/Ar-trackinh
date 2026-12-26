@@ -102,9 +102,10 @@ func _guest(report: String) -> void:
 	# In a car of his own, from a GLB file that the host does not have.
 	var path: String = garage.add_file(ProjectSettings.globalize_path("res://tests/data/suv.glb"))
 	await _until(func() -> bool: return garage.cars.has(path), 25.0)
-	garage.enter(garage.cars[path])
 	# The host needs a moment to build it, and has to see it being driven.
-	await _until(func() -> bool: return FileAccess.file_exists(report + ".go5"), 40.0)
+	tell.call("waiting", true)
+	await _until(func() -> bool: return FileAccess.file_exists(report + ".go5"), 60.0)
+	garage.enter(garage.cars[path])
 	Input.action_press(&"move_forward")
 	await _until(func() -> bool: return garage.driven.speed > 5.0, 6.0)
 	tell.call("driving", true)
@@ -253,6 +254,7 @@ func _host() -> void:
 	_check(hero.is_ancestor_of(hero_cameras), "the host keeps his own camera")
 	go.call(1)
 	await _until(func() -> bool: return party._models.size() == 1 and friend.car and friend.car.model in party._models.values(), 40.0)
+	_check(friend.car != null and friend.car.model in party._models.values() and not friend.driving, "his own GLB car is seen as soon as he has it, before he drives it")
 	go.call(5)
 
 	_check(await _until(func() -> bool: return friend.driving and friend.car and friend.car.speed > 3.0, 45.0), "he is seen driving")

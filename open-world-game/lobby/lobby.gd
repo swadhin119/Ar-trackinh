@@ -27,6 +27,10 @@ var _purse := Label.new()
 var _cover := ColorRect.new()
 var _bar := ProgressBar.new()
 var _settings: CanvasLayer
+var _thread: Thread
+var _building := ""  # path of the car in the thread
+var _built := {}
+var _note := Label.new()
 var _doing := ""
 var _was := {}
 var _turn := 0.0
@@ -45,10 +49,12 @@ func _ready() -> void:
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
 	_save.load(Garage.SAVE_PATH)
-	for file in ResourceLoader.list_directory(Garage.GAME_DIR):
-		var path := Garage.GAME_DIR.path_join(file)
-		if file.get_extension().to_lower() == "glb" and ResourceLoader.exists(path.get_basename() + ".res"):
+	DirAccess.make_dir_recursive_absolute(Garage.USER_DIR)
+	Garage.note_crash(_save)
+	for path in Garage.list():
+		if Garage.is_own(path) and not _save.get_value(path, "broken", false) or ResourceLoader.exists(path.get_basename() + ".res"):
 			_cars.append(path)
+	get_window().files_dropped.connect(_on_files_dropped)
 	_cars.sort_custom(func(a: String, b: String) -> bool: return _save.get_value(a, "used", 0) > _save.get_value(b, "used", 0))
 	_build_stage()
 	_hero = (load("res://characters/hero/hero.glb") as PackedScene).instantiate()
@@ -68,7 +74,22 @@ func _ready() -> void:
 	ResourceLoader.load_threaded_request(WORLD)
 
 
+func _exit_tree() -> void:
+	if _thread:
+		while _thread.is_alive():
+			RenderingServer.force_sync()  # the thread may be waiting for the renderer
+			OS.delay_msec(5)
+		_thread.wait_to_finish()
+		_thread = null
+		_note_building("")
+
+
 func _process(delta: float) -> void:
+	if _thread and not _thread.is_alive():
+		_thread.wait_to_finish()
+		_thread = null
+		_note_building("")
+		_finish_car()
 	_place_camera(1.0 - exp(-5.0 * delta))
 	if _going:
 		var progress := []
@@ -176,8 +197,84 @@ func _show_car(step: int) -> void:
 	_chosen = posmod(_chosen + step, _cars.size())
 	if _car:
 		_car.queue_free()
+		_car = null
 	var path := _cars[_chosen]
-	_car = Car.create(CarModel.ready_made(path))
+	_car_name.text = Garage.title(path)
+	_note.text = ""
+	if Garage.is_own(path) or _save.get_value(path, "flip", false) or _save.get_value(path, "size", 1.0) != 1.0:
+		_note.text = "Building the car..."
+		_start_building()
+	else:
+		_put_on_stage(CarModel.ready_made(path))
+
+
+## The player's own cars are built of their GLB files in a thread, like in the garage.
+func _start_building() -> void:
+	if _thread:
+		return  # the next one follows when this one is ready
+	_building = _cars[_chosen]
+	_note_building(_building)
+	_thread = Thread.new()
+	_thread.start(_build_car.bind(_building, _save.get_value(_building, "flip", false), _save.get_value(_building, "size", 1.0),
+			1024 if Graphics.values.detail >= 1 else 512), Thread.PRIORITY_LOW)
+
+
+func _build_car(path: String, flip: bool, size: float, texture_size: int) -> void:
+	_built = Garage.read_model(path, flip, size, texture_size)
+
+
+## If building a file ends the game, the garage must know which one it was.
+func _note_building(path: String) -> void:
+	_save.set_value("state", "building", path)
+	_save.save(Garage.SAVE_PATH)
+
+
+func _finish_car() -> void:
+	var path := _building
+	_building = ""
+	if _built.model == null:
+		_save.set_value(path, "broken", true)
+		_save.save(Garage.SAVE_PATH)
+		var at := _cars.find(path)
+		_cars.erase(path)
+		if at < _chosen:
+			_chosen -= 1
+		if _car == null:
+			_show_car(0)
+		_note.text = "%s: %s" % [Garage.title(path), _built.error]
+		return
+	if _cars[_chosen] == path:
+		_note.text = ""
+		_put_on_stage(_built.model)
+	elif _car == null:
+		_start_building()
+
+
+func _add_car() -> void:
+	if not Garage.ask_for_files(_take_file):
+		_note.text = "Drag a GLB file onto the game window."
+
+
+func _on_files_dropped(files: PackedStringArray) -> void:
+	for file in files:
+		_take_file(file)
+
+
+func _take_file(from: String) -> void:
+	if _doing or _going:
+		return
+	var got := Garage.import_file(from)
+	if got.path.is_empty():
+		_note.text = got.error
+		return
+	_cars.append(got.path)
+	_chosen = _cars.size() - 1
+	_show_car(0)
+
+
+func _put_on_stage(model: CarModel) -> void:
+	var path := _cars[_chosen]
+	_car = Car.create(model)
 	_car.source = path
 	_car.freeze = true
 	_car.process_mode = Node.PROCESS_MODE_DISABLED
@@ -189,12 +286,6 @@ func _show_car(step: int) -> void:
 		_car.position.z -= 6.5
 	_car.rotation.y = -0.62 + _turn
 	CarTuning.apply(_car, _tuning())
-	_car_name.text = _title(path)
-
-
-func _title(path: String) -> String:
-	var name := path.get_file().get_basename().replace("_", " ")
-	return name.left(1).to_upper() + name.substr(1)
 
 
 func _tuning() -> Dictionary:
@@ -227,9 +318,9 @@ func _build_menu() -> void:
 	var start := ChoicePanel.button("PLAY", play, Color(0.95, 0.55, 0.08), 38)
 	start.custom_minimum_size.y = 92
 	column.add_child(start)
-	for entry: Array in [["CHARACTER", _open_hero], ["CAR", _open_car], ["FRIENDS", play.bind(true)]]:
+	for entry: Array in [["CHARACTER", _open_hero], ["CAR", _open_car], ["ADD YOUR CAR (GLB)", _add_car], ["FRIENDS", play.bind(true)]]:
 		var made := ChoicePanel.button(entry[0], entry[1], Color(0.08, 0.1, 0.14, 0.82), 25)
-		made.custom_minimum_size.y = 64
+		made.custom_minimum_size.y = 58
 		column.add_child(made)
 	var bottom := HBoxContainer.new()
 	bottom.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT)
@@ -248,6 +339,18 @@ func _build_menu() -> void:
 			_car_name.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 			_car_name.add_theme_font_size_override(&"font_size", 25)
 			bottom.add_child(_car_name)
+	_note.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT)
+	_note.offset_left = -640.0
+	_note.offset_right = -50.0
+	_note.offset_top = -190.0
+	_note.offset_bottom = -110.0
+	_note.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_note.vertical_alignment = VERTICAL_ALIGNMENT_BOTTOM
+	_note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_note.add_theme_font_size_override(&"font_size", 23)
+	_note.add_theme_color_override(&"font_outline_color", Color.BLACK)
+	_note.add_theme_constant_override(&"outline_size", 6)
+	_menu.add_child(_note)
 	layer.add_child(_panel)
 	_panel.dock()
 	_panel.visible = false
@@ -301,13 +404,13 @@ func _open_hero() -> void:
 
 
 func _open_car() -> void:
-	if _cars.is_empty():
+	if _car == null:
 		return
 	_was = _tuning()
 	_panel.word = "BUY"
 	_panel.price = CarTuning.price
 	_panel.money = Life.saved_money
-	_panel.fill(_title(_cars[_chosen]), CarTuning.KEYS, CarTuning.TITLES, CarTuning, _was)
+	_panel.fill(Garage.title(_cars[_chosen]), CarTuning.KEYS, CarTuning.TITLES, CarTuning, _was)
 	_panel.add_text("plate", CarTuning.TITLES.plate, CarTuning.PLATE, CarTuning.clean)
 	_open(&"car")
 

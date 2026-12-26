@@ -165,6 +165,25 @@ func _run() -> void:
 	var file := ConfigFile.new()
 	file.load("user://cars.cfg")
 	_check(tuning_class.read(file.get_value(lobby._cars[lobby._chosen], "tuning", {})) == tuned, "a car can be tuned in the lobby")
+	# A car of one's own, straight from a file.
+	var count: int = lobby._cars.size()
+	lobby._take_file(ProjectSettings.globalize_path("res://README.md"))
+	_check(lobby._cars.size() == count and lobby._note.text != "", "a wrong file is refused in the lobby: " + lobby._note.text)
+	lobby._take_file(ProjectSettings.globalize_path("res://tests/data/suv.glb"))
+	for i in 3000:
+		await process_frame
+		if lobby._car and lobby._car.source.begins_with("user://"):
+			break
+		OS.delay_msec(3)
+	_check(lobby._car != null and lobby._car.source.begins_with("user://") and lobby._car.model.triangles > 100, "a GLB file added in the lobby stands on the stage")
+	lobby._show_car(1)
+	lobby._show_car(-1)
+	for i in 100:
+		await process_frame
+		OS.delay_msec(3)
+		if lobby._car:
+			break
+	_check(lobby._car != null and lobby._car.source == lobby._cars[lobby._chosen], "and is there again when one comes back to it")
 	var chosen: String = lobby._cars[lobby._chosen]
 	lobby.play()
 	for i in 3000:
@@ -177,6 +196,13 @@ func _run() -> void:
 	var first: Array = garage.list()
 	first.sort_custom(func(a: String, b: String) -> bool: return garage.get_value(a, "used", 0) > garage.get_value(b, "used", 0))
 	_check(first[0] == chosen, "with the chosen car at the door")
+	for i in 2000:
+		await process_frame
+		if garage.cars.has(chosen):
+			break
+		OS.delay_msec(3)
+	_check(garage.cars.has(chosen), "his own car waits in front of the house")
+	garage.remove(chosen)
 	_check(current_scene.get_node(^"Estate").houses.size() == 1, "the house is still there")
 	for i in 30:
 		await process_frame

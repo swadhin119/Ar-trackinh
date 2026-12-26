@@ -10,6 +10,8 @@ signal changed
 signal message(text: String)
 ## The player got into something.
 signal entered(vehicle: Node3D)
+## The player had a car brought to him.
+signal brought(car: Car)
 
 const GAME_DIR := "res://cars"
 const USER_DIR := "user://cars"
@@ -33,6 +35,10 @@ var cars := {}
 var driven: Car
 ## The helicopter or aeroplane while the player flies it, or null.
 var flown: Aircraft
+## The car that was brought last, or null.
+var latest: Car
+## The model built last and what it was built from, so that the lobby and the world need not both build it.
+static var _kept := {}
 ## Paths that are waiting or being built.
 var busy: Array[String] = []
 
@@ -54,18 +60,23 @@ func _ready() -> void:
 	_save.load(SAVE_PATH)
 	# A file that ended the game twice in a row is not tried again by itself. Once can be chance:
 	# the player may have closed the game just then.
-	var guilty: String = _save.get_value("state", "building", "")
-	if guilty:
-		var crashes: int = get_value(guilty, "crashes", 0) + 1
-		_set_value(guilty, "crashes", crashes)
-		if crashes >= 2 and is_own(guilty):
-			_set_value(guilty, "broken", true)
-		_save.set_value("state", "building", "")
-		_save.save(SAVE_PATH)
+	note_crash(_save)
 	get_window().files_dropped.connect(func(files: PackedStringArray) -> void:
 		for file in files:
 			add_file(file))
 	_park.call_deferred()
+
+
+static func note_crash(save: ConfigFile) -> void:
+	var guilty: String = save.get_value("state", "building", "")
+	if guilty.is_empty():
+		return
+	var crashes: int = save.get_value(guilty, "crashes", 0) + 1
+	save.set_value(guilty, "crashes", crashes)
+	if crashes >= 2 and is_own(guilty):
+		save.set_value(guilty, "broken", true)
+	save.set_value("state", "building", "")
+	save.save(SAVE_PATH)
 
 
 ## Puts the last used cars at the roadside in front of the house.
@@ -88,7 +99,7 @@ func _exit_tree() -> void:
 
 # ---------------------------------------------------------------- files
 
-func list() -> Array[String]:
+static func list() -> Array[String]:
 	var files: Array[String] = []
 	for file in ResourceLoader.list_directory(GAME_DIR):
 		if file.get_extension().to_lower() == "glb":
@@ -99,12 +110,12 @@ func list() -> Array[String]:
 	return files
 
 
-func title(path: String) -> String:
+static func title(path: String) -> String:
 	var name := path.get_file().get_basename().replace("_", " ")
 	return name.left(1).to_upper() + name.substr(1)
 
 
-func is_own(path: String) -> bool:
+static func is_own(path: String) -> bool:
 	return path.begins_with(USER_DIR)
 
 
@@ -130,43 +141,54 @@ func _set_value(path: String, key: String, value: Variant) -> void:
 
 ## Lets the player pick GLB files with the system's own file window.
 func pick_file() -> void:
-	if not DisplayServer.has_feature(DisplayServer.FEATURE_NATIVE_DIALOG_FILE):
+	if not ask_for_files(add_file):
 		message.emit("Drag a GLB file onto the game window.")
-		return
+
+
+## Calls `take` with every file he picks. False if the system has no such window.
+static func ask_for_files(take: Callable) -> bool:
+	if not DisplayServer.has_feature(DisplayServer.FEATURE_NATIVE_DIALOG_FILE):
+		return false
 	# No filter on Android: many phones do not know the type of GLB files and would grey them out.
 	var filters := PackedStringArray() if OS.has_feature("android") else PackedStringArray(["*.glb;3D models"])
 	DisplayServer.file_dialog_show("Add a car", "", "", false, DisplayServer.FILE_DIALOG_MODE_OPEN_FILES, filters,
 			func(ok: bool, paths: PackedStringArray, _filter: int) -> void:
 				if ok:
 					for path in paths:
-						add_file(path))
+						take.call(path))
+	return true
 
 
 ## Copies a GLB file into the garage and builds the car. Returns the new path, or "" if it is no good.
 func add_file(from: String) -> String:
+	var got := import_file(from)
+	if got.path:
+		message.emit("Building the car...")
+		bring(got.path)
+	else:
+		message.emit(got.error)
+	return got.path
+
+
+## Copies a GLB file to the player's cars: {path: "" if it is no good, error}.
+static func import_file(from: String) -> Dictionary:
 	var file := FileAccess.open(from, FileAccess.READ)
 	if file == null:
-		message.emit("This file could not be opened.")
-		return ""
+		return {path = "", error = "This file could not be opened."}
 	if file.get_length() > MAX_FILE:
-		message.emit("This file is too large (over %d MB)." % (MAX_FILE >> 20))
-		return ""
+		return {path = "", error = "This file is too large (over %d MB)." % (MAX_FILE >> 20)}
 	var data := file.get_buffer(file.get_length())
 	var problem := check(data)
 	if problem:
-		message.emit(problem)
-		return ""
+		return {path = "", error = problem}
 	var path := _new_path(from)
 	var copy := FileAccess.open(path, FileAccess.WRITE)
 	if copy == null or not copy.store_buffer(data):
 		copy = null
 		DirAccess.remove_absolute(path)
-		message.emit("The file could not be saved. Is the phone full?")
-		return ""
+		return {path = "", error = "The file could not be saved. Is the phone full?"}
 	copy.close()
-	message.emit("Building the car...")
-	bring(path)
-	return path
+	return {path = path, error = ""}
 
 
 ## Says what is wrong with the contents of a GLB file, or "".
@@ -186,7 +208,7 @@ static func check(data: PackedByteArray) -> String:
 	return ""
 
 
-func _new_path(from: String) -> String:
+static func _new_path(from: String) -> String:
 	# Android hands out addresses like content://.../primary%3ADownload%2Fmy_car.glb
 	var name := from.uri_decode().replace(":", "/").get_file()
 	name = name.get_basename() if name.get_extension().to_lower() == "glb" else "My car"
@@ -227,6 +249,8 @@ func bring(path: String) -> void:
 		if driven == cars[path]:
 			return
 		_place_near_hero(cars[path])
+		latest = cars[path]
+		brought.emit(latest)
 	else:
 		_order(path)
 
@@ -282,7 +306,7 @@ func _process(_delta: float) -> void:
 
 ## Runs in the thread.
 func _build(path: String, flip: bool, size: float, texture_size: int) -> String:
-	var read := read_model(path, flip, size * LARGER.get(path.get_file().get_basename(), 1.0), texture_size)
+	var read := read_model(path, flip, size, texture_size)
 	_result = read.model
 	_error = read.error
 	return path
@@ -290,6 +314,17 @@ func _build(path: String, flip: bool, size: float, texture_size: int) -> String:
 
 ## Makes a car of a GLB file: {model: CarModel or null, error}. May run in a thread.
 static func read_model(path: String, flip: bool, size: float, texture_size: int) -> Dictionary:
+	var key := "%s|%s|%s|%s|%s" % [path, FileAccess.get_modified_time(path), flip, size, texture_size]
+	var kept := _kept
+	if kept.get("key", "") == key:
+		return {model = kept.model, error = ""}
+	var result := _read_model(path, flip, size, texture_size)
+	if result.model and is_own(path):
+		_kept = {key = key, model = result.model}
+	return result
+
+
+static func _read_model(path: String, flip: bool, size: float, texture_size: int) -> Dictionary:
 	var result := {model = null, error = "This file could not be read."}
 	if not flip and size == 1.0:
 		result.model = CarModel.ready_made(path)
@@ -344,6 +379,8 @@ func _finish(path: String) -> void:
 			enter(car)
 	else:
 		_place_near_hero(car)
+		latest = car
+		brought.emit(car)
 	for blob: Node3D in car.find_children("*", "BlobShadow", true, false):
 		blob.visible = Graphics.values.shadows == 0
 	changed.emit()
