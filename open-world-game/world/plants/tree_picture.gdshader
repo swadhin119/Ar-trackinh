@@ -6,6 +6,9 @@ render_mode cull_disabled, world_vertex_coords, specular_disabled;
 uniform sampler2D albedo : source_color, filter_linear_mipmap, repeat_disable;
 uniform sampler2D normals : filter_linear_mipmap, repeat_disable;
 uniform float near_distance = 45.0;
+// Makes the leaves of a wood deeper than those of the open country.
+uniform vec3 depth = vec3(1.0);
+uniform float variety = 0.0;
 // Width and height of the baked square in metres; it starts 0.3 m under the ground.
 uniform vec4 sizes = vec4(12.4);  // per kind
 uniform float rows = 2.0;
@@ -29,7 +32,7 @@ void vertex() {
 	VERTEX = origin + shown * size * sizes[int(INSTANCE_CUSTOM.x + 0.5)] * ((UV.x - 0.5) * right + (1.0 - UV.y) * vec3(0.0, 1.0, 0.0))
 			- vec3(0.0, 0.3 * size, 0.0);
 	UV = (vec2(view, INSTANCE_CUSTOM.x) + mix(vec2(0.004), vec2(0.996), UV)) * vec2(0.25, 1.0 / rows);
-	tint = encode(mix(vec3(0.8, 0.9, 0.8), vec3(1.2, 1.08, 0.85), INSTANCE_CUSTOM.z));
+	tint = encode(mix(vec3(0.8, 0.9, 0.8), vec3(1.2, 1.08, 0.85), INSTANCE_CUSTOM.z) * mix(depth, vec3(1.0), variety * INSTANCE_CUSTOM.z * INSTANCE_CUSTOM.z));
 }
 
 void fragment() {

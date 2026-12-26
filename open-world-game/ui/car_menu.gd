@@ -175,6 +175,9 @@ func _fill() -> void:
 			garage.bring(path)
 			close(), Color(0.2, 0.45, 0.8, 0.8)))
 		var out: bool = garage.cars.has(path)
+		row.add_child(_button("Customize", func() -> void:
+			close()
+			(get_tree().get_first_node_in_group(&"studio") as Studio).open_car(path), Color(0.85, 0.5, 0.1, 0.8), not out))
 		row.add_child(_button("Turn", garage.turn_around.bind(path), Color.TRANSPARENT, not out))
 		row.add_child(_button("-", garage.resize.bind(path, -1), Color.TRANSPARENT, not out))
 		var size := _label("%d %%" % roundi(garage.get_value(path, "size", 1.0) * 100.0), 20)

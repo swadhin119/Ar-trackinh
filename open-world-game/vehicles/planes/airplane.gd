@@ -230,6 +230,8 @@ func _physics_process(delta: float) -> void:
 		freeze = true
 	speed = linear_velocity.dot(global_basis.z)
 	_feel_hit()
+	if driver == null and not broken and height < 0.8 and linear_velocity.length() > 30.0 and _placed > 40:
+		_explode(null)  # nobody was there to land it
 	var terrain: Terrain = get_tree().get_first_node_in_group(&"terrain")
 	if terrain:
 		var ground := terrain.height_at(global_position.x, global_position.z)

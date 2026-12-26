@@ -65,7 +65,7 @@ func _look_around() -> void:
 	var inside := 0.4 if garage.ride() else 1.0  # windows are closed
 	_strength[&"city"] = city * inside
 	_strength[&"day"] = (1.0 - night) * (1.0 - city * 0.9) * inside
-	_strength[&"night"] = night * (1.0 - city) * inside
+	_strength[&"night"] = maxf(night * (1.0 - city), 0.45 * Jungle.depth(here.x, here.z)) * inside  # insects are always there
 	var shore := minf(maxf(Road.flat(here).distance_to(Vector2(Lake.place[0], Lake.place[1])) - 25.0, 0.0), River.distance(here)) if Lake.place else INF
 	_strength[&"water"] = smoothstep(50.0, 0.0, shore) * inside
 

@@ -10,3 +10,5 @@ shader_parameter/albedo = ExtResource("albedo")
 shader_parameter/normals = ExtResource("normals")
 shader_parameter/sizes = Vector4(17, 11, 3.4, 12.4)
 shader_parameter/rows = 3.0
+shader_parameter/depth = Vector3(0.42, 0.62, 0.45)
+shader_parameter/variety = 0.6

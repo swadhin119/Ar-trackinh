@@ -7,6 +7,7 @@ Inputs (not in this repo, see ../CREDITS.md for where they come from):
 
 Run:  pip install bpy pillow numpy
       python3 tools/build_hero.py --mh ... --data ... --cmu ...
+With  --wardrobe  it makes only the hero's other clothes and hair.
 With  --person NAME  it makes one of the people of tools/people.py instead: characters/people/NAME.glb and .png.
 
 MakeHuman and BVH space are both Y up, facing +Z, character's left = +X. All maths
@@ -20,6 +21,7 @@ ap = argparse.ArgumentParser()
 for a in ("mh", "data", "cmu"):
     ap.add_argument("--" + a, required=True)
 ap.add_argument("--person", help="one of tools/people.py instead of the hero")
+ap.add_argument("--wardrobe", action="store_true", help="other clothes and hair for the hero: characters/hero/wardrobe/*.glb")
 args = ap.parse_args()
 HERE = os.path.dirname(os.path.abspath(__file__))
 OUT = os.path.join(HERE, "..", "characters", "hero")
@@ -53,6 +55,9 @@ PARTS = [  # pack, mesh name, material name, textures copied as <name>[_normal]
     ("teeth_teeth_base", "Teeth", "teeth"),
     ("tongue_tongue01", "Tongue", "tongue"),
 ]
+# name -> pack; what the hero can wear instead
+CLOTHES = {"tshirt": "outfit_male_casualsuit06", "shirt": "outfit_male_casualsuit03", "sweater": "outfit_male_casualsuit01", "suit": "outfit_male_elegantsuit01"}
+HAIRS = {"short": "hair_short01", "side": "hair_short02", "curly": "hair_short03", "afro": "hair_afro01", "long": "hair_long01"}
 PERSON = args.person
 if PERSON:
     from people import PEOPLE, TAN
@@ -443,6 +448,46 @@ else:
         if mesh == "Hair": w = np.zeros_like(w); w[:, BI["Head"]] = 1
         keys = {k: fit(m, a, body + d) for k, d in expr.items()} if mesh in ("Eyebrows", "Eyelashes", "Teeth", "Tongue") else None
         make(mesh, mat, co, fs, fu, a["uvs"].reshape(-1, 2), norm4(w), keys)
+
+if args.wardrobe:
+    from PIL import Image
+    from import_vehicles import IMPORT
+    TO = os.path.join(OUT, "wardrobe"); os.makedirs(TO, exist_ok=True)
+    for ob in list(scene.objects):
+        if ob.type == "MESH": bpy.data.objects.remove(ob)
+    for name, pack in {**CLOTHES, **HAIRS}.items():
+        m, a = load_pack(pack); co = fit(m, a, body); is_hair = name in HAIRS
+        fs = [f.tolist() for f in np.split(a["faceVerts"].astype(int), np.cumsum(a["faceSizes"].astype(int))[:-1])]; fu = np.split(a["faceUVs"].astype(int), np.cumsum(a["faceSizes"].astype(int))[:-1])
+        w = (W[a["refs"].reshape(-1, 3)] * np.clip(a["weights"].reshape(-1, 3, 1), 0, None)).sum(1)
+        if is_hair: w = np.zeros_like(w); w[:, BI["Head"]] = 1
+        made = [make("Hair" if is_hair else "Outfit", "hair" if is_hair else "outfit", co, fs, fu, a["uvs"].reshape(-1, 2), norm4(w), None)]
+        if not is_hair:
+            root = list(range(len(co)))                  # which pieces are trousers: a second UV layer tells the shader
+            def find(i):
+                while root[i] != i: root[i] = root[root[i]]; i = root[i]
+                return i
+            for f in fs:
+                for v in f[1:]: root[find(v)] = find(f[0])
+            piece = np.array([find(i) for i in range(len(co))]); y = M(co)[:, 1]; low = np.array([y[piece == q].mean() < .9 for q in piece], float)
+            if low.min() == low.max(): low = (y < .97).astype(float)   # sewn together
+            lay = made[0].data.uv_layers.new(name="Zone"); lay.data.foreach_set("uv", np.c_[low[np.concatenate(fs)], np.zeros(sum(map(len, fs)))].astype("f4").ravel())
+            hides = np.zeros(len(BASE), bool); hides[a["deleteVerts"]] = True
+            for (m2, a2), mesh, _ in parts:
+                if mesh == "Shoes" and "deleteVerts" in a2: hides[a2["deleteVerts"]] = True
+            show = [i for i, f in enumerate(faces) if hidden[f].all() and not hides[f].all()]
+            if show:                                      # arms that the hero's usual jacket covers
+                at = np.unique(np.concatenate([faces[i] for i in show])); re_ = np.full(len(BASE), -1); re_[at] = np.arange(len(at))
+                made.append(make("Skin", "skin", body[at], [re_[faces[i]].tolist() for i in show], [faceuv[i] for i in show], uvs, norm4(W[at]), None))
+            print(name, "trousers", low.mean().round(2), "skin faces", len(show))
+        bpy.ops.export_scene.gltf(filepath=os.path.join(TO, name + ".glb"), export_format="GLB", export_animations=False, export_materials="PLACEHOLDER", export_tangents=True, export_morph=False, export_yup=True, export_def_bones=False)
+        for ob in made: bpy.data.objects.remove(ob)
+        for kind in ("diffuse", "normal"):
+            src = m.get("material", {}).get(kind)
+            if src:
+                im = Image.open(os.path.join(args.data, "textures", src)); size = 512 if is_hair else 1024; end = name + ("_normal" if kind == "normal" else "") + (".png" if is_hair else ".jpg")
+                im.convert("RGBA" if is_hair else "RGB").resize((size, size), Image.LANCZOS).save(os.path.join(TO, end), **({} if is_hair else {"quality": 90}))
+                if kind == "diffuse": open(os.path.join(TO, end + ".import"), "w").write(IMPORT.replace("fix_alpha_border=false", "fix_alpha_border=true"))
+    sys.exit()
 
 REST = {n: np.array(arm.data.bones[n].matrix_local.to_3x3()) for n in NAMES}
 CURL = {"idle": 14, "walk": 16, "jog": 38, "sprint": 25, "jump": 12, "fall": 8, "land": 12, "die": 20}

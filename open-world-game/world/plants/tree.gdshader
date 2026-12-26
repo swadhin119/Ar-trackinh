@@ -6,6 +6,9 @@ render_mode cull_disabled, specular_disabled;
 uniform sampler2D albedo : source_color, filter_linear_mipmap, repeat_enable;
 uniform bool cutout = true;
 uniform float near_distance = 45.0;
+// Makes the leaves of a wood deeper than those of the open country.
+uniform vec3 depth = vec3(1.0);
+uniform float variety = 0.0;
 uniform float translucency = 0.18;
 
 varying vec3 shade;
@@ -16,7 +19,7 @@ void vertex() {
 	float gust = sin(TIME * 1.1 + phase) + 0.4 * sin(TIME * 2.7 + phase * 3.0 + VERTEX.y);
 	float flutter = sin(TIME * 5.0 + COLOR.b * 40.0) * 0.03;
 	VERTEX.xz += COLOR.g * (gust * 0.05 + flutter);
-	shade = encode(COLOR.r * mix(vec3(0.8, 0.9, 0.8), vec3(1.2, 1.08, 0.85), INSTANCE_CUSTOM.z));
+	shade = encode(COLOR.r * mix(vec3(0.8, 0.9, 0.8), vec3(1.2, 1.08, 0.85), INSTANCE_CUSTOM.z) * mix(depth, vec3(1.0), variety * INSTANCE_CUSTOM.z * INSTANCE_CUSTOM.z));
 }
 
 void fragment() {

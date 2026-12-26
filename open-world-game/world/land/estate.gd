@@ -1,0 +1,239 @@
+class_name Estate
+extends Node3D
+## Land and houses of the player. He buys the ground in front of him nearly everywhere outside, chooses a house
+## for it and gives it a name. It is his refuge: he heals there and wakes up there when he was hurt.
+
+signal changed
+signal message(text: String)
+
+const SAVE_PATH := "user://land.cfg"
+const MOST := 6
+const LAND_COST := 1500
+const AHEAD := 13.0
+const FLOOR := 0.45  # above the highest corner
+const STEEP := 3.6  # metres between the highest and the lowest corner of the house
+
+@export var hero: Hero
+@export var garage: Garage
+@export var life: Life
+
+var houses: Array[OwnHouse] = []
+
+var _terrain: Terrain
+var _still := 0.0
+var _next := 0.0
+var _good := false
+var _was_at := Vector3.INF
+var _draft: OwnHouse
+var _heal := 0.0
+
+
+func _enter_tree() -> void:
+	Plants.clearings.clear()
+	for plot in _load():
+		Plants.clearings.append(Vector3(plot.x, plot.z, OwnHouse.HALF_PLOT * 1.35))
+
+
+func _ready() -> void:
+	add_to_group(&"estate")
+	add_to_group(&"usable")
+	_terrain = get_tree().get_first_node_in_group(&"terrain")
+	for plot in _load():
+		_add(plot, plot.style)
+
+
+static func _load() -> Array[Dictionary]:
+	var file := ConfigFile.new()
+	file.load(SAVE_PATH)
+	var plots: Array[Dictionary] = []
+	for section in file.get_sections():
+		var at := [file.get_value(section, "x", NAN), file.get_value(section, "z", NAN), file.get_value(section, "turn", 0.0)]
+		if at.all(func(v: Variant) -> bool: return v is float and is_finite(v)) and plots.size() < MOST:
+			plots.append({x = at[0], z = at[1], turn = at[2], style = HouseStyle.read(file.get_value(section, "style", {}))})
+	return plots
+
+
+func save() -> void:
+	var file := ConfigFile.new()
+	for i in houses.size():
+		var section := "plot%d" % i
+		file.set_value(section, "x", houses[i].position.x)
+		file.set_value(section, "z", houses[i].position.z)
+		file.set_value(section, "turn", houses[i].rotation.y)
+		file.set_value(section, "style", houses[i].style)
+	file.save(SAVE_PATH)
+
+
+func _add(plot: Dictionary, style: Dictionary) -> OwnHouse:
+	var house := OwnHouse.new()
+	var there := Transform3D(Basis(Vector3.UP, plot.turn), Vector3(plot.x, 0.0, plot.z))
+	house.transform = there
+	house.position.y = _heights(there).y + FLOOR
+	house.ground = func(x: float, z: float) -> float:
+		var at := there * Vector3(x, 0.0, z)
+		return _terrain.height_at(at.x, at.z) - house.position.y
+	add_child(house)
+	house.build(style)
+	houses.append(house)
+	return house
+
+
+## Lowest and highest ground below the house.
+func _heights(there: Transform3D) -> Vector2:
+	var low := INF
+	var high := -INF
+	for x: float in [-1.0, -0.33, 0.33, 1.0]:
+		for z: float in [-7.5, -4.0, 0.0, 3.5]:
+			var at := there * Vector3(x * 7.6, 0.0, z)
+			var y := _terrain.height_at(at.x, at.z)
+			low = minf(low, y)
+			high = maxf(high, y)
+	return Vector2(low, high)
+
+
+func at(where: Vector3) -> OwnHouse:
+	for house in houses:
+		var place := house.to_local(where)
+		if absf(place.x) < OwnHouse.HALF_PLOT and absf(place.z) < OwnHouse.HALF_PLOT + 1.5 and absf(place.y) < 12.0:
+			return house
+	return null
+
+
+# ---------------------------------------------------------------- buying
+
+func _plot() -> Dictionary:
+	var turn := hero.model.global_rotation.y
+	var middle := hero.global_position + Vector3(sin(turn), 0.0, cos(turn)) * AHEAD
+	return {x = middle.x, z = middle.z, turn = turn + PI}
+
+
+## Is it free, fairly level ground, away from roads and water?
+func can_build(plot: Dictionary) -> bool:
+	var where := Vector3(plot.x, 0.0, plot.z)
+	var bounds := absf(where.x) < 470.0 and absf(where.z) < 470.0
+	if where.x > Terrain.HALF:
+		bounds = Rect2(560.0, -970.0, 2970.0, 1940.0).has_point(Vector2(where.x, where.z))
+	if not bounds or City.distance(where) < 20.0 or River.distance(where) < 18.0 and absf(where.x) < Terrain.HALF or MilitaryBase.contains(where):
+		return false
+	var there := Transform3D(Basis(Vector3.UP, plot.turn), where)
+	for x: float in [-1.0, 0.0, 1.0]:
+		for z: float in [-1.0, 0.0, 1.0]:
+			var spot := there * Vector3(x * 13.0, 0.0, z * 13.0)
+			if Road.is_paved(spot) or MilitaryBase.contains(spot) or _road(spot) < 7.5:
+				return false
+			if _terrain.water_level(spot.x, spot.z) > _terrain.height_at(spot.x, spot.z) - 0.3:
+				return false
+	for bank in BankSites.PLACES:
+		if (bank.at as Vector2).distance_to(Road.flat(where)) < 34.0:
+			return false
+	for house in houses:
+		if Road.flat(house.position).distance_to(Road.flat(where)) < 34.0:
+			return false
+	if Road.flat(where).length() < 34.0 or where.distance_to(Lands.camp() * Vector3(1, 0, 1)) < 45.0:
+		return false
+	var heights := _heights(there)
+	if heights.y - heights.x > STEEP:
+		return false
+	# Nothing else built there. Trees do not matter, they are felled.
+	var query := PhysicsShapeQueryParameters3D.new()
+	query.shape = BoxShape3D.new()
+	query.shape.size = Vector3(21.0, 6.0, 21.0)
+	query.transform = there.translated(Vector3.UP * (heights.y + 4.2))
+	query.collision_mask = 1
+	for hit in get_world_3d().direct_space_state.intersect_shape(query, 16):
+		if not (hit.collider is StaticBody3D and (hit.collider.get_parent() is Terrain or hit.collider.get_parent() is Lands or hit.collider.get_parent() is Plants)):
+			return false
+	return true
+
+
+static func _road(where: Vector3) -> float:
+	if where.x > Terrain.HALF:
+		return Lands.road_distance(where.x, where.z)
+	return absf(Road.distances().get_pixel(clampi(int(where.x + 512.0), 0, 1023), clampi(int(where.z + 512.0), 0, 1023)).r)
+
+
+func offer() -> String:
+	if garage.ride() or life.is_down or _draft:
+		return ""
+	if at(hero.global_position):
+		return "HOUSE"
+	return "BUY LAND" if _good and _still > 1.0 else ""
+
+
+func use() -> void:
+	var studio: Studio = get_tree().get_first_node_in_group(&"studio")
+	var house := at(hero.global_position)
+	if house:
+		studio.open_house(house, false)
+		return
+	if houses.size() >= MOST:
+		message.emit("You own %d plots. That is all one can have." % MOST)
+		return
+	var plot := _plot()
+	if not can_build(plot):
+		return
+	for plants: Plants in get_tree().get_nodes_in_group(&"plants"):
+		plants.cut(Vector3(plot.x, plot.z, OwnHouse.HALF_PLOT * 1.35))
+	_draft = _add(plot, HouseStyle.usual())
+	_draft.night = (get_tree().get_first_node_in_group(&"day_night") as DayNight).night_amount() if get_tree().get_first_node_in_group(&"day_night") else 0.0
+	studio.open_house(_draft, true)
+
+
+## The player has decided. An empty style: he does not want it.
+func settle(house: OwnHouse, was: Dictionary, now: Dictionary) -> void:
+	var is_new := house == _draft
+	_draft = null
+	_good = false
+	_next = 0.0
+	var cost := price(was, now, is_new) if now else 0
+	var bought: bool = not now.is_empty() and life.pay(cost)
+	for plants: Plants in get_tree().get_nodes_in_group(&"plants"):
+		if is_new and not bought:
+			plants.restore()
+		else:
+			plants.keep()
+	if bought:
+		if is_new:
+			Plants.clearings.append(Vector3(house.position.x, house.position.z, OwnHouse.HALF_PLOT * 1.35))
+			message.emit("This land is yours now.")
+		house.build(now)
+		save()
+	elif is_new:
+		houses.erase(house)
+		remove_child(house)
+		house.queue_free()
+	else:
+		house.build(was)
+	changed.emit()
+
+
+static func price(was: Dictionary, now: Dictionary, is_new: bool) -> int:
+	return LAND_COST + HouseStyle.worth(now) if is_new else HouseStyle.price(was, now)
+
+
+## Where he wakes up, closest first.
+func doors() -> Array[Vector3]:
+	var places: Array[Vector3] = []
+	for house in houses:
+		if house != _draft:
+			places.append(house.to_global(Vector3(0.0, 0.1, OwnHouse.BACK + 0.5)))
+	return places
+
+
+func _physics_process(delta: float) -> void:
+	var here := hero.global_position
+	_still = _still + delta if here.distance_to(_was_at) < 0.03 else 0.0
+	_was_at = here
+	for house in houses:
+		house.swing(delta, not garage.ride() and here.distance_to(house.to_global(Vector3(0.0, 0.0, OwnHouse.BACK + house.size().y / 2.0))) < 2.6)
+		if life.health < Life.MOST and not life.is_down and house.holds(here) and _heal <= 0.0:
+			_heal = 0.25
+			life.heal(2.0)
+	_heal -= delta
+	_next -= delta
+	if _next < 0.0 and _still > 0.6 and not garage.ride():
+		_next = 1.0
+		_good = absf(here.y - _terrain.height_at(here.x, here.z)) < 0.5 and can_build(_plot())
+	elif _still == 0.0:
+		_good = false
+		_next = 0.0

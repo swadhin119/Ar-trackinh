@@ -43,6 +43,13 @@ var _rocks: Array[MultiMeshInstance3D] = []
 var _picked_at := Vector3.INF
 var _trunk := CylinderShape3D.new()
 var _stone: Shape3D
+## Cell -> its pictures for the distance
+var _far := {}
+var _rock_cells := {}
+## [indices, body] with one shape for each index
+var _solids: Array[Array] = []
+## Index -> size of what was cut down
+var _cut := {}
 var _waiting: Array[Array] = []  # [cell, indices, are they rocks]
 
 
@@ -75,6 +82,7 @@ func _ready() -> void:
 		var far := _add_many(quad, _trees[cell])
 		far.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		far.custom_aabb = _bounds(_trees[cell], 14.0)
+		_far[cell] = [far, _trees[cell]]
 		if visible_distance > 0.0:
 			far.visibility_range_end = visible_distance
 	for cell: Vector2i in rocks:
@@ -82,8 +90,52 @@ func _ready() -> void:
 		many.material_override = rock_material
 		many.custom_aabb = _bounds(rocks[cell], 4.0)
 		_rocks.append(many)
+		_rock_cells[cell] = [many, rocks[cell]]
 	_add_solids(rocks)
 	set_near_distance(near_distance)
+
+
+## Takes away what grows within a circle (x, z, radius). restore() brings back what was taken since keep().
+func cut(spot: Vector3) -> void:
+	var changed := {}
+	for group: Dictionary in [_far, _rock_cells]:
+		for cell: Vector2i in group:
+			var middle := (Vector2(cell) + Vector2(0.5, 0.5)) * CELL
+			if middle.distance_to(Vector2(spot.x, spot.y)) > spot.z + CELL * 0.75:
+				continue
+			for i: int in group[cell][1]:
+				if Vector2(_data[i * FLOATS] - spot.x, _data[i * FLOATS + 2] - spot.y).length_squared() < spot.z * spot.z and _data[i * FLOATS + 4] > 0.0:
+					_cut[i] = _data[i * FLOATS + 4]
+					_data[i * FLOATS + 4] = 0.0
+					changed[i] = true
+	_redraw(changed)
+
+
+func restore() -> void:
+	for i: int in _cut:
+		_data[i * FLOATS + 4] = _cut[i]
+	_redraw(_cut)
+	_cut = {}
+
+
+func keep() -> void:
+	_cut = {}
+
+
+func _redraw(changed: Dictionary) -> void:
+	if changed.is_empty():
+		return
+	for group: Dictionary in [_far, _rock_cells]:
+		for part: Array in group.values():
+			for i: int in part[1]:
+				if changed.has(i):
+					_fill((part[0] as MultiMeshInstance3D).multimesh, part[1])
+					break
+	for part in _solids:
+		for k in (part[0] as PackedInt32Array).size():
+			if changed.has(part[0][k]):
+				PhysicsServer3D.body_set_shape_disabled((part[1] as StaticBody3D).get_rid(), k, _data[part[0][k] * FLOATS + 4] == 0.0)
+	_picked_at = Vector3.INF
 
 
 static func _is_cleared(x: float, z: float) -> bool:
@@ -236,13 +288,17 @@ func _add_solid(indices: PackedInt32Array, are_rocks: bool) -> void:
 	var body := StaticBody3D.new()
 	body.collision_layer = 1 if are_rocks else 1 << (TREE_LAYER - 1)
 	add_child(body)
+	var made := PackedInt32Array()
 	for i in indices:
 		if not are_rocks and int(_data[i * FLOATS + 5]) >= soft_kinds_from:
 			continue
 		var place := Transform3D(Basis(), _place(i) + Vector3.UP * 2.4)
 		if are_rocks:
-			place = Transform3D(Basis(Vector3.UP, _data[i * FLOATS + 3]).scaled(Vector3.ONE * _data[i * FLOATS + 4]), _place(i))
-		PhysicsServer3D.body_add_shape(body.get_rid(), (_stone if are_rocks else _trunk).get_rid(), place)
+			var size: float = _data[i * FLOATS + 4] if _data[i * FLOATS + 4] > 0.0 else _cut.get(i, 1.0)
+			place = Transform3D(Basis(Vector3.UP, _data[i * FLOATS + 3]).scaled(Vector3.ONE * size), _place(i))
+		PhysicsServer3D.body_add_shape(body.get_rid(), (_stone if are_rocks else _trunk).get_rid(), place, _data[i * FLOATS + 4] == 0.0)
+		made.append(i)
+	_solids.append([made, body])
 
 
 ## One cell per call, so that nothing stutters.

@@ -3,7 +3,7 @@ config_version=5
 [application]
 
 config/name="Open World Game"
-run/main_scene="res://world/home.tscn"
+run/main_scene="res://lobby/lobby.tscn"
 config/project_settings_override="user://override.cfg"
 config/icon="res://icon.png"
 config/features=PackedStringArray("4.8", "Forward Plus")

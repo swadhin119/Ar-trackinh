@@ -7,7 +7,7 @@ extends Node
 signal changed
 signal message(text: String)
 
-const VERSION := 6  # raise it whenever the messages below change
+const VERSION := 7  # raise it whenever the messages below change
 const PORT := 24565
 const MAX_PLAYERS := 6
 const MOMENTS_PER_SECOND := 15.0
@@ -62,6 +62,8 @@ var _models := {}  # built from GLB files
 
 
 func _ready() -> void:
+	hero.look_changed.connect(_on_look_changed)
+	garage.changed.connect(_on_garage_changed)
 	add_to_group(&"party")
 	process_mode = PROCESS_MODE_ALWAYS
 	_day_night = get_tree().get_first_node_in_group(&"day_night")
@@ -279,7 +281,7 @@ func _peer_came(id: int) -> void:
 	if not multiplayer.is_server() and not Session.online and id == 1:
 		traffic.set_remote(true)
 		_start()
-	_introduce.rpc_id(id, VERSION, player_name)
+	_introduce.rpc_id(id, VERSION, player_name, HeroLook.pack(HeroLook.load_saved()))
 	_send_car(id)
 
 
@@ -302,7 +304,7 @@ func _count_players() -> void:
 
 
 @rpc("any_peer", "reliable")
-func _introduce(version: int, title: String) -> void:
+func _introduce(version: int, title: String, look: PackedByteArray) -> void:
 	var id := multiplayer.get_remote_sender_id()
 	if version != VERSION:
 		if multiplayer.is_server():
@@ -321,6 +323,7 @@ func _introduce(version: int, title: String) -> void:
 	friend.process_mode = PROCESS_MODE_PAUSABLE
 	title = clean(title)
 	friend.introduce(title if title else "Player", Friend.COLORS[absi(id) % Friend.COLORS.size()])
+	friend.dress(look)
 	for blob: Node3D in friend.find_children("*", "BlobShadow", true, false):
 		blob.visible = Graphics.values.shadows == 0
 	friends[id] = friend
@@ -331,6 +334,18 @@ func _introduce(version: int, title: String) -> void:
 		if not _helicopter.puppet and not garage.flown is Helicopter:
 			_helicopter_stands.rpc_id(id, _helicopter.global_transform)
 	changed.emit()
+
+
+func _on_look_changed() -> void:
+	if Session.online:
+		_dressed.rpc(HeroLook.pack(HeroLook.load_saved()))
+
+
+@rpc("any_peer", "reliable")
+func _dressed(look: PackedByteArray) -> void:
+	var friend: Friend = friends.get(multiplayer.get_remote_sender_id())
+	if friend:
+		friend.dress(look)
 
 
 ## Where a guest is put: next to the host, or at home while he is in the air.
@@ -575,12 +590,22 @@ func _helicopter_stands(there: Transform3D) -> void:
 	_helicopter.place(there.orthonormalized())
 
 
+## The car he drives got another colour or something new.
+func _on_garage_changed() -> void:
+	if not Session.online or not is_instance_valid(_my_car) or _my_car_info.is_empty():
+		return
+	var tuning := CarTuning.pack(garage.tuning_of(_my_car.source))
+	if garage.cars.values().has(_my_car) and tuning != _my_car_info.tuning:
+		_my_car_info.tuning = tuning
+		_send_car(0)
+
+
 func _on_honk() -> void:
 	_honk.rpc()
 
 
 func _describe(car: Car) -> Dictionary:
-	var info := {file = car.source.get_file().get_basename(), key = "", bytes = 0, flip = car.flipped, size = car.size_factor, tint = car.tint}
+	var info := {file = car.source.get_file().get_basename(), key = "", bytes = 0, flip = car.flipped, size = car.size_factor, tint = car.tint, tuning = CarTuning.pack(garage.tuning_of(car.source)) if garage.cars.values().has(car) else PackedByteArray()}
 	if car.source.begins_with("user://") and FileAccess.file_exists(car.source):
 		var file := FileAccess.open(car.source, FileAccess.READ)
 		info.bytes = file.get_length() if file else 0
@@ -595,16 +620,16 @@ func _describe(car: Car) -> Dictionary:
 func _send_car(id: int) -> void:
 	if _my_car_info:
 		var i := _my_car_info
-		_car.rpc_id(id, i.file, i.key, i.bytes, i.flip, i.size, i.tint)
+		_car.rpc_id(id, i.file, i.key, i.bytes, i.flip, i.size, i.tint, i.tuning)
 
 
 @rpc("any_peer", "reliable")
-func _car(file: String, key: String, bytes: int, flip: bool, size: float, tint: int) -> void:
+func _car(file: String, key: String, bytes: int, flip: bool, size: float, tint: int, tuning: PackedByteArray) -> void:
 	var id := multiplayer.get_remote_sender_id()
 	if key and (key.length() != 32 or not key.is_valid_hex_number() or bytes <= 0 or bytes > CAR_MAX):
 		return
 	size = clampf(size, 0.5, 2.0) if is_finite(size) else 1.0
-	_infos[id] = {file = file.left(60), key = key.to_lower(), bytes = bytes, flip = flip, size = size, tint = tint}
+	_infos[id] = {file = file.left(60), key = key.to_lower(), bytes = bytes, flip = flip, size = size, tint = tint, tuning = tuning}
 	_show_car(id)
 
 
@@ -629,11 +654,15 @@ func _show_car(id: int) -> void:
 		_get_model(id, info)
 		model = traffic.model_of(info.file if info.key.is_empty() else "")
 	if model == null or friend.car and friend.car.model == model:
+		if model and exact and info.tuning:
+			CarTuning.apply(friend.car, CarTuning.unpack(info.tuning))
 		return
 	var car := Car.create(model)
 	if exact and info.tint >= 0 and info.tint < Traffic.COLORS.size():
 		car.paint(Traffic.COLORS[info.tint])
 	_give_car(friend, car)
+	if exact and info.tuning:
+		CarTuning.apply(car, CarTuning.unpack(info.tuning))
 
 
 func _give_car(friend: Friend, car: Car) -> void:

@@ -31,6 +31,9 @@ func _ready() -> void:
 	party.changed.connect(_fill)
 	party.message.connect(func(text: String) -> void: _status.text = text)
 	_fill()
+	if Lobby.wants_friends:
+		Lobby.wants_friends = false
+		open.call_deferred()
 
 
 func _unhandled_input(event: InputEvent) -> void:

@@ -83,7 +83,7 @@ func _draw_stars() -> void:
 		return
 	var searching := wanted.is_searching()
 	for i in Wanted.MOST:
-		var middle := Vector2(246.0 + i * 36.0, 42.0)
+		var middle := Vector2(246.0 + i * 36.0, 64.0)
 		var star := PackedVector2Array()
 		for k in 10:
 			star.append(middle + Vector2.UP.rotated(k * PI / 5.0) * (17.0 if k % 2 == 0 else 7.5))
@@ -92,11 +92,11 @@ func _draw_stars() -> void:
 		star.append(star[0])
 		_state.draw_polyline(star, Color(0, 0, 0, 0.75) if has else Color(1, 1, 1, 0.35), 2.0, true)
 	if searching:
-		_text(_state, Vector2(230.0, 82.0), "HIDE! %d s" % ceili(maxf(wanted.patience() - wanted.unseen, 0.0)), 18, Color(0.7, 0.9, 1.0))
+		_text(_state, Vector2(230.0, 106.0), "HIDE! %d s" % ceili(maxf(wanted.patience() - wanted.unseen, 0.0)), 18, Color(0.7, 0.9, 1.0))
 	if _robbery:
-		_text(_state, Vector2(230.0, 82.0), _robbery, 20, Color(1.0, 0.5, 0.35))
+		_text(_state, Vector2(230.0, 106.0), _robbery, 20, Color(1.0, 0.5, 0.35))
 	if wanted.loot:
-		_text(_state, Vector2(230.0, 106.0 if searching or _robbery else 82.0), "Loot Rs %d - get away!" % wanted.loot, 18, Color(1.0, 0.85, 0.4))
+		_text(_state, Vector2(230.0, 130.0 if searching or _robbery else 106.0), "Loot Rs %d - get away!" % wanted.loot, 18, Color(1.0, 0.85, 0.4))
 
 
 func _draw_state() -> void:

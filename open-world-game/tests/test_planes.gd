@@ -77,7 +77,7 @@ func _run() -> void:
 	await _wait(10)
 	_check(absf(falls - 4.2) < 0.5 and hero.is_on_floor() and home.get_node(^"Life").health == 100.0, "floats down at %.1f m/s and lands unhurt" % falls)
 	await _until(func() -> bool: return not is_instance_valid(plane) or plane.broken, 4000)
-	_check(not is_instance_valid(plane) or plane.broken, "the empty jet crashes")
+	_check(not is_instance_valid(plane) or plane.broken, "the empty jet crashes" + ("" if not is_instance_valid(plane) else " (%s, %.0f m/s, %.0f m up)" % [plane.global_position, plane.speed, plane.height]))
 	_check(await _until(func() -> bool: return field.planes[1] != null and not field.planes[1].broken, 6000), "and a new one stands in its place later")
 	print("%d failures" % _failures)
 	quit(1 if _failures else 0)

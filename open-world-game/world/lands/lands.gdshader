@@ -38,6 +38,13 @@ void fragment() {
 	vec4 baked = texture(ground_map, uv);
 	vec3 color = baked.rgb;
 	float away = length(VERTEX);
+	// The floor of the jungle lies in the shade and under old leaves.
+	vec2 within = min(world.xz - vec2(2050.0, 262.0), vec2(3450.0, 952.0) - world.xz);
+	float wood = smoothstep(-15.0, 45.0, min(within.x, within.y)) * step(baked.a, 0.5) * step(max(baked.r, baked.b), baked.g);
+	if (wood > 0.0) {
+		float litter = 0.5 + 0.25 * sin(world.x * 0.19 + 2.0 * sin(world.z * 0.11)) + 0.25 * sin(world.z * 0.23 + 1.7 * sin(world.x * 0.09));
+		color *= mix(vec3(1.0), encode(mix(vec3(0.42, 0.5, 0.36), vec3(0.75, 0.42, 0.42), litter * litter)), wood);
+	}
 	if (away < 110.0) {
 		vec2 road_place = texture(road_distance, uv).rg;
 		float road = road_place.r;

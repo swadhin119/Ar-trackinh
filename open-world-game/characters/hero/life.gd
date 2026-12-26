@@ -48,6 +48,20 @@ func _ready() -> void:
 			loaded[weapon.id] = clampi(int(file.get_value("loaded", weapon.id, weapon.magazine)), 0, weapon.magazine)
 
 
+## The money in the file, for the lobby, where nobody has a Life yet.
+static func saved_money() -> int:
+	var file := ConfigFile.new()
+	file.load(SAVE_PATH)
+	return clampi(int(file.get_value("life", "money", START_MONEY)), 0, 9999999)
+
+
+static func save_money(amount: int) -> void:
+	var file := ConfigFile.new()
+	file.load(SAVE_PATH)
+	file.set_value("life", "money", amount)
+	file.save(SAVE_PATH)
+
+
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_APPLICATION_PAUSED or what == NOTIFICATION_WM_CLOSE_REQUEST or what == NOTIFICATION_WM_GO_BACK_REQUEST:
 		save()
@@ -189,6 +203,9 @@ func _physics_process(delta: float) -> void:
 ## Where help is, closest first.
 func _refuge() -> Vector3:
 	var places: Array[Vector3] = [Vector3(-2.0, 0.3, 5.0)]
+	var estate: Estate = get_tree().get_first_node_in_group(&"estate")
+	if estate:
+		places.append_array(estate.doors())
 	var lands: Lands = (get_tree().get_first_node_in_group(&"terrain") as Terrain).lands
 	if lands:
 		for place: Vector2 in [Vector2(1300.0, 672.0), Vector2(1960.0, 60.0), Vector2(2465.0, 612.0)]:

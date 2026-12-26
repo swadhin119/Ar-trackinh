@@ -2,6 +2,9 @@ class_name Hero
 extends CharacterBody3D
 ## Third-person player character: movement, camera and animation.
 
+## He put on something else.
+signal look_changed
+
 ## Ground speeds in m/s.
 @export var walk_speed := 1.5
 @export var jog_speed := 3.4
@@ -60,6 +63,7 @@ func _ready() -> void:
 		_become_puppet()
 	else:
 		add_to_group(&"player")
+		HeroLook.apply(model, HeroLook.load_saved())
 	spring_arm.add_excluded_object(get_rid())
 	spring_arm.spring_length = _zoom
 	# The model looks along +Z; start it, and the camera, along the scene's forward (-Z).
@@ -236,15 +240,6 @@ func stride() -> float:
 
 func state() -> StringName:
 	return _state
-
-
-## Gives the clothes a tint, to tell friends apart.
-func dress(color: Color) -> void:
-	for outfit: MeshInstance3D in model.find_children("Outfit*", "MeshInstance3D", true, false):
-		for i in outfit.mesh.get_surface_count():
-			var cloth: StandardMaterial3D = outfit.mesh.surface_get_material(i).duplicate()
-			cloth.albedo_color = Color.WHITE.lerp(color, 0.8) * 1.9  # the cloth is dark
-			outfit.set_surface_override_material(i, cloth)
 
 
 func _set_present(on: bool) -> void:

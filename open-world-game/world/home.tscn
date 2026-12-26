@@ -1,5 +1,8 @@
 [gd_scene format=3]
 
+[ext_resource type="Script" path="res://world/plants/jungle.gd" id="jungle_gd"]
+[ext_resource type="Material" path="res://world/plants/jungle_leaves.tres" id="jleaves"]
+[ext_resource type="Material" path="res://world/plants/jungle_fronds.tres" id="jfronds"]
 [ext_resource type="PackedScene" path="res://characters/hero/hero.tscn" id="hero"]
 [ext_resource type="PackedScene" path="res://world/house/house.tscn" id="house"]
 [ext_resource type="PackedScene" path="res://ui/touch_controls.tscn" id="touch"]
@@ -60,6 +63,8 @@
 [ext_resource type="Script" path="res://characters/people/crowd.gd" id="crowd"]
 [ext_resource type="Script" path="res://vehicles/army/army.gd" id="army"]
 [ext_resource type="Script" path="res://vehicles/planes/airfield.gd" id="airfield"]
+[ext_resource type="Script" path="res://ui/studio.gd" id="studio"]
+[ext_resource type="Script" path="res://world/land/estate.gd" id="estate"]
 [ext_resource type="Script" path="res://world/bank/banks.gd" id="banks"]
 [ext_resource type="Script" path="res://ui/offers.gd" id="offers"]
 [ext_resource type="Script" path="res://police/base_guard.gd" id="base_guard"]
@@ -229,13 +234,16 @@ solid_when_near = true
 script = ExtResource("plants_gd")
 tree_meshes = Array[Mesh]([ExtResource("jungle"), ExtResource("palm"), ExtResource("fern")])
 light_tree_meshes = Array[Mesh]([ExtResource("jungle_light"), ExtResource("palm_light"), ExtResource("fern_light")])
-tree_materials = Array[ShaderMaterial]([ExtResource("leaves"), ExtResource("fronds"), ExtResource("fronds")])
+tree_materials = Array[ShaderMaterial]([ExtResource("jleaves"), ExtResource("jfronds"), ExtResource("jfronds")])
 bark = ExtResource("bark")
 picture_material = ExtResource("jungle_picture")
 path = "res://world/lands/jungle.bin"
 visible_distance = 520.0
 soft_kinds_from = 2
 solid_when_near = true
+
+[node name="Jungle" type="MultiMeshInstance3D" parent="."]
+script = ExtResource("jungle_gd")
 
 [node name="StreetLamps" type="Node3D" parent="."]
 script = ExtResource("lamps_gd")
@@ -538,6 +546,12 @@ script = ExtResource("airfield")
 [node name="Hero" parent="." instance=ExtResource("hero")]
 position = Vector3(-2.05, 0.05, 1)
 
+[node name="Studio" type="CanvasLayer" parent="." node_paths=PackedStringArray("hero", "garage", "life")]
+script = ExtResource("studio")
+hero = NodePath("../Hero")
+garage = NodePath("../Garage")
+life = NodePath("../Life")
+
 [node name="Clock" type="CanvasLayer" parent="."]
 script = ExtResource("clock")
 
@@ -592,6 +606,12 @@ wanted = NodePath("../Wanted")
 
 [node name="Banks" type="Node3D" parent="."]
 script = ExtResource("banks")
+
+[node name="Estate" type="Node3D" parent="." node_paths=PackedStringArray("hero", "garage", "life")]
+script = ExtResource("estate")
+hero = NodePath("../Hero")
+garage = NodePath("../Garage")
+life = NodePath("../Life")
 
 [node name="Offers" type="CanvasLayer" parent="."]
 script = ExtResource("offers")

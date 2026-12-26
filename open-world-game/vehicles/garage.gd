@@ -112,6 +112,17 @@ func get_value(path: String, key: String, default: Variant) -> Variant:
 	return _save.get_value(path, key, default)
 
 
+func tuning_of(path: String) -> Dictionary:
+	return CarTuning.read(get_value(path, "tuning", {}))
+
+
+func set_tuning(path: String, tuning: Dictionary) -> void:
+	_set_value(path, "tuning", tuning)
+	if cars.has(path):
+		CarTuning.apply(cars[path], tuning)
+	changed.emit()
+
+
 func _set_value(path: String, key: String, value: Variant) -> void:
 	_save.set_value(path, key, value)
 	_save.save(SAVE_PATH)
@@ -323,6 +334,7 @@ func _finish(path: String) -> void:
 	car.size_factor = get_value(path, "size", 1.0)
 	cars[path] = car
 	add_child(car)
+	CarTuning.apply(car, tuning_of(path))
 	if _spots.has(path):
 		var spot: Transform3D = _spots[path]
 		_spots.erase(path)

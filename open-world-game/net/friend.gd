@@ -31,7 +31,6 @@ func _ready() -> void:
 	hero.puppet = true
 	hero.visible = false
 	add_child(hero)
-	hero.dress(color)
 	_label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
 	_label.fixed_size = true
 	_label.pixel_size = 0.0011
@@ -48,7 +47,11 @@ func introduce(new_title: String, new_color: Color) -> void:
 	color = new_color
 	_label.text = title
 	_label.modulate = color
-	hero.dress(color)
+
+
+## What he wears, as his device sent it.
+func dress(look: PackedByteArray) -> void:
+	HeroLook.apply(hero.model, HeroLook.unpack(look))
 
 
 ## Where he is, on foot or in the car.

@@ -15,6 +15,7 @@ const HOME := Vector2(0.0, -15.0)
 const ME := Color(1.0, 1.0, 1.0)
 const HOUSE_COLOR := Color(0.95, 0.72, 0.45)
 const SHOP_COLOR := Color(1.0, 0.4, 0.35)
+const OWN_COLOR := Color(1.0, 0.62, 0.95)
 const HOME_COLOR := Color(0.35, 0.9, 0.45)
 const CAR_COLOR := Color(0.35, 0.7, 1.0)
 const TRAFFIC_COLOR := Color(1.0, 0.88, 0.3)
@@ -57,7 +58,11 @@ var _world := false  # the big map shows everything and not only the valley
 var _mouse_mode := Input.MOUSE_MODE_VISIBLE
 
 
+var _estate: Estate
+
+
 func _ready() -> void:
+	_estate = get_tree().get_first_node_in_group(&"estate")
 	layer = 10
 	process_mode = PROCESS_MODE_ALWAYS
 	var terrain: Terrain = get_tree().get_first_node_in_group(&"terrain")
@@ -268,6 +273,8 @@ func _draw_marks(view: Control, picture: ColorRect) -> void:
 	for car: Car in garage.cars.values():
 		if car != garage.driven:
 			_dot(view, pinned.call(Road.flat(car.global_position)), 5.0, CAR_COLOR)
+	for house in _estate.houses if _estate else ([] as Array[OwnHouse]):
+		_house(view, pinned.call(Road.flat(house.position)), turn if inside.call(Road.flat(house.position)) else 0.0, 10.0, OWN_COLOR)
 	_house(view, pinned.call(HOME), turn if inside.call(HOME) else 0.0, 13.0, HOME_COLOR)
 	var city := City.AREA.get_center()
 	if not small or here.x < Terrain.HALF and not inside.call(city) and City.distance(Vector3(here.x, 0.0, here.y)) > 0.0:

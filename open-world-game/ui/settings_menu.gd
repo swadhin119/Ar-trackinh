@@ -91,6 +91,20 @@ func _build() -> void:
 
 	var title := HBoxContainer.new()
 	title.add_child(_label("Settings", 28, true))
+	title.add_theme_constant_override(&"separation", 8)
+	if get_tree().get_first_node_in_group(&"studio"):
+		var dress := _button("Character")
+		dress.custom_minimum_size.x = 150
+		dress.pressed.connect(func() -> void:
+			close()
+			(get_tree().get_first_node_in_group(&"studio") as Studio).open_hero())
+		title.add_child(dress)
+		var out := _button("Lobby")
+		out.custom_minimum_size.x = 120
+		out.pressed.connect(func() -> void:
+			close()
+			Lobby.go_back(get_tree()))
+		title.add_child(out)
 	var done := _button("Close")
 	done.custom_minimum_size.x = 130
 	done.pressed.connect(close)

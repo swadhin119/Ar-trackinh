@@ -1,0 +1,11 @@
+[gd_resource type="ShaderMaterial" format=3]
+
+[ext_resource type="Shader" path="res://world/plants/tree.gdshader" id="s"]
+[ext_resource type="Texture2D" path="res://world/plants/textures/leaves.png" id="albedo"]
+
+[resource]
+shader = ExtResource("s")
+shader_parameter/albedo = ExtResource("albedo")
+shader_parameter/cutout = true
+shader_parameter/depth = Vector3(0.42, 0.62, 0.45)
+shader_parameter/variety = 0.6

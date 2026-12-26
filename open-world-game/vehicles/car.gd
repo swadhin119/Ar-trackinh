@@ -325,8 +325,17 @@ func enter(hero: Hero) -> void:
 	_engine.play()
 
 
-## Gives the main colour of the body another one.
-func paint(color: Color) -> void:
+## Takes back what paint() did.
+func unpaint() -> void:
+	for surface in model.body.get_surface_count():
+		_body.set_surface_override_material(surface, null)
+	if _far:
+		_far.set_surface_override_material(0, null)
+
+
+## Gives the main colour of the body another one (transparent: leaves it). Returns its material.
+func paint(color: Color) -> StandardMaterial3D:
+	var painted: StandardMaterial3D
 	var most := 0
 	var chosen := -1
 	for surface in model.body.get_surface_count():
@@ -339,12 +348,15 @@ func paint(color: Color) -> void:
 			chosen = surface
 	if chosen >= 0:
 		var material: StandardMaterial3D = model.body.surface_get_material(chosen).duplicate()
-		material.albedo_color = color
+		if color.a > 0.0:
+			material.albedo_color = color
+		painted = material
 		_body.set_surface_override_material(chosen, material)
-	if _far:
+	if _far and color.a > 0.0:
 		var simple: StandardMaterial3D = model.far.surface_get_material(0).duplicate()
 		simple.albedo_color = color
 		_far.set_surface_override_material(0, simple)
+	return painted
 
 
 # ---------------------------------------------------------------- in the traffic

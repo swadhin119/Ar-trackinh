@@ -21,7 +21,7 @@ func _run() -> void:
 	await scene_changed
 	await process_frame
 	var sun: DirectionalLight3D = get_first_node_in_group(&"sun")
-	var grass: MultiMeshInstance3D = get_first_node_in_group(&"grass")
+	var grass: MultiMeshInstance3D = current_scene.get_node(^"Grass")
 	var lamp: Light3D = get_first_node_in_group(&"lamps")
 
 	graphics.set_preset(0)

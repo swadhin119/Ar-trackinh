@@ -29,6 +29,7 @@ const CITY_AMBIENT := [Color(0.8, 0.66, 0.98), Color(0.62, 0.4, 0.88)]
 const CITY_AMBIENT_ENERGY := [1.1, 1.05]
 const CITY_LIGHT := Color(1.0, 0.72, 0.92)
 const CITY_FOG := 0.0022
+const JUNGLE_FOG := 0.0062
 
 var _mood := 0.0  # how much of that is mixed in where the camera is
 var _clear_fog := 0.0
@@ -105,7 +106,10 @@ func update() -> void:
 	environment.ambient_light_color = _mix(AMBIENT[k].lerp(AMBIENT[k + 1], t), CITY_AMBIENT, night)
 	environment.ambient_light_energy = lerpf(lerpf(AMBIENT_ENERGY[k], AMBIENT_ENERGY[k + 1], t), lerpf(CITY_AMBIENT_ENERGY[0], CITY_AMBIENT_ENERGY[1], night), _mood)
 	environment.fog_light_color = horizon * lerpf(0.7, 1.0, smoothstep(0.0, 0.3, sun.y))
-	environment.fog_density = lerpf(_clear_fog, CITY_FOG, _mood)
+	# Between the trees of the jungle hangs a green haze.
+	var wood := Jungle.depth(camera.global_position.x, camera.global_position.z) * smoothstep(70.0, 25.0, camera.global_position.y - 20.0) if camera else 0.0
+	environment.fog_density = lerpf(lerpf(_clear_fog, JUNGLE_FOG, wood), CITY_FOG, _mood)
+	environment.fog_light_color = environment.fog_light_color.lerp(environment.fog_light_color * Color(0.62, 0.78, 0.62), wood)
 	for city: City in get_tree().get_nodes_in_group(&"city"):
 		city.set_haze(horizon)
 
