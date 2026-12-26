@@ -266,7 +266,14 @@ func fell(person: Person, by: Node3D) -> void:
 	var mine := by == hero or by != null and by == garage.ride()
 	if not mine:
 		return
+	var wanted: Wanted = get_tree().get_first_node_in_group(&"wanted")
+	if person is Officer:
+		if wanted:
+			wanted.crime(&"police")
+		return
 	if not person is Fighter:
+		if wanted:
+			wanted.crime(&"kill")
 		life.earn(-mini(FINE, life.money), "That was an innocent person: fine Rs %d." % FINE)
 		return
 	var fighter := person as Fighter
@@ -277,6 +284,8 @@ func fell(person: Person, by: Node3D) -> void:
 			for other: Fighter in post.people:
 				other.alarm()
 			life.earn(-mini(FINE, life.money), "Do not attack soldiers: fine Rs %d." % FINE)
+			if wanted:
+				wanted.crime(&"soldier")
 			return
 		Pickup.drop(self, fighter.global_position, fighter.weapon.id)
 		if post.people.all(func(other: Fighter) -> bool: return other.is_down()):

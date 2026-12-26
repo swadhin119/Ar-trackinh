@@ -81,6 +81,23 @@ func _place_camera(delta: float) -> void:
 	super(delta)
 
 
+## For whoever drives without being a player: turns the turret and fires when it points there.
+func attack(there: Vector3, away: float) -> void:
+	reload_left = maxf(reload_left - 0.1, 0.0)
+	var local := global_basis.inverse() * (there - global_position)
+	_aim = rotate_toward(_aim, atan2(local.x, local.z), TURRET * 0.1)
+	_turret.rotation = Vector3(0.0, _aim, 0.0)
+	if reload_left > 0.0 or is_wrecked or away > 160.0 or away < 9.0 or absf(angle_difference(_aim, atan2(local.x, local.z))) > 0.06:
+		return
+	reload_left = randf_range(4.5, 7.0)
+	var combat: Combat = get_tree().get_first_node_in_group(&"combat")
+	var from := muzzle()
+	var spread := away * 0.045 + 1.5
+	combat.launch("shell", from, Combat.aim_at(from, there + Vector3(randfn(0.0, spread), 0.0, randfn(0.0, spread)), SHELL), self, 150.0, 7.0)
+	combat.play("explosion", from, 3.0, 1.5)
+	apply_central_impulse(-_turret.global_basis.z * mass * 0.9)
+
+
 func ammo_text() -> String:
 	return "CANNON  loading" if reload_left > 0.0 else "CANNON  ready"
 

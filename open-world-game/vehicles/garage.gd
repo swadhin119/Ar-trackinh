@@ -8,6 +8,8 @@ extends Node3D
 signal changed
 ## Something to tell the player.
 signal message(text: String)
+## The player got into something.
+signal entered(vehicle: Node3D)
 
 const GAME_DIR := "res://cars"
 const USER_DIR := "user://cars"
@@ -417,7 +419,7 @@ func _physics_process(_delta: float) -> void:
 		return
 	var closest := ENTER_DISTANCE
 	for car: Car in get_tree().get_nodes_in_group(&"cars"):  # those in the traffic too, once they stand
-		if car.puppet or car.is_wrecked or car.autopilot and car.speed > 0.8:
+		if car.puppet or car.is_wrecked or car.ai and absf(car.speed) > 0.8 or car.autopilot and car.speed > 0.8:
 			continue
 		# Distance to the outline of the car, not to its middle.
 		var local := car.global_transform.affine_inverse() * hero.global_position
@@ -481,6 +483,7 @@ func enter(car: Car) -> void:
 	if cars.find_key(car):
 		_set_value(cars.find_key(car), "used", int(Time.get_unix_time_from_system()))
 	changed.emit()
+	entered.emit(car)
 
 
 ## With a parachute, after asking for it twice.
@@ -502,6 +505,7 @@ func fly(aircraft: Aircraft) -> void:
 	flown = aircraft
 	aircraft.enter(hero)
 	changed.emit()
+	entered.emit(aircraft)
 
 
 func leave() -> void:

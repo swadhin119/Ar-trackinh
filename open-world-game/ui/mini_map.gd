@@ -27,6 +27,7 @@ const MARKER_COLOR := Color(1.0, 0.25, 0.75)
 @export var traffic: Traffic
 @export var village: Village
 @export var crowd: Crowd
+@export var wanted: Wanted
 
 const BANDIT_COLOR := Color(0.9, 0.2, 0.15)
 
@@ -250,6 +251,16 @@ func _draw_marks(view: Control, picture: ColorRect) -> void:
 			var at: Vector2 = pinned.call(Road.flat(friend.place()))
 			_dot(view, at, 6.0, friend.color)
 			_text(view, at + Vector2(0, -16), friend.title, 15, friend.color)
+	if wanted and wanted.stars > 0:
+		var red := fmod(Time.get_ticks_msec() / 1000.0, 0.7) < 0.35
+		for unit in wanted.units:
+			if unit.is_alive() and not unit.is_done and inside.call(Road.flat(unit.where())):
+				_dot(view, spot.call(Road.flat(unit.where())), 5.5, Color(1.0, 0.15, 0.1) if red else Color(0.25, 0.45, 1.0))
+			for officer in unit.officers:
+				if is_instance_valid(officer) and not officer.is_down() and inside.call(Road.flat(officer.global_position)):
+					_dot(view, spot.call(Road.flat(officer.global_position)), 3.0, Color(0.35, 0.55, 1.0))
+		if wanted.chopper:
+			_dot(view, pinned.call(Road.flat(wanted.chopper.global_position)), 7.0, Color(1.0, 0.15, 0.1) if red else Color(0.25, 0.45, 1.0))
 	for car: Car in garage.cars.values():
 		if car != garage.driven:
 			_dot(view, pinned.call(Road.flat(car.global_position)), 5.0, CAR_COLOR)

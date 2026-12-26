@@ -413,6 +413,7 @@ if PERSON:                                  # everything in one mesh of few tria
         if mat == "outfit" and CLOTH == "camouflage":
             r_ = np.random.default_rng(4); z = [np.asarray(Image.fromarray(r_.random((k, k)).astype("f4")).resize((512, 512), Image.BICUBIC)) for k in (40, 34, 60)]; c = np.full((512, 512, 3), (.36, .37, .22)); c[z[0] > .58] = (.2, .25, .13); c[z[1] > .63] = (.27, .19, .12); c[z[2] > .78] = (.08, .08, .07); g = q[..., :3].mean(2, keepdims=True); q = np.dstack([(c * (.45 + .75 * g / g.mean())).clip(0, 1), q[..., 3:]])
         elif mat == "outfit" and CLOTH == "khaki": g = q[..., :3].mean(2, keepdims=True); q = np.dstack([(np.array((.5, .42, .27)) * (.5 + g) * (.35 + .65 * np.clip(g * 2, 0, 1))).clip(0, 1), q[..., 3:]])
+        elif mat == "outfit" and CLOTH == "navy": g = q[..., :3].mean(2, keepdims=True); q = np.dstack([(np.array((.055, .07, .125)) * (.8 + .2 * np.clip(g / g.mean(), 0, 2))).clip(0, 1), q[..., 3:]])
         elif mat == "outfit": q = np.dstack([(q[..., :3] * np.array(CLOTH)).clip(0, 1), q[..., 3:]])
         if mat not in ("hair", "eyebrows") or HAIR[:3] == "hat" and mat == "hair": q[..., 3] = 1
         put(mat, q)

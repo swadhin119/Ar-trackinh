@@ -142,7 +142,8 @@ func shoot(from: Vector3, to: Vector3, damage: float, by: Node3D, leave_out: Arr
 		var car := hit.collider as Car
 		if car:
 			result.car = car
-			car.hurt(damage, by)
+		if hit.collider.has_method(&"hurt"):
+			hit.collider.hurt(damage, by)
 	return result
 
 
@@ -187,6 +188,11 @@ func explode(where: Vector3, radius: float, damage: float, by: Node3D) -> void:
 		var gap := maxf(car.global_position.distance_to(where) - car.model.size.z * 0.35, 0.0)
 		if gap < radius:
 			car.hurt(damage * 2.0 * (1.0 - gap / radius * 0.7), by, (car.global_position - where).normalized())
+	for group: StringName in [&"targets", &"aircraft"]:
+		for target: Node3D in get_tree().get_nodes_in_group(group):
+			var gap := maxf(target.global_position.distance_to(where) - 4.0, 0.0)
+			if gap < radius and target != by and target.has_method(&"hurt"):
+				target.hurt(damage * 2.0 * (1.0 - gap / radius * 0.7), by)
 	var life: Life = get_tree().get_first_node_in_group(&"life")
 	if life:
 		var away := life.hero.global_position.distance_to(where)

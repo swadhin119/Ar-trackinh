@@ -25,9 +25,11 @@ const BODY := AABB(Vector3(-1.15, 0.45, -3.4), Vector3(2.3, 2.7, 10.0))
 
 const ROCKETS := 14
 const RELOAD := 9.0
+const TOUGH := 650.0  # what it can take from shots
 
 var rockets := ROCKETS
 var reload_left := 0.0
+var health := TOUGH
 
 var _home := Transform3D.IDENTITY
 var _model: Node3D
@@ -160,6 +162,18 @@ func _physics_process(delta: float) -> void:
 	_recover(delta)
 	if driver:
 		driver.global_position = global_position
+
+
+## From shots and explosions. Without health the rotor hardly carries it any more until it is repaired.
+func hurt(amount: float, _by: Node3D = null, _push := Vector3.ZERO) -> void:
+	if puppet or broken or amount <= 0.0:
+		return
+	health -= amount
+	if health <= 0.0:
+		broken = true
+		_repair = REPAIR * 2.0
+		if driver:
+			message.emit("The helicopter was hit. It is going down!")
 
 
 func ammo_text() -> String:
@@ -297,6 +311,7 @@ func _feel_hit(delta: float) -> void:
 				message.emit("The helicopter is damaged. It is being repaired...")
 	if broken and _repair < 0.0 and linear_velocity.length() < 1.5:
 		broken = false
+		health = TOUGH
 		if driver:
 			message.emit("The helicopter is ready again.")
 

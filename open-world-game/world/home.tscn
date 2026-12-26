@@ -60,6 +60,7 @@
 [ext_resource type="Script" path="res://characters/people/crowd.gd" id="crowd"]
 [ext_resource type="Script" path="res://vehicles/army/army.gd" id="army"]
 [ext_resource type="Script" path="res://vehicles/planes/airfield.gd" id="airfield"]
+[ext_resource type="Script" path="res://police/wanted.gd" id="wanted"]
 [ext_resource type="Script" path="res://ui/hud.gd" id="hud"]
 [ext_resource type="Script" path="res://ui/shop_menu.gd" id="shop"]
 
@@ -556,8 +557,9 @@ hero = NodePath("../Hero")
 garage = NodePath("../Garage")
 life = NodePath("../Life")
 
-[node name="Hud" type="CanvasLayer" parent="." node_paths=PackedStringArray("life", "garage")]
+[node name="Hud" type="CanvasLayer" parent="." node_paths=PackedStringArray("life", "garage", "wanted")]
 script = ExtResource("hud")
+wanted = NodePath("../Wanted")
 life = NodePath("../Life")
 garage = NodePath("../Garage")
 
@@ -569,6 +571,14 @@ garage = NodePath("../Garage")
 [node name="Traffic" type="Node3D" parent="." node_paths=PackedStringArray("hero")]
 script = ExtResource("traffic")
 hero = NodePath("../Hero")
+
+[node name="Wanted" type="Node3D" parent="." node_paths=PackedStringArray("hero", "garage", "life", "crowd", "traffic")]
+script = ExtResource("wanted")
+hero = NodePath("../Hero")
+garage = NodePath("../Garage")
+life = NodePath("../Life")
+crowd = NodePath("../Crowd")
+traffic = NodePath("../Traffic")
 
 [node name="Party" type="Node" parent="." node_paths=PackedStringArray("hero", "garage", "traffic")]
 script = ExtResource("party")
@@ -584,8 +594,9 @@ garage = NodePath("../Garage")
 script = ExtResource("party_menu")
 party = NodePath("../Party")
 
-[node name="MiniMap" type="CanvasLayer" parent="." node_paths=PackedStringArray("hero", "garage", "traffic", "village", "crowd")]
+[node name="MiniMap" type="CanvasLayer" parent="." node_paths=PackedStringArray("hero", "garage", "traffic", "village", "crowd", "wanted")]
 script = ExtResource("mini_map")
+wanted = NodePath("../Wanted")
 hero = NodePath("../Hero")
 garage = NodePath("../Garage")
 traffic = NodePath("../Traffic")

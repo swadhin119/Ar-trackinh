@@ -26,6 +26,8 @@ var ammo := {}
 var loaded := {}
 var grenades := 2
 var is_down := false
+## What stands on the screen while he is down.
+var down_text := ""
 
 var _since_hurt := 100.0
 var _down_for := 0.0
@@ -137,13 +139,26 @@ func hurt(amount: float, from := Vector3.INF) -> void:
 		_fall()
 
 
-func _fall() -> void:
+## The police have got him.
+func arrest() -> void:
+	if is_down:
+		return
+	_fall("BUSTED")
+	message.emit("The police have arrested you.")
+
+
+func _fall(text := "YOU ARE DOWN") -> void:
 	is_down = true
+	down_text = text
 	_down_for = 0.0
 	if garage and garage.ride():
 		garage.leave()
-	hero.fall_down()
-	message.emit("You are down!")
+	if text != "BUSTED":
+		hero.fall_down()
+		message.emit("You are down!")
+	else:
+		hero.fallen = true
+	hit.emit(0.0, Vector3.INF)
 
 
 func _physics_process(delta: float) -> void:
@@ -189,8 +204,13 @@ func _wake_up() -> void:
 	health = MOST
 	_since_hurt = 100.0
 	_falling = 0.0
-	var bill := mini(money / 10, 500)
+	var is_busted := down_text == "BUSTED"
+	var bill := mini(money / (5 if is_busted else 10), 2000 if is_busted else 500)
 	money -= bill
 	hero.get_up(_refuge())
+	if is_busted:
+		message.emit("You are free again. The fine was Rs %d." % bill)
+		touch()
+		return
 	message.emit("You were helped. The doctor took Rs %d." % bill if bill else "You were helped.")
 	touch()

@@ -10,6 +10,7 @@ const DARK := Color(0.0, 0.0, 0.0, 0.45)
 
 @export var life: Life
 @export var garage: Garage
+@export var wanted: Wanted
 
 var _state := Control.new()
 var _cross := Control.new()
@@ -17,6 +18,7 @@ var _pain := Control.new()
 var _arms: HeroArms
 var _last := []
 var _pain_left := 0.0
+var _blink := true
 var _pain_from := Vector3.INF
 var _shown_health := Life.MOST
 
@@ -31,6 +33,8 @@ func _ready() -> void:
 	_cross.draw.connect(_draw_cross)
 	_pain.draw.connect(_draw_pain)
 	life.changed.connect(_state.queue_redraw)
+	if wanted:
+		wanted.changed.connect(_state.queue_redraw)
 	life.hit.connect(func(amount: float, from: Vector3) -> void:
 		_pain_left = clampf(_pain_left + 0.35 + amount * 0.02, 0.0, 1.4)
 		_pain_from = from)
@@ -48,6 +52,11 @@ func _process(delta: float) -> void:
 		_last = now
 		_cross.queue_redraw()
 		_state.queue_redraw()
+	if wanted and wanted.is_searching():
+		var blink := fmod(Time.get_ticks_msec() / 1000.0, 0.8) < 0.45
+		if blink != _blink:
+			_blink = blink
+			_state.queue_redraw()
 	if _pain_left > 0.0 or life.is_down:
 		_pain_left = maxf(_pain_left - delta, 0.0)
 		_pain.queue_redraw()
@@ -61,7 +70,28 @@ func _text(on: Control, at: Vector2, text: String, size: int, color := Color.WHI
 	on.draw_string(font, at, text, HORIZONTAL_ALIGNMENT_LEFT, -1, size, color)
 
 
+## Six stars beside the map, those he has in colour. They blink while the police look for him.
+func _draw_stars() -> void:
+	if wanted == null or wanted.stars == 0:
+		return
+	var searching := wanted.is_searching()
+	for i in Wanted.MOST:
+		var middle := Vector2(246.0 + i * 36.0, 42.0)
+		var star := PackedVector2Array()
+		for k in 10:
+			star.append(middle + Vector2.UP.rotated(k * PI / 5.0) * (17.0 if k % 2 == 0 else 7.5))
+		var has := i < wanted.stars
+		_state.draw_colored_polygon(star, Color(1.0, 0.78, 0.12) if has and (_blink or not searching) else Color(0, 0, 0, 0.45))
+		star.append(star[0])
+		_state.draw_polyline(star, Color(0, 0, 0, 0.75) if has else Color(1, 1, 1, 0.35), 2.0, true)
+	if searching:
+		_text(_state, Vector2(230.0, 82.0), "HIDE! %d s" % ceili(maxf(wanted.patience() - wanted.unseen, 0.0)), 18, Color(0.7, 0.9, 1.0))
+	if wanted.loot:
+		_text(_state, Vector2(230.0, 106.0 if searching else 82.0), "Loot Rs %d - get away!" % wanted.loot, 18, Color(1.0, 0.85, 0.4))
+
+
 func _draw_state() -> void:
+	_draw_stars()
 	var share := clampf(_shown_health / Life.MOST, 0.0, 1.0)
 	var at := Vector2(20.0, 218.0)
 	_state.draw_rect(Rect2(at, Vector2(WIDTH, 20.0)), DARK)
@@ -114,8 +144,8 @@ func _draw_pain() -> void:
 	if life.is_down:
 		_pain.draw_rect(Rect2(Vector2.ZERO, size), Color(0.05, 0.0, 0.0, 0.55))
 		var font := _pain.get_theme_default_font()
-		var width := font.get_string_size("YOU ARE DOWN", HORIZONTAL_ALIGNMENT_LEFT, -1, 64).x
-		_pain.draw_string(font, size / 2.0 + Vector2(-width / 2.0, 20.0), "YOU ARE DOWN", HORIZONTAL_ALIGNMENT_LEFT, -1, 64, Color(1.0, 0.85, 0.8))
+		var width := font.get_string_size(life.down_text, HORIZONTAL_ALIGNMENT_LEFT, -1, 64).x
+		_pain.draw_string(font, size / 2.0 + Vector2(-width / 2.0, 20.0), life.down_text, HORIZONTAL_ALIGNMENT_LEFT, -1, 64, Color(1.0, 0.85, 0.8))
 		return
 	if _pain_left <= 0.0:
 		return
