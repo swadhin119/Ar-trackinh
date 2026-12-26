@@ -30,6 +30,8 @@ const VALLEY: Array[NodePath] = [^"../Plants", ^"../Lake", ^"../River", ^"../Bri
 
 ## They belong to the lands and are hidden with them.
 const LANDS: Array[NodePath] = [^"../LandPlants", ^"../JunglePlants", ^"../LandLamps", ^"../LandVillage"]
+const DESERT_FIRST := Road.DESERT * Road.CITY
+const GATE := Vector3(958.74, 27.7, -358.64)
 const DECK := 52.3  # height of the bridge in the desert
 
 enum Place {LAKE_X, LAKE_Z, LAKE_RADIUS, LAKE_LEVEL, RESERVOIR, RIVER, AIRPORT, CAMP_X, CAMP_Z, CAMP_Y, HUTS_X, HUTS_Z, HUTS_Y, TRAIL}
@@ -95,6 +97,7 @@ func _enter_tree() -> void:
 	_add_chunks()
 	_add_tunnel()
 	_add_deck()
+	_add_gate()
 	add_child(_shown)
 	var terrain: Terrain = get_tree().get_first_node_in_group(&"terrain")
 	terrain.lands = self
@@ -283,7 +286,8 @@ func _add_tunnel() -> void:
 
 
 ## A wall of concrete around the mouth of the tunnel; `out` points away from the hill.
-func _add_portal(mouth: Vector3, out: Vector3) -> void:
+## `back`: how far its sides reach behind the wall.
+func _add_portal(mouth: Vector3, out: Vector3, back := -9.0) -> void:
 	const ARCH: Array[Vector2] = [Vector2(-8.0, 0.0), Vector2(-8.0, 3.6), Vector2(-6.8, 5.2), Vector2(-4.9, 6.4), Vector2(-2.4, 7.2), Vector2(0.0, 7.5),
 			Vector2(2.4, 7.2), Vector2(4.9, 6.4), Vector2(6.8, 5.2), Vector2(8.0, 3.6), Vector2(8.0, 0.0)]
 	const FRAME: Array[Vector2] = [Vector2(-16.0, -1.0), Vector2(-16.0, 3.6), Vector2(-15.0, 12.0), Vector2(-4.9, 12.6), Vector2(-2.4, 12.8), Vector2(0.0, 12.9),
@@ -291,7 +295,7 @@ func _add_portal(mouth: Vector3, out: Vector3) -> void:
 	var right := out.cross(Vector3.UP)
 	var corners := PackedVector3Array()
 	for i in ARCH.size() - 1:
-		for strip: Array in [[ARCH[i], ARCH[i + 1], FRAME[i], FRAME[i + 1], 1.2, 1.2], [ARCH[i], ARCH[i + 1], ARCH[i], ARCH[i + 1], 1.2, -2.0], [FRAME[i], FRAME[i + 1], FRAME[i], FRAME[i + 1], 1.2, -9.0]]:
+		for strip: Array in [[ARCH[i], ARCH[i + 1], FRAME[i], FRAME[i + 1], 1.2, 1.2], [ARCH[i], ARCH[i + 1], ARCH[i], ARCH[i + 1], 1.2, -2.0], [FRAME[i], FRAME[i + 1], FRAME[i], FRAME[i + 1], 1.2, back]]:
 			var p: Array[Vector3] = []
 			for k in 4:
 				p.append(mouth + right * strip[k].x + Vector3.UP * strip[k].y + out * (strip[4] if k < 2 else strip[5]))
@@ -313,6 +317,50 @@ func _add_portal(mouth: Vector3, out: Vector3) -> void:
 	part.visibility_range_end = 700.0
 	add_child(part)
 	_add_faces(corners)
+
+
+## Where the road leaves Madrid through a wall of houses. tools/fix_lands.py cut the hole.
+func _add_gate() -> void:
+	var out := Vector3(24.0, 0.0, 34.7).normalized()
+	for way: float in [-1.0, 1.0]:
+		_add_portal(GATE, out * way, 0.0)
+
+
+## Between an end of the bridge, which is much wider, and the road. `first`: last point of the road on the bridge;
+## `way`: where the road leads off; `left`, `right`: metres of bridge beside it.
+func _add_approach(first: int, way: int, left: float, right: float) -> void:
+	const ROWS_ := 17
+	const ACROSS := 10
+	var corners := PackedVector3Array()
+	var builder := SurfaceTool.new()
+	builder.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var before: Array[Vector3] = []
+	for k in ROWS_:
+		var step := k - 1
+		var i := DESERT_FIRST + first + way * step
+		var middle := Road.point(i)
+		var across := Road.direction(i).cross(Vector3.UP).normalized()
+		var wide := smoothstep(1.0, 0.0, maxf(step, 0.0) / (ROWS_ - 2.0))
+		var row: Array[Vector3] = []
+		for c in ACROSS + 1:
+			var side := lerpf(-lerpf(4.2, left, wide), lerpf(4.2, right, wide), c / float(ACROSS))
+			var corner := middle + across * side
+			var ground := height_at(corner.x, corner.z)
+			# A little higher than the ground, down into it at the last row.
+			corner.y = DECK + 0.03 if step < 0 else (ground - 0.1 if k == ROWS_ - 1 else (maxf(ground, middle.y) if absf(side) < 4.0 else ground) + 0.14)
+			row.append(corner)
+			builder.set_uv(Vector2(side, step * 2.0))
+			builder.set_normal(Vector3.UP)
+			builder.add_vertex(corner)
+			if c > 0 and before:
+				var quad: Array[int] = [-ACROSS - 2, -1, -ACROSS - 1, -ACROSS - 1, -1, 0]
+				if way < 0:
+					quad.reverse()
+				for index in quad:
+					builder.add_index(k * (ACROSS + 1) + c + index)
+				corners.append_array([before[c - 1], row[c - 1], before[c], before[c], row[c - 1], row[c]])
+		before = row
+	_add_road(builder.commit(), corners)
 
 
 ## The road over the big bridge of the desert, whose model has a gap.
@@ -341,8 +389,14 @@ func _add_deck() -> void:
 		if i > 0 and middle[i].distance_to(middle[i - 1]) < 6.0:
 			for k: int in [-2, 0, -1, -1, 0, 1]:
 				builder.add_index(i * 2 + k)
+	_add_road(builder.commit(), corners)
+	_add_approach(53, -1, 10.6, 19.4)
+	_add_approach(279, 1, 19.6, 10.4)
+
+
+func _add_road(mesh: Mesh, corners: PackedVector3Array) -> void:
 	var part := MeshInstance3D.new()
-	part.mesh = builder.commit()
+	part.mesh = mesh
 	var look := ShaderMaterial.new()
 	look.shader = preload("res://world/lands/deck.gdshader")
 	look.set_shader_parameter(&"asphalt", load("res://world/terrain/textures/asphalt.jpg"))
