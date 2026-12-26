@@ -397,8 +397,9 @@ func _count_money() -> void:
 func _open_hero() -> void:
 	_was = HeroLook.load_saved()
 	_panel.word = "WEAR"
-	_panel.price = Callable()
-	_panel.money = Callable()
+	_panel.closed = "ONLY IN THE CLOTHES SHOP"
+	_panel.price = HeroLook.price
+	_panel.money = Life.saved_money
 	_panel.fill("Your character", HeroLook.KEYS, HeroLook.TITLES, HeroLook, _was)
 	_open(&"hero")
 
@@ -408,6 +409,7 @@ func _open_car() -> void:
 		return
 	_was = _tuning()
 	_panel.word = "BUY"
+	_panel.closed = ""
 	_panel.price = CarTuning.price
 	_panel.money = Life.saved_money
 	_panel.fill(Garage.title(_cars[_chosen]), CarTuning.KEYS, CarTuning.TITLES, CarTuning, _was)
@@ -441,6 +443,8 @@ func _done(now: Dictionary) -> void:
 		else:
 			CarTuning.apply(_car, _was)
 	else:
+		if now and HeroLook.price(_was, now):
+			now = {}
 		if now:
 			HeroLook.save(now)
 		HeroLook.apply(_hero, now if now else _was)

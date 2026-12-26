@@ -21,6 +21,7 @@ const MAX_OUT := 3  # cars standing in the world at once
 const ROAD_DISTANCE := 45.0  # so close to the road, cars are delivered there and not between fences
 const SHOULDER := 5.0  # from the middle of the road to a parked car, clear of the traffic
 const ENTER_DISTANCE := 1.9
+const SLOW := 6.0  # m/s; faster than this nobody gets in or out
 ## Finished models of files that the player added or friends sent. Raise the version when CarBuilder changes.
 const BUILT_DIR := "user://built"
 const BUILDER_VERSION := 1
@@ -39,6 +40,9 @@ var cars := {}
 var driven: Car
 ## The helicopter or aeroplane while the player flies it, or null.
 var flown: Aircraft
+## The friend in whose car the player sits without driving, or null, and on which seat.
+var host: Friend
+var seat := 0
 ## The car that was brought last, or null.
 var latest: Car
 ## The model built last and what it was built from, so that the lobby and the world need not both build it.
@@ -52,6 +56,8 @@ var _result: CarModel
 var _error := ""
 var _nearest: Car
 var _aircraft: Aircraft  # in reach
+var _friend: Friend  # whose car is in reach, and he drives it
+var _carried_by: Car
 var _asked_to_jump := -10.0
 ## Path -> where to put the car when it is ready; missing: in front of the hero.
 var _spots := {}
@@ -490,6 +496,9 @@ func _free_road(query: PhysicsShapeQueryParameters3D) -> Transform3D:
 func _physics_process(_delta: float) -> void:
 	_nearest = null
 	_aircraft = null
+	_friend = null
+	if host:
+		_ride_along()
 	if ride():
 		return
 	var closest := ENTER_DISTANCE
@@ -503,10 +512,42 @@ func _physics_process(_delta: float) -> void:
 		if gap < closest and absf(local.y) < 2.5:
 			closest = gap
 			_nearest = car
+	for friend: Friend in get_tree().get_nodes_in_group(&"friends"):
+		if friend.driving and friend.car and absf(friend.car.speed) < SLOW:
+			var away := friend.car.gap(hero.global_position)
+			if away < closest + 0.6:
+				closest = away
+				_nearest = null
+				_friend = friend
 	for aircraft: Aircraft in get_tree().get_nodes_in_group(&"aircraft"):
 		if not aircraft.puppet and not (aircraft is Airplane and aircraft.broken) and aircraft.gap(hero.global_position) < closest:
 			_nearest = null
+			_friend = null
 			_aircraft = aircraft
+
+
+## Sitting beside a friend: goes where his car goes, and gets out when he does.
+func _ride_along() -> void:
+	if not is_instance_valid(host) or not host.driving or host.car == null:
+		leave()
+		return
+	if host.car != _carried_by:  # he changed it, or its model has arrived
+		_carried_by = host.car
+		_carried_by.carry(hero)
+	hero.global_position = _carried_by.global_position
+
+
+## A friend has given him a seat.
+func sit_with(friend: Friend, number: int) -> bool:
+	if ride() or hero.fallen or friend.car == null or hero.global_position.distance_to(friend.car.global_position) > 14.0:
+		return false
+	host = friend
+	seat = number
+	_carried_by = friend.car
+	_carried_by.carry(hero)
+	message.emit("You sit in %s's car." % friend.title)
+	changed.emit()
+	return true
 
 
 func _unhandled_input(event: InputEvent) -> void:
@@ -516,7 +557,14 @@ func _unhandled_input(event: InputEvent) -> void:
 
 ## The car or helicopter the player sits in, or null.
 func ride() -> Node3D:
+	if host:
+		return host.car if is_instance_valid(host) else null
 	return driven if driven else flown
+
+
+## A friend who drives and could take him along, or null.
+func friend_in_reach() -> Friend:
+	return _friend
 
 
 func aircraft_in_reach() -> Aircraft:
@@ -531,7 +579,7 @@ func car_in_reach() -> Car:
 ## Gets in or out.
 func use() -> void:
 	if driven:
-		if driven.linear_velocity.length() < 6.0:
+		if driven.linear_velocity.length() < SLOW:
 			leave()
 		else:
 			message.emit("Slow down to get out.")
@@ -542,6 +590,13 @@ func use() -> void:
 			_jump_out()
 		else:
 			message.emit("Land first to get out.")
+	elif host:
+		if absf(host.car.speed) < SLOW:
+			leave()
+		else:
+			message.emit("Wait until %s drives slower." % host.title)
+	elif _friend:
+		(get_tree().get_first_node_in_group(&"party") as Party).ask_for_seat(_friend)
 	elif _aircraft:
 		fly(_aircraft)
 	elif _nearest:
@@ -584,6 +639,18 @@ func fly(aircraft: Aircraft) -> void:
 
 
 func leave() -> void:
+	if host:
+		var friend := host
+		host = null
+		if is_instance_valid(_carried_by):
+			_carried_by.drop(hero)
+		else:
+			hero.stand_up(hero.global_position + Vector3.UP * 0.3, hero.view_yaw())
+		_carried_by = null
+		if is_instance_valid(friend):
+			(get_tree().get_first_node_in_group(&"party") as Party).give_seat_back(friend)
+		changed.emit()
+		return
 	var vehicle := ride()
 	driven = null
 	flown = null

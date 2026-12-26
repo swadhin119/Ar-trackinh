@@ -42,7 +42,9 @@ func _process(delta: float) -> void:
 		_speed.text = (garage.flown as Airplane).state_text() if garage.flown is Airplane else "%d km/h   %d m" % [roundi(garage.flown.linear_velocity.length() * 3.6), roundi(garage.flown.height)]
 	if garage.driven:
 		_speed.text = "%d km/h   %s" % [roundi(absf(garage.driven.speed) * 3.6), "R" if garage.driven.drive.gear < 0 else str(garage.driven.drive.gear)]
-	_hint.visible = (garage.car_in_reach() != null or garage.aircraft_in_reach() != null) and not DisplayServer.is_touchscreen_available()
+	if garage.host and garage.ride():
+		_speed.text = "%d km/h" % roundi(absf((garage.ride() as Car).speed) * 3.6)
+	_hint.visible = (garage.friend_in_reach() != null or garage.car_in_reach() != null or garage.aircraft_in_reach() != null) and not DisplayServer.is_touchscreen_available()
 
 
 func _unhandled_input(event: InputEvent) -> void:

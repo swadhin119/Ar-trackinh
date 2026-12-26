@@ -30,6 +30,8 @@ const MARKER_COLOR := Color(1.0, 0.25, 0.75)
 @export var crowd: Crowd
 @export var wanted: Wanted
 
+const BAZAAR_COLOR := Color(0.85, 0.5, 1.0)
+const JOB_COLOR := Color(1.0, 0.95, 0.25)
 const BANK_COLOR := Color(1.0, 0.85, 0.2)
 const BANDIT_COLOR := Color(0.9, 0.2, 0.15)
 
@@ -59,10 +61,14 @@ var _mouse_mode := Input.MOUSE_MODE_VISIBLE
 
 
 var _estate: Estate
+var _bazaar: Bazaar
+var _jobs: Jobs
 
 
 func _ready() -> void:
 	_estate = get_tree().get_first_node_in_group(&"estate")
+	_bazaar = get_tree().get_first_node_in_group(&"bazaar")
+	_jobs = get_tree().get_first_node_in_group(&"jobs")
 	layer = 10
 	process_mode = PROCESS_MODE_ALWAYS
 	var terrain: Terrain = get_tree().get_first_node_in_group(&"terrain")
@@ -117,7 +123,7 @@ func _ready() -> void:
 	legend.position = Vector2(24, 60)
 	legend.add_theme_constant_override(&"separation", 6)
 	_big.add_child(legend)
-	for entry: Array in [["You", ME], ["Your house", HOME_COLOR], ["Houses", HOUSE_COLOR], ["Shops (weapons, first aid)", SHOP_COLOR], ["Bandits", BANDIT_COLOR], ["Banks", BANK_COLOR], ["Kata Nagar", CITY_COLOR], ["Military base, helicopter", BASE_COLOR], ["Your cars", CAR_COLOR],
+	for entry: Array in [["You", ME], ["Your house", HOME_COLOR], ["Houses", HOUSE_COLOR], ["Shops (weapons, first aid)", SHOP_COLOR], ["Bandits", BANDIT_COLOR], ["Bazaar", BAZAAR_COLOR], ["Your job", JOB_COLOR], ["Banks", BANK_COLOR], ["Kata Nagar", CITY_COLOR], ["Military base, helicopter", BASE_COLOR], ["Your cars", CAR_COLOR],
 			["Traffic", TRAFFIC_COLOR], ["Marker", MARKER_COLOR], ["\nTap the map to\nset the marker.\nTap it again to\nremove it.", Color.WHITE]]:
 		var label := Label.new()
 		label.text = entry[0] if entry[1] == Color.WHITE and entry[0] != "You" else "●  " + entry[0]
@@ -207,7 +213,7 @@ func _process(delta: float) -> void:
 	var here := _here()
 	if marker.is_finite() and here.distance_to(marker) < MARKER_REACHED:
 		marker = Vector2.INF
-	_reach = lerpf(_reach, REACH_FLYING if garage.flown else (REACH_IN_CAR if garage.driven else REACH), 1.0 - exp(-3.0 * delta))
+	_reach = lerpf(_reach, REACH_FLYING if garage.flown else (REACH_IN_CAR if garage.driven or garage.host else REACH), 1.0 - exp(-3.0 * delta))
 	_skip = not _skip and Graphics.values.detail == 0  # weak phones draw it in every other frame
 	if _skip:
 		return
@@ -270,6 +276,11 @@ func _draw_marks(view: Control, picture: ColorRect) -> void:
 	for bank in BankSites.PLACES:
 		if inside.call(bank.at):
 			_dot(view, spot.call(bank.at), 6.0, BANK_COLOR)
+	if _bazaar:
+		for row in _bazaar.rows:
+			var place := Road.flat(row.origin)
+			if inside.call(place):
+				_house(view, spot.call(place), turn - row.basis.get_euler().y, 9.0 if world else 12.0, BAZAAR_COLOR)
 	for car: Car in garage.cars.values():
 		if car != garage.driven:
 			_dot(view, pinned.call(Road.flat(car.global_position)), 5.0, CAR_COLOR)
@@ -319,6 +330,12 @@ func _draw_marks(view: Control, picture: ColorRect) -> void:
 				_dot(view, at, 6.0, BANDIT_COLOR)
 				for way: Vector2 in [Vector2(3, 3), Vector2(3, -3)]:
 					view.draw_line(at - way, at + way, Color.WHITE, 2.0, true)
+	var goal := _jobs.goal() if _jobs else Vector3.INF
+	if goal.is_finite():
+		var at: Vector2 = pinned.call(Road.flat(goal))
+		_dot(view, at, 8.0, JOB_COLOR)
+		if small:
+			_text(view, at + Vector2(0, -17), "%d m" % roundi(here.distance_to(Road.flat(goal))), 16, JOB_COLOR)
 	if marker.is_finite():
 		var at: Vector2 = pinned.call(marker)
 		_dot(view, at, 7.0, MARKER_COLOR)

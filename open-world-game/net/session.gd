@@ -13,6 +13,11 @@ static func hold(tree: SceneTree, on: bool) -> void:
 	tree.paused = on and not online
 
 
+## For menus that do not stop the game even when he plays alone: the hero only stops listening.
+static func read(on: bool) -> void:
+	reading = on
+
+
 static func is_held(tree: SceneTree) -> bool:
 	return tree.paused or reading
 

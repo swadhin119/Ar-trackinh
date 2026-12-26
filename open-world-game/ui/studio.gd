@@ -46,6 +46,7 @@ func open_car(path: String) -> void:
 	_far = _car.model.size.length() * 1.45
 	_turn = 0.65
 	_panel.word = "BUY"
+	_panel.closed = ""
 	_panel.price = CarTuning.price
 	_panel.money = func() -> int: return life.money
 	_panel.fill(garage.title(path), CarTuning.KEYS, CarTuning.TITLES, CarTuning, _was)
@@ -53,7 +54,8 @@ func open_car(path: String) -> void:
 	_open()
 
 
-func open_hero() -> void:
+## `is_shop`: he can buy what is not his yet.
+func open_hero(is_shop := false) -> void:
 	if is_open or garage.ride() or life.is_down:
 		return
 	_car = null
@@ -62,8 +64,9 @@ func open_hero() -> void:
 	_far = 3.6
 	_turn = 0.25
 	_panel.word = "WEAR"
-	_panel.price = Callable()
-	_panel.money = Callable()
+	_panel.closed = "" if is_shop else "ONLY IN THE CLOTHES SHOP"
+	_panel.price = HeroLook.price
+	_panel.money = func() -> int: return life.money
 	_panel.fill("Your character", HeroLook.KEYS, HeroLook.TITLES, HeroLook, _was)
 	_open()
 
@@ -77,6 +80,7 @@ func open_house(house: OwnHouse, is_new: bool) -> void:
 	_was = house.style.duplicate()
 	_far = 25.0
 	_turn = 0.5
+	_panel.closed = ""
 	_panel.word = "BUY" if is_new else "BUILD"
 	_panel.price = func(was: Dictionary, now: Dictionary) -> int: return Estate.price(was, now, is_new)
 	_panel.money = func() -> int: return life.money
@@ -155,6 +159,11 @@ func _done(now: Dictionary) -> void:
 		else:
 			CarTuning.apply(_car, _was)
 	else:
+		if now and HeroLook.price(_was, now):
+			if _panel.closed or not life.pay(HeroLook.price(_was, now)):
+				now = {}
+			else:
+				HeroLook.buy(now)
 		if now:
 			HeroLook.save(now)
 		HeroLook.apply(hero.model, now if now else _was)

@@ -143,6 +143,7 @@ big bridge, and a jungle with a village and a bandit camp. MAP > "World" shows a
 - `world/lands/` - `Lands` holds the ground of the east; reach it through `terrain.lands`. Regions are loaded when they come near.
 - `tools/build_lands.py` makes the ground, roads and plants, `tools/build_places.py` the airport and the places in the jungle,
   `tools/import_lands.py` turns the downloaded cities and the tunnel into game regions.
+- `tools/fix_lands.py` repairs what is wrong in the downloaded models (closed gate, open bridge ends).
 - `tests/test_lands.gd` travels through it.
 
 ## Weapons, health, money and people
@@ -229,6 +230,28 @@ What is expensive is worked out beforehand and only shown on the phone:
 - The OpenGL renderer calculates in another colour space: shaders use `world/color_space.gdshaderinc`.
 
 After changing the land or plants, run `tools/build_world.py`, then `tools/bake_world.gd` (see the top of the files).
+
+## Shops, phone, work and riding together
+
+**Step 16**
+
+| Input | Keyboard | Touch |
+|---|---|---|
+| Phone | T | the phone in the upper corner |
+| Dances and gestures | N | the dancer beside it |
+| Get into a friend's car, and out | E | GET IN / OUT |
+
+- `shops/` - four rows of shops (`bazaar_sites.gd` says where): dance studio, fashion, mobile store, pizza. `Goods` keeps what
+  was bought and has the list of phones; prices of dances are in `characters/hero/emotes.gd`, of clothes in `PRICES` in `hero_look.gd`.
+- `characters/hero/emotes.bin` holds 21 motion-captured clips, made by `tools/build_hero.py --emotes`. A clip becomes an animation
+  when somebody first needs it.
+- `jobs/jobs.gd` - ten kinds of work, all described as a list of stops. A new one needs an entry in `KINDS` and a few lines in `_plan()`.
+- `ui/phone.gd` - calls, jobs, help (mechanic, doctor, lawyer, taxi), bank with a daily present and money for friends, camera, map.
+- `net/calls.gd` - calls between friends with their voices, 4 KB a second while somebody speaks. Android asks for the
+  microphone at the first call; without it one can still listen.
+- Four in a car: the driver's device gives out the seats (`Party.riders`); those beside him send only whose car they sit in.
+  All players need the same version of the game.
+- `tests/test_shops.gd` tries the shops and the phone, with `-- jobs` every kind of work; `tests/test_party.gd` calls and rides along.
 
 ## Graphics quality
 

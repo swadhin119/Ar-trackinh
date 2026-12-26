@@ -16,6 +16,9 @@ var hero: Hero
 var car: Car
 var driving := false
 var flying := false
+## Whose car he sits in (0: nobody's) and on which seat.
+var host := 0
+var seat := 0
 var helicopter: Helicopter  # the only one there is
 var plane: Airplane  # the one he flies
 var late := LATE
@@ -60,7 +63,21 @@ func place() -> Vector3:
 		return plane.global_position
 	if flying and helicopter:
 		return helicopter.global_position
+	var with := ride_with()
+	if with:
+		return with.global_position
 	return car.global_position if driving and car else hero.global_position
+
+
+## The car that somebody else drives and he sits in, or null.
+func ride_with() -> Car:
+	if host == 0:
+		return null
+	var party: Party = get_parent()
+	if host == multiplayer.get_unique_id():
+		return party.garage.driven
+	var friend: Friend = party.friends.get(host)
+	return friend.car if friend and friend.driving else null
 
 
 func is_here() -> bool:
@@ -106,11 +123,13 @@ func _physics_process(delta: float) -> void:
 	var t := clampf((now - a.time) / maxf(b.time - a.time, 0.001), 0.0, 1.0 + 0.2 / maxf(b.time - a.time, 0.001)) if a != b else 1.0
 	driving = b.driving and b.has_car
 	_show_helicopter(a, b, t, delta)
-	hero.visible = not driving and not flying
+	host = b.host
+	seat = b.seat
+	hero.visible = not driving and not flying and host == 0
 	if a.place.distance_to(b.place) > JUMP:
 		t = 1.0
 	var before := hero.global_position
-	hero.pose(a.place.lerp(b.place, t), lerp_angle(a.yaw, b.yaw, minf(t, 1.0)), lerpf(a.speed, b.speed, minf(t, 1.0)), b.lean, &"die" if b.fallen else Moment.STATES[b.state], delta)
+	hero.pose(a.place.lerp(b.place, t), lerp_angle(a.yaw, b.yaw, minf(t, 1.0)), lerpf(a.speed, b.speed, minf(t, 1.0)), b.lean, &"die" if b.fallen else Moment.STATES[b.state], delta, Emotes.ALL[b.emote].id if b.emote >= 0 and not b.fallen else "")
 	hero.arms.show_as(b.weapon if not b.fallen else -1, b.aiming, clampf(b.pitch, -1.2, 1.2), delta)
 	if before.distance_to(hero.global_position) > JUMP:
 		hero.reset_physics_interpolation()
@@ -126,7 +145,8 @@ func _physics_process(delta: float) -> void:
 			if jumped:
 				car.reset_physics_interpolation()
 	_label.visible = true
-	_label.global_position = place() + Vector3.UP * (5.0 if flying else ((car.model.size.y + 0.7) if driving and car else 2.15))
+	var with := ride_with()
+	_label.global_position = place() + Vector3.UP * (5.0 if flying else ((with.model.size.y + 0.7 + 0.45 * seat) if with else ((car.model.size.y + 0.7) if driving and car else 2.15)))
 
 
 ## While he flies it, the helicopter goes where he says.

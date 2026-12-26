@@ -71,6 +71,12 @@
 [ext_resource type="Script" path="res://police/wanted.gd" id="wanted"]
 [ext_resource type="Script" path="res://ui/hud.gd" id="hud"]
 [ext_resource type="Script" path="res://ui/shop_menu.gd" id="shop"]
+[ext_resource type="Script" path="res://shops/bazaar.gd" id="bazaar"]
+[ext_resource type="Script" path="res://shops/counter.gd" id="counter"]
+[ext_resource type="Script" path="res://jobs/jobs.gd" id="jobs"]
+[ext_resource type="Script" path="res://net/calls.gd" id="calls"]
+[ext_resource type="Script" path="res://ui/phone.gd" id="phone"]
+[ext_resource type="Script" path="res://ui/emote_menu.gd" id="emote_menu"]
 
 [sub_resource type="ShaderMaterial" id="sky_mat"]
 shader = ExtResource("sky_sh")
@@ -613,6 +619,20 @@ hero = NodePath("../Hero")
 garage = NodePath("../Garage")
 life = NodePath("../Life")
 
+[node name="Bazaar" type="Node3D" parent="."]
+script = ExtResource("bazaar")
+
+[node name="Jobs" type="Node3D" parent="." node_paths=PackedStringArray("hero", "garage", "life", "crowd")]
+script = ExtResource("jobs")
+hero = NodePath("../Hero")
+garage = NodePath("../Garage")
+life = NodePath("../Life")
+crowd = NodePath("../Crowd")
+
+[node name="Counter" type="CanvasLayer" parent="." node_paths=PackedStringArray("life")]
+script = ExtResource("counter")
+life = NodePath("../Life")
+
 [node name="Offers" type="CanvasLayer" parent="."]
 script = ExtResource("offers")
 
@@ -621,6 +641,12 @@ script = ExtResource("party")
 hero = NodePath("../Hero")
 garage = NodePath("../Garage")
 traffic = NodePath("../Traffic")
+
+[node name="Calls" type="Node" parent="." node_paths=PackedStringArray("party", "hero", "garage")]
+script = ExtResource("calls")
+party = NodePath("../Party")
+hero = NodePath("../Hero")
+garage = NodePath("../Garage")
 
 [node name="CarMenu" type="CanvasLayer" parent="." node_paths=PackedStringArray("garage")]
 script = ExtResource("car_menu")
@@ -643,3 +669,18 @@ crowd = NodePath("../Crowd")
 script = ExtResource("surroundings")
 hero = NodePath("../Hero")
 garage = NodePath("../Garage")
+
+[node name="Phone" type="CanvasLayer" parent="." node_paths=PackedStringArray("hero", "garage", "life", "party", "calls", "jobs")]
+script = ExtResource("phone")
+hero = NodePath("../Hero")
+garage = NodePath("../Garage")
+life = NodePath("../Life")
+party = NodePath("../Party")
+calls = NodePath("../Calls")
+jobs = NodePath("../Jobs")
+
+[node name="EmoteMenu" type="CanvasLayer" parent="." node_paths=PackedStringArray("hero", "garage", "life")]
+script = ExtResource("emote_menu")
+hero = NodePath("../Hero")
+garage = NodePath("../Garage")
+life = NodePath("../Life")

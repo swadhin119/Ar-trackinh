@@ -7,9 +7,10 @@ extends Node
 signal changed
 signal message(text: String)
 
-const VERSION := 8  # raise it whenever the messages below change
+const VERSION := 9  # raise it whenever the messages below change
 const PORT := 24565
 const MAX_PLAYERS := 6
+const GIFT_MOST := 100000  # Rs
 const MOMENTS_PER_SECOND := 15.0
 const TRAFFIC_PER_SECOND := 10.0
 const JOIN_SECONDS := 9.0
@@ -34,6 +35,8 @@ var own_server := ""
 var code := ""
 ## Peer id -> Friend
 var friends := {}
+## Those who sit in the car that this player drives: peer id -> seat
+var riders := {}
 
 var _estate: Estate
 var finder := Finder.new()
@@ -271,6 +274,9 @@ func _end(text: String) -> void:
 	if multiplayer.multiplayer_peer:
 		multiplayer.multiplayer_peer.close()
 	multiplayer.multiplayer_peer = OfflineMultiplayerPeer.new()
+	riders.clear()
+	if garage.host:
+		garage.leave()
 	for friend: Friend in friends.values():
 		friend.queue_free()
 		if _estate:
@@ -298,7 +304,10 @@ func _peer_came(id: int) -> void:
 
 
 func _peer_left(id: int) -> void:
+	riders.erase(id)
 	if friends.has(id):
+		if garage.host == friends[id]:
+			garage.leave()
 		message.emit("%s has left." % friends[id].title)
 		friends[id].queue_free()
 		if _estate:
@@ -445,6 +454,8 @@ func _physics_process(delta: float) -> void:
 		return
 	_watch_car()
 	_watch_helicopter()
+	if garage.driven == null:
+		riders.clear()
 	if friends.is_empty():
 		return
 	_since_moment += delta
@@ -480,6 +491,10 @@ func _moment_now() -> Moment:
 	moment.weapon = hero.arms.current
 	moment.aiming = hero.arms.is_raised()
 	moment.pitch = hero.view_pitch()
+	moment.emote = Emotes.find(hero.emote) if hero.emote else -1
+	if garage.host:
+		moment.host = garage.host.peer
+		moment.seat = garage.seat
 	if is_instance_valid(_my_car):
 		moment.has_car = true
 		moment.car = _my_car.global_transform
@@ -526,6 +541,67 @@ func _launch(is_grenade: bool, from: Vector3, velocity: Vector3, radius: float, 
 		_combat.throw_grenade(from, velocity, friend, 0.0)
 	else:
 		_combat.launch("rocket", from, velocity, friend, 0.0, clampf(radius, 1.0, 9.0), clampf(pull, 0.0, 1.0))
+
+
+# ---------------------------------------------------------------- four in a car
+
+## Asks a friend who drives whether there is room.
+func ask_for_seat(friend: Friend) -> void:
+	_wants_seat.rpc_id(friend.peer)
+
+
+func give_seat_back(friend: Friend) -> void:
+	if Session.online and friends.has(friend.peer):
+		_gets_out.rpc_id(friend.peer)
+
+
+@rpc("any_peer", "reliable")
+func _wants_seat() -> void:
+	var id := multiplayer.get_remote_sender_id()
+	if not friends.has(id):
+		return
+	var free := 0
+	if garage.driven and absf(garage.driven.speed) < Garage.SLOW:
+		for number in range(Moment.SEATS, 0, -1):
+			if not number in riders.values() or riders.get(id, 0) == number:
+				free = number
+	if free and not riders.has(id):
+		riders[id] = free
+		message.emit("%s is in your car." % friends[id].title)
+	_seat.rpc_id(id, riders.get(id, 0))
+
+
+@rpc("any_peer", "reliable")
+func _seat(number: int) -> void:
+	var friend: Friend = friends.get(multiplayer.get_remote_sender_id())
+	if friend == null:
+		return
+	if number < 1 or number > Moment.SEATS:
+		message.emit("There is no room in this car." if friend.driving else "Nobody drives this car.")
+	elif not garage.sit_with(friend, number):
+		give_seat_back(friend)
+
+
+@rpc("any_peer", "reliable")
+func _gets_out() -> void:
+	riders.erase(multiplayer.get_remote_sender_id())
+
+
+## Money for a friend.
+func send_money(friend: Friend, amount: int) -> bool:
+	var life: Life = get_tree().get_first_node_in_group(&"life")
+	if amount < 1 or amount > GIFT_MOST or not friends.has(friend.peer) or not life.pay(amount):
+		return false
+	_money.rpc_id(friend.peer, amount)
+	message.emit("You sent Rs %d to %s." % [amount, friend.title])
+	return true
+
+
+@rpc("any_peer", "reliable")
+func _money(amount: int) -> void:
+	var friend: Friend = friends.get(multiplayer.get_remote_sender_id())
+	if friend and amount > 0 and amount <= GIFT_MOST:
+		(get_tree().get_first_node_in_group(&"life") as Life).earn(amount, "%s sent you Rs %d!" % [friend.title, amount])
 
 
 @rpc("any_peer", "reliable")

@@ -244,6 +244,12 @@ func _try_arrest(delta: float) -> void:
 		_finish(false)
 
 
+## Somebody has talked to them: they stop looking for him.
+func forget() -> void:
+	if stars > 0:
+		_finish(true)
+
+
 func _finish(escaped: bool) -> void:
 	stars = 0
 	points = 0.0

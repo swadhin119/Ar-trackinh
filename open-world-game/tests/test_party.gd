@@ -45,6 +45,24 @@ func _until(done: Callable, seconds: float) -> bool:
 	return done.call()
 
 
+## A tone instead of a voice, as if it came from the microphone.
+func _speak(calls: Node, seconds: float) -> void:
+	calls.has_mic = false
+	calls._retry = 1000.0
+	var end := Time.get_ticks_msec() + seconds * 1000.0
+	var last := Time.get_ticks_usec()
+	var phase := 0.0
+	while Time.get_ticks_msec() < end and calls.state == 3:
+		await process_frame
+		var now := Time.get_ticks_usec()
+		var frames := PackedVector2Array()
+		for i in int((now - last) * 0.048):
+			phase += TAU * 440.0 / 48000.0
+			frames.append(Vector2.ONE * sin(phase) * 0.4)
+		last = now
+		calls.take(frames, 48000.0)
+
+
 func _open() -> void:
 	home = load("res://world/home.tscn").instantiate()
 	root.add_child(home)
@@ -116,6 +134,29 @@ func _guest(report: String) -> void:
 	Input.action_release(&"jump")
 	tell.call("parked", garage.driven.global_position)
 	garage.leave()
+	# He dances, is called, answers and speaks, then sits in the host's car.
+	await _until(func() -> bool: return FileAccess.file_exists(report + ".go7"), 25.0)
+	hero.perform("macarena")
+	var calls: Node = home.get_node(^"Calls")
+	tell.call("rings", await _until(func() -> bool: return calls.state == 2, 20.0) and calls.name_of_other() == "Host")
+	hero.perform("")
+	calls.answer()
+	await _speak(calls, 2.5)
+	tell.call("heard", calls.got_packets)
+	tell.call("hung_up", await _until(func() -> bool: return calls.state == 0, 15.0))
+	var life: Node = home.get_node(^"Life")
+	tell.call("money", await _until(func() -> bool: return life.money >= 777, 10.0))
+	await _until(func() -> bool: return FileAccess.file_exists(report + ".go8"), 25.0)
+	var host_friend: Node3D = party.friends.values()[0]
+	await _until(func() -> bool: return host_friend.driving, 5.0)
+	hero.stand_up(host_friend.car.global_position + host_friend.car.global_basis.x * 2.0 + Vector3.UP * 0.3, 0.0)
+	tell.call("in_reach", await _until(func() -> bool: return garage.friend_in_reach() == host_friend, 5.0))
+	garage.use()
+	tell.call("sits", await _until(func() -> bool: return garage.host == host_friend and garage.ride() == host_friend.car and not hero.model.visible, 5.0) and host_friend.car.is_ancestor_of(get_root().get_camera_3d()))
+	await _until(func() -> bool: return FileAccess.file_exists(report + ".go9"), 25.0)
+	tell.call("came_along", hero.global_position)
+	tell.call("put_out", await _until(func() -> bool: return garage.host == null and hero.model.visible, 10.0))
+	await _until(func() -> bool: return FileAccess.file_exists(report + ".go10"), 10.0)
 	# In the helicopter.
 	var heli: RigidBody3D = get_first_node_in_group(&"helicopters")
 	garage.fly(heli)
@@ -180,6 +221,11 @@ func _host() -> void:
 	moment.pitch = 0.4
 	moment.fallen = true
 	var back := Moment.unpack(moment.pack())
+	moment.host = 1234567890
+	moment.seat = 2
+	moment.emote = 5
+	back = Moment.unpack(moment.pack())
+	_check(back.host == 1234567890 and back.seat == 2 and back.emote == 5, "whose car he sits in and what he dances too")
 	_check(back.weapon == 3 and back.aiming and back.fallen and absf(back.pitch - 0.4) < 0.01, "the weapon in his hands is sent along")
 	_check(back != null and back.car.is_equal_approx(moment.car) or back.car.origin.distance_to(moment.car.origin) < 0.01, "a moment survives packing")
 	moment.flying = true
@@ -274,6 +320,46 @@ func _host() -> void:
 	await _until(func() -> bool: return friend.car.global_position.distance_to(parked) < 0.3 and not friend.driving, 3.0)
 	_check(friend.car.global_position.distance_to(parked) < 0.3 and not friend.driving, "his car stays where he left it (%.2f m, driving %s)" % [friend.car.global_position.distance_to(parked), friend.driving])
 	_check(garage.car_in_reach() != friend.car, "nobody else can take it")
+	go.call(7)
+	_check(await _until(func() -> bool: return friend.hero.emote == "macarena", 10.0), "he is seen dancing")
+	var calls: Node = home.get_node(^"Calls")
+	_check(calls.call_friend(friend.peer) and calls.state == 1, "the host calls him")
+	_check(not calls.call_friend(friend.peer), "one call at a time")
+	_check(await _until(func() -> bool: return calls.state == 3, 15.0), "he answers")
+	await _speak(calls, 2.5)
+	_check(calls.got_packets > 25, "his voice arrives (%d packets)" % calls.got_packets)
+	_check(await _until(func() -> bool: return told.call("heard") != null, 5.0) and told.call("heard") > 25 and told.call("rings") == true, "and he heard the host (%s packets)" % told.call("heard"))
+	calls.hang_up()
+	_check(await _until(func() -> bool: return told.call("hung_up") == true, 5.0), "hanging up ends it for both")
+	var life: Node = home.get_node(^"Life")
+	life.money = 1000
+	_check(party.send_money(friend, 777) and life.money == 223 and not party.send_money(friend, 5000), "money can be sent, as much as one has")
+	_check(await _until(func() -> bool: return told.call("money") == true, 5.0), "and arrives")
+	garage.bring(garage.list()[0])
+	await _until(func() -> bool: return garage.cars.has(garage.list()[0]), 25.0)
+	var mine: Node3D = garage.cars[garage.list()[0]]
+	garage.enter(mine)
+	await _until(func() -> bool: return false, 0.6)
+	go.call(8)
+	_check(await _until(func() -> bool: return friend.host == multiplayer_id(), 15.0) and party.riders.size() == 1, "he sits in the host's car")
+	_check(await _until(func() -> bool: return told.call("sits") == true, 5.0) and told.call("in_reach") == true and not friend.hero.visible and friend.ride_with() == mine, "and looks out of it")
+	for id in 2:
+		party.riders[1000 + id] = 2 + id
+	_check(party.riders.size() == 3, "three beside the driver")
+	Input.action_press(&"move_forward")
+	await _until(func() -> bool: return mine.speed > 6.0, 6.0)
+	Input.action_release(&"move_forward")
+	Input.action_press(&"jump")
+	await _until(func() -> bool: return mine.speed < 0.1, 6.0)
+	await _until(func() -> bool: return false, 0.6)
+	Input.action_release(&"jump")
+	go.call(9)
+	_check(await _until(func() -> bool: return told.call("came_along") != null, 5.0) and mine.global_position.distance_to(told.call("came_along")) < 0.6, "he goes where the car goes")
+	garage.leave()
+	_check(await _until(func() -> bool: return told.call("put_out") == true and friend.host == 0, 10.0) and party.riders.is_empty(), "when the driver gets out, so does he")
+	await _until(func() -> bool: return friend.hero.visible, 3.0)
+	_check(friend.hero.visible and friend.hero.global_position.distance_to(mine.global_position) < 7.0, "and stands beside the car")
+	go.call(10)
 	var heli: RigidBody3D = get_first_node_in_group(&"helicopters")
 	_check(await _until(func() -> bool: return told.call("flying") == true and friend.flying and heli.global_position.y > MilitaryBase.helipad().y + 8.0, 20.0), "he is seen flying the helicopter (%.0f m up)" % (heli.global_position.y - MilitaryBase.helipad().y))
 	_check(heli.puppet and heli.rotor > 0.9 and not friend.hero.visible, "with its rotor turning")
@@ -314,6 +400,10 @@ func _host() -> void:
 	_check(told.call("no_house") == true, "and without the host's house")
 	_check(int(told.call("own_traffic")) > 0, "with traffic of his own")
 	_finish(guest, dir)
+
+
+func multiplayer_id() -> int:
+	return party.multiplayer.get_unique_id()
 
 
 func _finish(guest: int, dir: String) -> void:

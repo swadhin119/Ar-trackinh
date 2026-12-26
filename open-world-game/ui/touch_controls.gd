@@ -22,13 +22,13 @@ const TOP := 250.0  # the map is above this
 ## Buttons between which a finger may slide without being lifted.
 const PEDALS: Array[StringName] = [&"GAS", &"BRAKE", &"LEFT", &"RIGHT"]
 const ICONS := {&"FIRE": "fire", &"FIRE 2": "fire", &"AIM": "aim", &"RELOAD": "reload", &"BOMB": "grenade", &"JUMP": "jump", &"RUN": "run", &"GUN": "gun",
-		&"DRIVE": "drive", &"FLY": "fly", &"OUT": "out", &"GAS": "gas", &"BRAKE": "brake", &"DRIFT": "drift", &"HORN": "horn", &"LEFT": "left", &"RIGHT": "right",
+		&"DRIVE": "drive", &"FLY": "fly", &"RIDE": "friends", &"OUT": "out", &"GAS": "gas", &"BRAKE": "brake", &"DRIFT": "drift", &"HORN": "horn", &"LEFT": "left", &"RIGHT": "right",
 		&"UP": "up", &"DOWN": "down", &"PWR+": "up", &"PWR-": "down", &"TURN L": "turn_l", &"TURN R": "turn_r"}
 ## Drawn below the picture where that alone does not say enough.
-const WORDS := {&"DRIVE": "DRIVE", &"FLY": "FLY", &"PWR+": "POWER", &"PWR-": "POWER"}
+const WORDS := {&"DRIVE": "DRIVE", &"FLY": "FLY", &"RIDE": "GET IN", &"PWR+": "POWER", &"PWR-": "POWER"}
 
 ## These take the place of others, so they are moved with them.
-const SAME_PLACE := {&"FLY": &"DRIVE", &"PWR+": &"UP", &"PWR-": &"DOWN"}
+const SAME_PLACE := {&"RIDE": &"DRIVE", &"FLY": &"DRIVE", &"PWR+": &"UP", &"PWR-": &"DOWN"}
 
 static var _pictures := {}
 
@@ -46,7 +46,7 @@ var _look_fingers := {}  # finger -> position
 var _held := {}
 var _running := false
 var _was_reading := false
-## What the buttons were last drawn for: "walk", "near" (a car or helicopter), "car" or "fly".
+## What the buttons were last drawn for: "walk", "near" (a car or helicopter), "car", "fly" or "guest" (in a friend's car).
 var _mode := "walk"
 var _arms: HeroArms
 var _offers: Offers
@@ -86,7 +86,7 @@ func _process(delta: float) -> void:
 	if garage == null:
 		garage = get_tree().get_first_node_in_group(&"garage")
 	if garage:
-		mode = "car" if garage.driven else ("fly" if garage.flown else ("near" if garage.car_in_reach() or garage.aircraft_in_reach() else "walk"))
+		mode = "guest" if garage.host else "car" if garage.driven else ("fly" if garage.flown else ("near" if garage.car_in_reach() or garage.aircraft_in_reach() or garage.friend_in_reach() else "walk"))
 	if _arms == null and hero:
 		_arms = hero.arms
 		_offers = get_tree().get_first_node_in_group(&"offers")
@@ -98,7 +98,7 @@ func _process(delta: float) -> void:
 			_set_aiming(false)
 		queue_redraw()
 	if mode != _mode:
-		if mode in ["car", "fly"] or _mode in ["car", "fly"]:
+		if mode in ["car", "fly", "guest"] or _mode in ["car", "fly", "guest"]:
 			_release_all()
 		_mode = mode
 		queue_redraw()
@@ -144,6 +144,8 @@ func _usual_buttons() -> Dictionary:
 			&"HORN": {at = size - Vector2(92, 320), radius = 42.0},
 			&"OUT": {at = size - Vector2(92, 425), radius = 42.0},
 		}.merged(steer))
+	if mode == "guest":
+		return {&"OUT": {at = size - Vector2(92, 425), radius = 42.0}}
 	if mode == "fly":
 		var plane := not _editing and garage != null and garage.flown is Airplane
 		return _with_fire(Vector2(400, 275), {
@@ -169,7 +171,7 @@ func _usual_buttons() -> Dictionary:
 	if _extra[2]:
 		buttons[StringName(_extra[2])] = {at = size - Vector2(480, 215), radius = 50.0}
 	if mode == "near" or _editing:
-		buttons[&"FLY" if not _editing and garage.aircraft_in_reach() else &"DRIVE"] = {at = size - (Vector2(350, 300) if armed else Vector2(230, 250)), radius = 60.0}
+		buttons[&"DRIVE" if _editing or not (garage.aircraft_in_reach() or garage.friend_in_reach()) else (&"RIDE" if garage.friend_in_reach() else &"FLY")] = {at = size - (Vector2(350, 300) if armed else Vector2(230, 250)), radius = 60.0}
 	return buttons
 
 
@@ -235,7 +237,7 @@ func _touch_down(finger: int, pos: Vector2) -> void:
 		_press(hit, finger)
 		if hit in [&"FIRE", &"FIRE 2"]:
 			_look_fingers[finger] = pos
-	elif pos.x < size.x * 0.42 and pos.y > TOP and _stick_finger < 0 and (_mode != "car" or ControlSettings.value(&"steering") == ControlSettings.WHEEL):
+	elif pos.x < size.x * 0.42 and pos.y > TOP and _stick_finger < 0 and _mode != "guest" and (_mode != "car" or ControlSettings.value(&"steering") == ControlSettings.WHEEL):
 		_locked = false
 		_stick_finger = finger
 		_stick_center = pos
@@ -257,7 +259,7 @@ func _press(name: StringName, finger: int) -> void:
 	match name:
 		&"RUN":
 			_set_running(not _running)
-		&"DRIVE", &"FLY", &"OUT":
+		&"DRIVE", &"FLY", &"RIDE", &"OUT":
 			garage.use()
 		&"GUN":
 			if _arms.is_free():
@@ -452,7 +454,7 @@ func _draw() -> void:
 			draw_set_transform(_wheel_rest(), _wheel)
 			_picture("wheel", Vector2.ZERO, WHEEL_RADIUS + 15.0, opacity if _stick_finger >= 0 or _editing else opacity * 0.8)
 			draw_set_transform(Vector2.ZERO)
-	else:
+	elif mode != "guest":
 		_draw_stick(opacity)
 	var buttons := _buttons()
 	for name: StringName in buttons:

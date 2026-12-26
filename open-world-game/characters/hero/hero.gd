@@ -36,6 +36,8 @@ var fallen := false
 var arms := HeroArms.new()
 ## Hanging on a parachute.
 var gliding := false
+## What he dances or shows just now (see Emotes), or "".
+var emote := ""
 
 @onready var model: Node3D = $Model
 @onready var camera_pivot: Node3D = $CameraPivot
@@ -44,6 +46,11 @@ var gliding := false
 
 var _anim := AnimationTree.new()
 var _parachute: MeshInstance3D
+var _emote_left := 0.0
+var _emote_slot := 0
+var _clips: Array[AnimationNodeAnimation] = []
+var _player: AnimationPlayer
+var _handset: Node3D
 var _glided := 0.0
 var _state := &"ground"
 var _land_time := 0.0
@@ -102,6 +109,13 @@ func look(angles: Vector2) -> void:
 	_pitch = clampf(_pitch - angles.y, -1.2, 0.9)
 
 
+## Turns the camera so that one sees him from the front, for trying things on.
+func show_front() -> void:
+	_yaw = model.rotation.y - 0.45
+	_pitch = -0.05
+	_zoom = clampf(3.6, min_zoom, max_zoom)
+
+
 ## Multiplies the camera distance.
 func zoom(factor: float) -> void:
 	_zoom = clampf(_zoom * factor, min_zoom, max_zoom)
@@ -130,9 +144,51 @@ func face(direction: Vector3) -> void:
 	model.rotation.y = atan2(direction.x, direction.z)
 
 
+## Starts a dance or gesture; "" ends it. Walking ends it too.
+func perform(id: String) -> void:
+	if id and (fallen or gliding or not model.visible or not puppet and not is_on_floor() or Emotes.find(id) < 0):
+		return
+	emote = id
+	if id.is_empty():
+		_travel(&"ground")
+	else:
+		_emote_left = INF if Emotes.goes_round(id) else Emotes.seconds(id)
+		_emote_slot = 1 - _emote_slot
+		_clips[_emote_slot].animation = Emotes.clip(id, _player)
+		_travel(&"emote%d" % _emote_slot)
+	if id == "phone" and _handset == null:
+		_handset = _make_handset()
+	if _handset:
+		_handset.visible = id == "phone"
+
+
+## He bought another one.
+func new_phone() -> void:
+	if _handset:
+		_handset.get_parent().remove_child(_handset)
+		_handset.queue_free()
+		_handset = null
+
+
+func _make_handset() -> Node3D:
+	var hand := BoneAttachment3D.new()
+	hand.bone_name = "LeftHand"
+	_skeleton.add_child(hand)
+	var phone := MeshInstance3D.new()
+	phone.mesh = BoxMesh.new()
+	phone.mesh.size = Vector3(0.012, 0.15, 0.072)
+	phone.mesh.material = StandardMaterial3D.new()
+	phone.mesh.material.albedo_color = Goods.my_phone().body if not puppet else Goods.PHONES[1].body
+	phone.position = Vector3(0.0, 0.09, 0.03)
+	phone.visibility_range_end = 40.0
+	hand.add_child(phone)
+	return hand
+
+
 ## All strength is gone.
 func fall_down() -> void:
 	_close_parachute()
+	perform("")
 	fallen = true
 	velocity = Vector3.ZERO
 	_travel(&"die")
@@ -190,6 +246,7 @@ func get_up(where: Vector3) -> void:
 ## Disappears into a car or the helicopter, which takes over camera and controls and carries the hero along.
 func sit_in(_vehicle: Node3D) -> void:
 	_close_parachute()
+	perform("")
 	_set_present(false)
 
 
@@ -217,14 +274,17 @@ func _become_puppet() -> void:
 
 
 ## Shows a puppet the way his player sent it.
-func pose(there: Vector3, yaw: float, speed: float, lean: float, shown: StringName, delta: float) -> void:
+func pose(there: Vector3, yaw: float, speed: float, lean: float, shown: StringName, delta: float, dance := "") -> void:
 	velocity = (there - global_position) / delta
 	global_position = there
 	model.visible = visible
 	model.rotation = Vector3(0.0, yaw, lean)
 	if visible:
 		_show_gait(speed, delta)
-		_travel(shown)
+		if dance != emote:
+			perform(dance)
+		if emote.is_empty():
+			_travel(shown)
 
 
 ## What pose() of the others needs.
@@ -334,6 +394,11 @@ func _animate(delta: float, fall_speed: float) -> void:
 	_show_gait(speed, delta, _backwards)
 	if fallen:
 		return
+	if emote:
+		_emote_left -= delta
+		if speed < 0.6 and is_on_floor() and _emote_left > 0.0 and not arms.is_raised():
+			return
+		perform("")
 
 	_land_time = maxf(_land_time - delta, 0.0)
 	if is_on_floor():
@@ -392,9 +457,9 @@ func _build_animation_tree() -> void:
 	var state := AnimationNodeTransition.new()
 	state.xfade_time = 0.16
 	# Not add_input(): that leaves the node without an initial state, and nothing would play.
-	state.input_count = 5
-	for i in 5:
-		state.set_input_name(i, ["ground", "jump", "fall", "land", "die"][i])
+	state.input_count = 7
+	for i in 7:
+		state.set_input_name(i, ["ground", "jump", "fall", "land", "die", "emote0", "emote1"][i])
 	state.set_input_reset(0, false)
 
 	tree.add_node(&"gait", gait)
@@ -420,8 +485,15 @@ func _build_animation_tree() -> void:
 		tree.add_node(clip_name, clip.call(anim))
 		tree.connect_node(&"state", index, clip_name)
 		index += 1
+	for slot in 2:
+		var dance: AnimationNodeAnimation = clip.call(&"land")
+		_clips.append(dance)
+		tree.add_node(StringName("emote%d_clip" % slot), dance)
+		tree.connect_node(&"state", index + slot, StringName("emote%d_clip" % slot))
 	tree.connect_node(&"output", 0, &"state")
 
+	_player = model.get_node(^"AnimationPlayer")
+	Emotes.teach(_player)
 	_anim.name = "AnimationTree"
 	_anim.tree_root = tree
 	_anim.callback_mode_process = AnimationMixer.ANIMATION_CALLBACK_MODE_PROCESS_PHYSICS

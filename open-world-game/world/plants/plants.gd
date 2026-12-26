@@ -145,6 +145,8 @@ static func _is_cleared(x: float, z: float) -> bool:
 	for bank in BankSites.PLACES:
 		if absf(bank.at.x - x) < 17.0 and absf(bank.at.y - z) < 17.0:
 			return true
+	if BazaarSites.covers(x, z):
+		return true
 	for spot in clearings:
 		if Vector2(spot.x - x, spot.y - z).length_squared() < spot.z * spot.z:
 			return true

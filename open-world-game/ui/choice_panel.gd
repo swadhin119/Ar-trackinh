@@ -16,6 +16,8 @@ var price := Callable()
 ## () -> Rs
 var money := Callable()
 var word := "SAVE"
+## If set, nothing can be bought here, and this tells where.
+var closed := ""
 
 var _title := Label.new()
 var _purse := Label.new()
@@ -125,7 +127,9 @@ func refresh() -> void:
 	var purse: int = money.call() if money.is_valid() else 0
 	_purse.text = "Rs %d" % purse if money.is_valid() else ""
 	_accept.text = "%s   Rs %d" % [word, cost] if cost else word
-	_accept.disabled = cost > purse
+	_accept.disabled = cost > purse or cost > 0 and closed != ""
+	if cost and closed:
+		_accept.text = closed
 
 
 func _take() -> void:

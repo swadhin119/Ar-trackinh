@@ -8,6 +8,7 @@ Inputs (not in this repo, see ../CREDITS.md for where they come from):
 Run:  pip install bpy pillow numpy
       python3 tools/build_hero.py --mh ... --data ... --cmu ...
 With  --wardrobe  it makes only the hero's other clothes and hair.
+With  --emotes  it makes only the dances and gestures: characters/hero/emotes.bin, read by characters/hero/emotes.gd.
 With  --person NAME  it makes one of the people of tools/people.py instead: characters/people/NAME.glb and .png.
 
 MakeHuman and BVH space are both Y up, facing +Z, character's left = +X. All maths
@@ -22,6 +23,7 @@ for a in ("mh", "data", "cmu"):
     ap.add_argument("--" + a, required=True)
 ap.add_argument("--person", help="one of tools/people.py instead of the hero")
 ap.add_argument("--wardrobe", action="store_true", help="other clothes and hair for the hero: characters/hero/wardrobe/*.glb")
+ap.add_argument("--emotes", action="store_true", help="dances and gestures: characters/hero/emotes.bin")
 args = ap.parse_args()
 HERE = os.path.dirname(os.path.abspath(__file__))
 OUT = os.path.join(HERE, "..", "characters", "hero")
@@ -320,6 +322,42 @@ def stand(D, hips):
             D[k][i] = swing(full[k][i] @ (BONES[f][1] - BONES[k][1]), A + v * d - K) @ full[k][i]
         D[f] = np.repeat(flat[None], len(hips), 0); D[S + "Toes"] = D[f]
     return D, hips
+
+# name: clip, from, to (seconds), does it go round
+EMOTES = {
+    "wave": ("113_27", .2, 2.6, 0), "bow": ("111_02", .4, 3.4, 0), "shrug": ("141_21", .3, 2.1, 0), "laugh": ("13_14", 0, 6, 0), "backflip": ("87_04", .5, 1.75, 0),
+    "chicken": ("143_34", .1, 6.3, 1), "twist": ("141_12", .8, 4.2, 1), "macarena": ("143_35", .7, 9.8, 1), "charleston": ("93_03", .3, 3.4, 1), "hiphop": ("111_05", .3, 7.4, 1),
+    "robot": ("120_21", 8.7, 20, 1), "moonwalk": ("90_32", .4, 5.8, 1), "russian": ("90_30", 4.6, 9.8, 1), "salsa": ("60_01", 1, 17.5, 1), "bollywood": ("94_08", .5, 21, 1),
+    "bharatanatyam": ("94_03", .5, 26, 1), "breakdance": ("85_14", .6, 23.5, 1), "exercise": ("13_29", 1, 16, 1), "drums": ("79_18", .9, 5.6, 1), "sit": ("82_05", 1, 12, 1), "phone": ("80_25", 3.2, 6.7, 1)}
+if args.emotes:
+    import bpy
+    from mathutils import Matrix
+    bpy.ops.wm.read_factory_settings(use_empty=True)
+    bpy.ops.import_scene.gltf(filepath=os.path.join(OUT, "hero.glb"))
+    arm = [o for o in bpy.context.scene.objects if o.type == "ARMATURE"][0]
+    CC = np.array([[1, 0, 0], [0, 0, -1], [0, 1, 0]], float); REST = {b.name: CC.T @ np.array(b.matrix_local.to_3x3()) for b in arm.data.bones}
+    names = list(MAP); blob, about = b"", {}
+    for name, (clip, t0, t1, closed) in EMOTES.items():
+        D, h = retarget(clip); a, b = int(t0 * 120), min(int(t1 * 120), len(h) - 1); pad = 48 if closed else 0
+        f = D["Hips"][a:a + 60, :, 2].mean(0) if name != "phone" else D["Hips"][:, :, 2].mean(0); Y = rot("Y", np.array(-np.arctan2(f[0], f[2]))); D = {k: Y @ d for k, d in D.items()}; h = h @ Y.T
+        far = np.pad(h[:, [0, 2]], ((120, 120), (0, 0)), "edge"); c = np.cumsum(np.vstack([np.zeros(2), far]), 0); h[:, [0, 2]] -= (c[240:] - c[:-240])[:len(h)] / 240      # stays on the spot, but sways
+        h[:, [0, 2]] += HIP0[[0, 2]]
+        w = np.clip((np.arange(a, b) - (b - pad)) / max(pad, 1), 0, 1); w = w * w * (3 - 2 * w); j = np.clip(np.arange(a, b) - (b - a), 0, None)
+        if closed:                                       # the end runs into what comes before the start
+            D = {k: ortho(d[a:b] * (1 - w)[:, None, None] + d[j] * w[:, None, None]) for k, d in D.items()}; h = h[a:b] * (1 - w)[:, None] + h[j] * w[:, None]
+        else: D = {k: d[a:b] for k, d in D.items()}; h = h[a:b].copy()
+        n = round((b - a) / 120 * 15); D, h = resample(D, h, n, bool(closed)); low = np.minimum(sole(D, h).min(0), fk(D, h)[0]["Hips"][:, 1] - .1)
+        h[:, 1] -= np.percentile(low, 12); pos, full = fk(D, h); q = np.zeros((n, len(names), 4))
+        for i, bone in enumerate(names):
+            up = BONES[bone][0]
+            for k in range(n):
+                m = full[bone][k] @ REST[bone]
+                if up: m = (full[up][k] @ REST[up]).T @ m
+                r = Matrix(m.tolist()).to_quaternion(); q[k, i] = (r.x, r.y, r.z, r.w)
+                if k and q[k, i] @ q[k - 1, i] < 0: q[k, i] *= -1
+        about[name] = dict(at=len(blob), frames=n, loop=closed); blob += np.round(q * 32767).astype("<i2").tobytes() + h.astype("<f4").tobytes(); print(name, n / 15, "s", "height", h[:, 1].min().round(2), h[:, 1].max().round(2))
+    head = json.dumps(dict(rate=15, bones=names, clips=about)).encode()
+    open(os.path.join(OUT, "emotes.bin"), "wb").write(struct.pack("<I", len(head)) + head + blob); sys.exit()
 
 CLIPS, INFO = {}, {}
 print("idle"); D, h = retarget("40_10")

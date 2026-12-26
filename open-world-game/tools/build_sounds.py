@@ -144,3 +144,10 @@ def wail(low, high, seconds, times):
     return np.tanh(2.2 * (np.sin(phase) + .35 * np.sin(2 * phase)) ) 
 save("siren", wail(620, 1350, 3.2, 1), .5, True)
 save("alarm", np.tanh(3 * np.sin(TAU * 740 * time(1.2))) * (np.arange(int(1.2 * RATE)) % (.4 * RATE) < .26 * RATE), .45, True)
+# ------------------------------------------------------------------ the phone
+def melody(seconds, notes):
+    out = np.zeros(int(seconds * RATE))
+    for at, f in notes: s = time(.4); add(out, (np.sin(TAU * f * s) + .3 * np.sin(TAU * 2 * f * s) + .12 * np.sin(TAU * 3 * f * s)) * np.exp(-s / .11) * np.minimum(s / .004, 1), at)
+    return out
+save("ring", melody(2.6, [(k * .16 + r * .8, f) for r in range(2) for k, f in enumerate((988, 1319, 1175, 1568))]), .45)
+s = time(3.); save("dial", (np.sin(TAU * 425 * s) * .5) * (np.clip(s / .02, 0, 1) * np.clip((1. - s) / .02, 0, 1)), .22)

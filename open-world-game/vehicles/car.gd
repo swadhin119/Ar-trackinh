@@ -35,6 +35,8 @@ static var _burnt: StandardMaterial3D
 
 var model: CarModel
 var driver: Hero
+## The player, if he sits in this car while a friend drives it.
+var passenger: Hero
 ## True while the traffic moves this car along the road; the car itself does nothing then.
 var autopilot := false
 ## A friend's car, moved by follow() as he drives it on his own device.
@@ -50,6 +52,7 @@ var speed := 0.0
 var night := 0.0
 ## What it can still take from shots and explosions, see hurt().
 var health := 200.0
+var most_health := 200.0
 ## Burnt out: nobody can use it any more.
 var is_wrecked := false
 ## Water got into the engine. It runs again only after garage.bring().
@@ -136,6 +139,7 @@ func _build() -> void:
 	collision_mask = 3
 	mass = clampf(model.size.x * model.size.y * model.size.z * 120.0, 700.0, 9000.0)
 	health = clampf(mass * 0.16, 160.0, 1500.0)
+	most_health = health
 	center_of_mass_mode = CENTER_OF_MASS_MODE_CUSTOM
 	center_of_mass = Vector3(0.0, model.wheel_radii[0] * 0.9, _axle_middle() + 0.06 * (model.wheel_positions[0].z - model.wheel_positions[-1].z))
 	angular_damp = 0.25
@@ -323,6 +327,36 @@ func enter(hero: Hero) -> void:
 		_starter.play()
 	_engine.volume_db = -30.0
 	_engine.play()
+
+
+## Takes the player along in the car of a friend.
+func carry(hero: Hero) -> void:
+	passenger = hero
+	if _camera == null:
+		_add_camera()
+		_add_driver_sounds()
+	hero.sit_in(self)
+	_yaw = global_rotation.y + PI
+	_pitch = rest_pitch
+	_look_time = 10.0
+	_place_camera(1.0)
+	_camera.make_current()
+	_door.play()
+
+
+## Lets him out.
+func drop(hero: Hero) -> void:
+	passenger = null
+	_door.play()
+	hero.stand_up(_free_spot(), _yaw)
+
+
+## Metres from a place to the outline of the car, or INF if it is far above or below.
+func gap(where: Vector3) -> float:
+	var local := global_transform.affine_inverse() * where
+	if absf(local.y) > 2.5:
+		return INF
+	return Vector2(maxf(absf(local.x) - model.size.x / 2.0, 0.0), maxf(absf(local.z) - model.size.z / 2.0, 0.0)).length()
 
 
 ## Takes back what paint() did.
@@ -704,6 +738,14 @@ func _recover(delta: float) -> void:
 		is_drowned = was_drowned
 
 
+## As good as new, but not one that has burnt.
+func mend() -> void:
+	if not is_wrecked:
+		health = most_health
+		is_drowned = false
+		in_water = 0.0
+
+
 ## Moves the car somewhere, standing still. `turn` is the direction of its front around y.
 func place(where: Vector3, turn: float) -> void:
 	var there := Transform3D(Basis(Vector3.UP, turn), where + Vector3.UP * 0.35)
@@ -722,12 +764,13 @@ func place(where: Vector3, turn: float) -> void:
 # ---------------------------------------------------------------- camera and sound
 
 func _process(delta: float) -> void:
-	if driver == null:
+	if driver == null and passenger == null:
 		return
 	look(Input.get_vector(&"look_left", &"look_right", &"look_up", &"look_down") * 2.4 * delta)
 	_look_time += delta
 	_place_camera(delta)
-	_sound(delta)
+	if driver:
+		_sound(delta)
 
 
 func _sound(delta: float) -> void:
@@ -769,15 +812,16 @@ func _place_camera(delta: float) -> void:
 
 
 func _unhandled_input(event: InputEvent) -> void:
-	if driver == null or Session.reading:
+	var who := driver if driver else passenger
+	if who == null or Session.reading:
 		return
 	if event is InputEventMouseMotion and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
-		look(event.relative * driver.mouse_sensitivity)
+		look(event.relative * who.mouse_sensitivity)
 	elif event.is_action_pressed(&"zoom_in"):
 		zoom(0.88)
 	elif event.is_action_pressed(&"zoom_out"):
 		zoom(1.0 / 0.88)
-	elif event.is_action_pressed(&"horn"):
+	elif event.is_action_pressed(&"horn") and driver:
 		honk()
 
 

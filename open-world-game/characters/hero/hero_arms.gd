@@ -169,7 +169,7 @@ func _finish_reload() -> void:
 
 
 func _show(delta: float) -> void:
-	var has := current >= 0 and not hero.fallen
+	var has := current >= 0 and not hero.fallen and hero.emote.is_empty()
 	pose.influence = move_toward(pose.influence, 1.0 if has else 0.0, delta * 5.0)
 	pose.weapon.visible = has and not scoped
 	pose.active = pose.influence > 0.0

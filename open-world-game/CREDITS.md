@@ -4,7 +4,7 @@
 |---|---|---|
 | Base human mesh, body shapes, expressions, skeleton, skin weights | [MakeHuman](https://github.com/makehumancommunity/makehuman) | CC0 1.0 |
 | Clothes, shoes, hair, eyes, brows, lashes, teeth, skin and cloth textures | MakeHuman system assets, taken from the npm package [`ara3d-data`](https://www.npmjs.com/package/ara3d-data) 1.4.0 | CC0 1.0 |
-| Motion capture (idle, walk, jog, sprint, jump) | [CMU Graphics Lab Motion Capture Database](http://mocap.cs.cmu.edu), BVH conversion by Bruce Hahne (cgspeed), via [cmu-mocap](https://github.com/una-dinosauria/cmu-mocap) | Free to use, also in commercial games; the motion data itself may not be resold |
+| Motion capture (idle, walk, jog, sprint, jump, dances and gestures) | [CMU Graphics Lab Motion Capture Database](http://mocap.cs.cmu.edu), BVH conversion by Bruce Hahne (cgspeed), via [cmu-mocap](https://github.com/una-dinosauria/cmu-mocap) | Free to use, also in commercial games; the motion data itself may not be resold |
 
 CMU asks for this acknowledgement (put it in the game's credits screen):
 
