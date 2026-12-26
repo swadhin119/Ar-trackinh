@@ -1,16 +1,19 @@
 #include "res://world/color_space.gdshaderinc"
+#ifdef GLASS
+#include "res://world/mirror.gdshaderinc"
+#endif
 // Buildings of a Region: one picture layer per material, named by the alpha of the vertex colour;
 // its red is how much light gets there.
 
 uniform sampler2DArray layers : source_color, filter_linear_mipmap, repeat_enable;
-uniform float lights_up = 0.0;
 uniform float night = 0.0;
-// 1: where the picture is not opaque there are windows, of which some are lit at night.
-uniform float windows = 0.0;
+// GLASS: where the picture is not opaque there is glass, which mirrors the city; below 0.5 a light burns behind it at night.
 
 varying flat float layer;
+varying highp vec3 world;
 
 void vertex() {
+	world = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
 	layer = floor(COLOR.a * 255.0 + 0.5);
 }
 
@@ -22,27 +25,28 @@ void fragment() {
 	}
 #endif
 	vec3 color = look.rgb;
-	if (lights_up > 0.0) {
-		// Photographs of lit houses at night: by day evened out and bright, at night they shine by themselves.
-		float light = dot(color, vec3(0.3, 0.6, 0.1));
-		vec3 day = mix(vec3(light), color, 0.55) * vec3(1.0, 1.0, 1.05);
-		day = encode(vec3(0.03)) + day * 0.74 / (vec3(0.5) + day);
-		float kind = fract(layer * 0.37);  // some are ochre, some brick, some cream
-		day *= encode(kind < 0.33 ? vec3(0.80, 0.62, 0.42) : kind < 0.66 ? vec3(0.72, 0.50, 0.40) : vec3(0.78, 0.72, 0.60));
-		EMISSION = color * encode(vec3(0.75)) * night;
-		color = mix(day, color * 0.5, night);
-	}
 	// Windows of our own houses have no light of day in their colour; they are lit at night.
 	float glows = step(COLOR.r, 0.1);
 	EMISSION += color * encode(vec3(1.0, 0.85, 0.55)) * glows * night;
-#ifndef CUT
-	if (windows > 0.5 && look.a < 0.97) {
-		highp vec2 pane = floor(UV * 4.0) + layer * 7.0;
-		float lit = step(0.52, fract(sin(dot(pane, vec2(12.9898, 78.233))) * 4375.85));
-		EMISSION += encode(mix(vec3(1.0, 0.72, 0.36), vec3(0.75, 0.88, 1.0), step(0.8, fract(pane.x * 0.37 + pane.y * 0.61)))) * (1.0 - look.a) * lit * night * 0.9;
+	ROUGHNESS = 0.92;
+	SPECULAR = 0.2;
+#ifdef GLASS
+	if (look.a < 0.97) {
+		EMISSION += (color * encode(vec3(1.5, 1.05, 0.6)) + encode(vec3(0.16, 0.1, 0.045))) * (smoothstep(0.62, 0.45, look.a) * night);
+		if (mirror_power > 0.0) {
+			vec3 wall = normalize((INV_VIEW_MATRIX * vec4(NORMAL, 0.0)).xyz);
+			vec3 from = normalize(world - CAMERA_POSITION_WORLD);
+			// No pane stands quite as straight as the next one.
+			highp vec2 pane = floor(vec2(dot(world.xz, vec2(wall.z, -wall.x)) + 0.7, world.y) / vec2(2.7, 3.6));
+			vec2 lean = vec2(fract(sin(dot(pane, vec2(12.9898, 78.233))) * 437.585), fract(sin(dot(pane, vec2(39.346, 11.135))) * 437.585)) - 0.5;
+			vec3 towards = reflect(from, normalize(wall + vec3(wall.z * lean.x, lean.y, -wall.x * lean.x) * 0.05));
+			float flat_view = 1.0 - clamp(-dot(from, wall), 0.0, 1.0);
+			float mirror = clamp((1.0 - look.a) * 3.2, 0.0, 1.0) * (0.3 + 0.62 * flat_view * flat_view * flat_view) * mirror_power;
+			color *= 1.0 - mirror;
+			EMISSION += mirrored(towards, 0.0) * mirror;
+			ROUGHNESS = mix(0.92, 0.2, mirror);
+		}
 	}
 #endif
 	ALBEDO = min(color, vec3(0.95)) * mix(encode(vec3(COLOR.r)), vec3(0.85), glows);
-	ROUGHNESS = 0.92;
-	SPECULAR = 0.2;
 }

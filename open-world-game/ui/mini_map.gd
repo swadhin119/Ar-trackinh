@@ -49,7 +49,7 @@ const NAMES: Dictionary[String, Array] = {
 	"DAM": [Vector2(2770.0, -300.0), Color.WHITE], "JUNGLE": [Vector2(2720.0, 480.0), Color(0.6, 1.0, 0.5)], "JUNGLE VILLAGE": [Vector2(2420.0, 700.0), HOUSE_COLOR],
 	"BANDIT CAMP": [Vector2(3190.0, 770.0), Color(1.0, 0.4, 0.35)], "HIGHWAY": [Vector2(2050.0, -95.0), Color.WHITE],
 	"PASS": [Vector2(2130.0, 1060.0), Color.WHITE], "SAGAR CITY": [Vector2(1820.0, 2125.0), Color(0.45, 0.9, 1.0)], "SNOW MOUNTAIN": [Vector2(2800.0, 1640.0), Color(0.85, 0.95, 1.0)],
-	"RACEWAY": [Vector2(1110.0, 1680.0), Color(1.0, 0.45, 0.4)], "FLOWER FIELDS": [Vector2(2225.0, 1700.0), Color(1.0, 0.7, 0.95)], "ISLAND": [Vector2(1960.0, 2940.0), Color(0.7, 1.0, 0.6)],
+	"RACEWAY": [Vector2(1110.0, 1680.0), Color(1.0, 0.45, 0.4)], "FLOWER FIELDS": [Vector2(2225.0, 1700.0), Color(1.0, 0.7, 0.95)], "CASTLE": [Vector2(1430.0, 2480.0), Color(0.75, 0.85, 1.0)], "ISLAND": [Vector2(1960.0, 2940.0), Color(0.7, 1.0, 0.6)],
 	"PIER": [Vector2(1600.0, 2440.0), Color.WHITE], "FISHING VILLAGE": [Vector2(2650.0, 2270.0), HOUSE_COLOR], "FARMS": [Vector2(1220.0, 1400.0), HOUSE_COLOR],
 }
 

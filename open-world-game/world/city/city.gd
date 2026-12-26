@@ -55,6 +55,8 @@ func _ready() -> void:
 	_wall.shader = preload("res://world/city/city.gdshader")
 	_wall.set_shader_parameter(&"atlas", preload("res://world/city/atlas.png"))
 	_street.shader = preload("res://world/city/street.gdshader")
+	for material: ShaderMaterial in [_wall, _street]:
+		material.set_shader_parameter(&"skyline", preload("res://world/city/skyline_kata.webp"))
 	_street.set_shader_parameter(&"street", preload("res://world/city/street.png"))
 	_street.set_shader_parameter(&"light_map", preload("res://world/city/glow.png"))
 	_street.set_shader_parameter(&"grain", preload("res://world/terrain/textures/asphalt.jpg"))

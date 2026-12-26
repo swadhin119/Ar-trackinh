@@ -4,6 +4,7 @@ render_mode specular_disabled;
 // and, in alpha, what glows by itself; no lights are needed. See tools/build_city.py for the vertex data.
 
 #include "res://world/color_space.gdshaderinc"
+#include "res://world/mirror.gdshaderinc"
 
 uniform sampler2DArray atlas : source_color, filter_linear_mipmap, repeat_enable;
 uniform float night = 0.0;
@@ -11,8 +12,10 @@ uniform vec3 haze = vec3(0.5, 0.3, 0.8);  // colour of the sky behind the street
 
 varying flat vec2 kind;  // layer; how it glows
 varying flat vec3 tint;
+varying highp vec3 world;
 
 void vertex() {
+	world = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
 	kind = UV2;
 	tint = encode(CUSTOM0.rgb * 2.0);
 }
@@ -31,6 +34,13 @@ void fragment() {
 	ALBEDO = color * (1.0 - 0.75 * glow);
 	// Glass and metal catch the sky at flat angles.
 	float edge = 1.0 - clamp(dot(NORMAL, VIEW), 0.0, 1.0);
-	EMISSION = color * glow * encode(vec3(kind.y < 0.5 ? 0.85 : 1.15)) + haze * edge * edge * edge * 0.16 * (1.0 - glow);
+	EMISSION = color * glow * encode(vec3(kind.y < 0.5 ? 0.85 : 1.15));
+	vec3 wall_faces = (INV_VIEW_MATRIX * vec4(NORMAL, 0.0)).xyz;
+	if (mirror_power > 0.0 && abs(wall_faces.y) < 0.3 && glow < 0.9 && VERTEX.z > -90.0) {
+		vec3 mirror = mirrored(reflect(normalize(world - CAMERA_POSITION_WORLD), wall_faces), 1.0);
+		EMISSION += mirror * (0.06 + 0.4 * edge * edge * edge) * (1.0 - glow);
+	} else {
+		EMISSION += haze * edge * edge * edge * 0.16 * (1.0 - glow);
+	}
 	ROUGHNESS = 1.0;
 }

@@ -2,14 +2,17 @@
 """Builds what stands in the south: world/lands/sagar.* (Sagar City with its pier and the bridge to the island), raceway.* and
 windmills.* (with the lighthouses and the top of the mountain), in the form that world/lands/region.gd reads.
 
-Run:  python3 tools/build_south_places.py [sagar] [raceway] [windmills]       (after build_south.py)
+Run:  python3 tools/build_south_places.py FOLDER [sagar] [raceway] [windmills]       (after build_south.py)
+FOLDER holds the models that Sagar City is made of: city_pack.glb and shopping_centre.glb (CREDITS.md).
 Parts whose name begins with "spin" turn about their own z axis. Alpha below 1 marks windows, which are lit at night.
 """
 import os, sys
-sys.argv, wanted = sys.argv[:1], sys.argv[1:]
+sys.argv, folder, wanted = sys.argv[:1], sys.argv[1], sys.argv[2:]
 import numpy as np
 from PIL import Image, ImageDraw
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from city_buildings import along_foot, buildings, photo, read, street_fronts
+from import_vehicles import ball, reduce_, scene_of
 from build_places import Kit, T, OUT, sheet, draw, palette, text, noise
 from scipy.ndimage import map_coordinates
 rng = np.random.default_rng(21)
@@ -17,18 +20,6 @@ P = np.fromfile(os.path.join(OUT, "south.bin"), "<f4").astype(float); CX0, CX1, 
 H = np.fromfile(os.path.join(OUT, "heights.bin"), "<f4").reshape(1025, 769); ground = lambda x, z: float(map_coordinates(H, [[(z + 1024) / 4], [(x - 512) / 4]], order=1)[0])
 PITCH = 65
 
-def facade(wall, pane, frame, windows, seed, bands=None, balcony=None):
-    """4 x 4 windows; windows: (x0, y0, x1, y1) of one, in shares of its field. Returns the picture and its alpha."""
-    a = sheet(wall, 4, seed); r = np.random.default_rng(seed); im = Image.fromarray(a.clip(0, 255).astype("u1")); d = ImageDraw.Draw(im); m = Image.new("L", (T, T), 255); dm = ImageDraw.Draw(m); s = T / 4
-    for j in range(4):
-        if bands is not None: d.rectangle((0, j * s, T, j * s + s * .12), tuple(bands))
-        for i in range(4):
-            for x0, y0, x1, y1 in windows:
-                q = (i * s + x0 * s, j * s + y0 * s, i * s + x1 * s, j * s + y1 * s); c = np.array(pane) * r.uniform(.8, 1.18); d.rectangle((q[0] - 2, q[1] - 2, q[2] + 2, q[3] + 2), tuple(frame)); h = int(q[3] - q[1])
-                for y in range(h): d.line((q[0], q[1] + y, q[2], q[1] + y), tuple(int(v) for v in np.clip(c * (1.28 - .5 * y / max(h, 1)), 0, 255)))
-                dm.rectangle(q, fill=90)
-            if balcony is not None: d.rectangle((i * s + 3, j * s + s * .66, (i + 1) * s - 3, j * s + s * .92), tuple(balcony)); d.line((i * s + 3, j * s + s * .66, (i + 1) * s - 3, j * s + s * .66), (235, 235, 235), 2); d.rectangle((i * s + 3, j * s + s * .92, (i + 1) * s - 3, j * s + s), tuple(int(c * .55) for c in balcony)); dm.rectangle((i * s + 3, j * s + s * .66, (i + 1) * s - 3, j * s + s), fill=255)
-    return np.asarray(im).astype(float), np.asarray(m) / 255.
 def sign(words, back, ink, wide=4):
     im = Image.new("RGB", (T * wide, T), back); d = ImageDraw.Draw(im); size = 200
     while d.textlength(words, font=text(size)) > T * wide * .92: size -= 6
@@ -38,62 +29,88 @@ def common(k):
     k.layer("plain", palette()); k.layer("stone", draw(sheet((176, 170, 158), 5, 1), lambda d: [d.line(q, (146, 141, 131), 2) for q in ((0, 0, T, 0), (0, 0, 0, T), (0, T / 2, T, T / 2), (T / 2, 0, T / 2, T))]))
     k.layer("planks", draw(sheet((136, 104, 74), 7, 2), lambda d: [d.line((0, y, T, y), (88, 66, 46), 3) for y in range(0, T, 32)])); k.layer("roof", sheet((116, 118, 122), 7, 3))
 
+def stand(k, house, pictures, at, w, d, towards, foot, most=1.9):
+    """Sets up a house in a field of w x d metres, as large as it fits, at the side of the field that lies at the street."""
+    if house["size"][0] > 60: house = capitol(house)
+    P, size = house["P"], np.array(house["size"]); fits = lambda a, b: min(w / a, d / b, most); turn = fits(size[2], size[0]) > fits(size[0], size[2]) + .02; s = fits(size[2], size[0]) if turn else fits(size[0], size[2])
+    if turn: P = np.stack([P[..., 2], P[..., 1], -P[..., 0]], -1); size = size[[2, 1, 0]]
+    P = P * s + np.array(at) + [towards[0] * (w - size[0] * s) / 2, 0, towards[1] * (d - size[2] * s) / 2]
+    n = np.cross(P[:, 1] - P[:, 0], P[:, 2] - P[:, 0]); keep = ~((np.abs(n[:, 1]) > .9 * np.linalg.norm(n, axis=1)) & (P[..., 1].max(1) < at[1] + 1)); P, T, I = P[keep], house["T"][keep], house["I"][keep]
+    for i in np.unique(I):
+        photo(k, "photo%d" % i, pictures[i], i, i in ROOFS); t = I == i; k.tris(P[t], T[t], "photo%d" % i)
+    print("%5.1f m high, %.2f x" % (size[1] * s, s), "x".join("%.0f" % (v * s) for v in size[[0, 2]]))
+    if foot: along_foot(k, P, at[1], foot, rng)
+
+def capitol(house):
+    """The house with the golden dome, without its hill."""
+    P = house["P"]; keep = (house["I"] == 82) | (P[..., 1].min(1) > 7) & (np.abs(P[..., 0]).max(1) < 20); q = P[keep].reshape(-1, 3); lo, hi = q.min(0), q.max(0)
+    return dict(P=P[keep] - [(lo[0] + hi[0]) / 2, lo[1], (lo[2] + hi[2]) / 2], T=house["T"][keep], I=house["I"][keep], size=hi - lo)
+
+def centre(k, path, x, y, z, most=5200):
+    """The shopping centre: only what is seen from outside, in our own pictures."""
+    P, _, M, _, materials, _ = read(path); name = [m[3] for m in materials]; keep = np.isin(M, [i for i, n in enumerate(name) if n not in ("material_24", "material_3", "material_8", "material_15", "material_20", "RAL_9011")]); P, M = P[keep], M[keep]
+    q = P.reshape(-1, 3); q = q[:, [0, 2]]; mid = (q.min(0) + q.max(0)) / 2; size = np.ptp(q, axis=0); s = 50 / size[0]; P = (P - [mid[0], 0, mid[1]]) * s; F = np.arange(len(P) * 3).reshape(-1, 3); s = scene_of(P.reshape(-1, 3), F)
+    seen = np.zeros(len(P), bool); n = np.cross(P[:, 1] - P[:, 0], P[:, 2] - P[:, 0]); n /= np.maximum(np.linalg.norm(n, axis=1, keepdims=True), 1e-9)
+    for w in ((1, 1, 1), (4, 1, 1), (1, 4, 1), (1, 1, 4)):
+        c = np.einsum("k,tkc->tc", np.array(w) / sum(w), P)
+        for v in ball(48, -.2):
+            for side in (1, -1): seen |= s.run((c + n * side * .01).astype("f4"), np.tile(v.astype("f4"), (len(c), 1)), query="DISTANCE") > 200
+    P, M, n = P[seen], M[seen], n[seen]; F = np.arange(len(P) * 3).reshape(-1, 3); one = np.zeros(len(P) * 3); got = []
+    LOOK = {"material_17": ("clad", 5), "material_1": ("plain", 15), "Glass_-_Cognac": ("glass", 7.2), "material_23": ("glass", 7.2), "material_22": ("dark", 5), "material_19": ("dark", 5), "RAL_9010": ("dark", 5), "Kling_RAL_7034_PEB": ("roof", 6), "material_16": ("plain", 0), "material_25": ("plain", 0), "Kling_RAL_2003_VER": ("plain", 11), "material": ("plain", 1)}
+    groups = {}
+    for i in np.unique(M): groups.setdefault(LOOK.get(name[i], ("plain", 2)), []).append(i)
+    for look, which in groups.items():
+        t = np.isin(M, which); goal = max(int(most * t.sum() / len(M)), 30); p, nn, _, f = reduce_(P.reshape(-1, 3), np.repeat(n, 3, 0), np.zeros((len(P) * 3, 2)), one, F[t], goal, .002, .08); tri = p[f].astype(float); m = np.cross(tri[:, 1] - tri[:, 0], tri[:, 2] - tri[:, 0]); a = np.abs(m); flat = a[:, 1] > a[:, [0, 2]].max(1)
+        if look[0] == "plain": uv = np.tile(np.array(k.plain(look[1])[:3])[None], (len(tri), 1, 1))
+        else: u = np.where(flat[:, None], tri[..., 0], np.where((a[:, 0] > a[:, 2])[:, None], tri[..., 2], tri[..., 0])); v = np.where(flat[:, None], tri[..., 2], -tri[..., 1]); uv = np.dstack([u, v]) / look[1]
+        k.tris(tri + [x, y, z], uv, look[0], solid=False); got.append(len(tri))
+    print("shopping centre", len(seen), "->", int(seen.sum()), "->", sum(got))
+    for a, w in ((-19, 12), (0, 26), (19, 12)): b = P.reshape(-1, 3); b = b[np.abs(b[:, 0] - a) < w / 2]; k.solid.append(walls(x + a, y, z + (b[:, 2].min() + b[:, 2].max()) / 2, w, float(b[:, 1].max()) - .8, np.ptp(b[:, 2]) - .4))
+
+def walls(x, y, z, w, h, d):
+    """The triangles of a box to bump into."""
+    c = np.array([(a, b, e) for a in (-.5, .5) for b in (0, 1) for e in (-.5, .5)]) * [w, h, d] + [x, y, z]; return c[np.array([(0, 1, 3), (0, 3, 2), (4, 6, 7), (4, 7, 5), (0, 4, 5), (0, 5, 1), (2, 3, 7), (2, 7, 6), (0, 2, 6), (0, 6, 4), (1, 5, 7), (1, 7, 3)])]
+
+def centre_looks(k):
+    lines = lambda c, l: draw(sheet(c, 4, 21), lambda d: [d.line(q, l, 2) for y in range(4) for q in ((0, y * 64, T, y * 64), (y % 2 * 64 + 32, y * 64, y % 2 * 64 + 32, y * 64 + 64), (y % 2 * 64 + 160, y * 64, y % 2 * 64 + 160, y * 64 + 64))])
+    k.layer("clad", lines((104, 80, 62), (60, 46, 36))); k.layer("dark", lines((66, 68, 72), (38, 40, 44)))
+    im = Image.new("RGB", (T, T), (70, 92, 104)); d = ImageDraw.Draw(im); m = Image.new("L", (T, T), 178); e = ImageDraw.Draw(m)
+    for i in range(4):
+        d.rectangle((i * 64, 0, i * 64 + 2, T), (40, 42, 46)); e.rectangle((i * 64, 0, i * 64 + 2, T), fill=255)
+        for j in range(2):
+            d.rectangle((i * 64, j * 128, i * 64 + 64, j * 128 + 3), (40, 42, 46))
+            if (i + j) % 3: e.rectangle((i * 64 + 3, j * 128 + 4, i * 64 + 63, j * 128 + 127), fill=100)
+    k.layer("glass", np.asarray(im), np.asarray(m) / 255.)
+ROOFS = {1, 3, 5, 7, 9, 11}
+
 def sagar():
     k = Kit(((CX0 + CX1) / 2, LEVEL, (CZ0 + CZ1) / 2)); common(k); Y = LEVEL
-    full = [(.04, .06, .96, .94)]; pair = [(.1, .2, .46, .8), (.54, .2, .9, .8)]; one = [(.2, .18, .8, .78)]
-    LOOKS = {"blue": facade((58, 74, 92), (74, 126, 168), (52, 64, 78), full, 1), "teal": facade((66, 86, 88), (70, 146, 146), (196, 204, 204), [(.05, .16, .95, .92)], 2), "dark": facade((34, 38, 46), (52, 66, 88), (22, 24, 30), full, 3),
-        "gold": facade((120, 96, 62), (176, 140, 84), (92, 74, 50), full, 4), "white": facade((206, 204, 198), (84, 112, 136), (150, 150, 148), one, 5, balcony=(168, 184, 190)), "cream": facade((204, 186, 150), (78, 100, 118), (236, 228, 208), pair, 6, bands=(224, 212, 184)),
-        "coral": facade((196, 118, 92), (74, 98, 118), (232, 220, 204), pair, 7, bands=(226, 206, 184)), "mint": facade((150, 186, 166), (76, 104, 120), (232, 236, 230), one, 8, balcony=(214, 222, 214)), "office": facade((172, 174, 174), (72, 104, 130), (120, 124, 126), [(0, .28, 1, .82)], 9), "brick": facade((142, 84, 64), (80, 98, 112), (214, 206, 192), one, 10, bands=(176, 160, 138))}
-    for name, (a, m) in LOOKS.items(): k.layer(name, a, m)
-    def shop(d):
-        for i, c in enumerate(((196, 52, 44), (36, 92, 150), (226, 158, 34), (52, 120, 74))): d.rectangle((i * 64 + 5, 96, i * 64 + 59, 236), (88, 124, 142)); d.rectangle((i * 64 + 26, 96, i * 64 + 30, 236), (54, 60, 66)); d.rectangle((i * 64, 40, i * 64 + 63, 84), c); d.polygon([(i * 64 + 2, 84), (i * 64 + 62, 84), (i * 64 + 58, 104), (i * 64 + 6, 104)], tuple(int(v * .7) for v in c)); d.rectangle((i * 64 + 10, 54, i * 64 + 52, 68), (238, 234, 222))
-    m = np.ones((T, T)); m[96:236] = .4; m[40:84] = .6; k.layer("shops", draw(sheet((190, 184, 172), 4, 11), shop), m)
+    street_fronts(k); centre_looks(k)
     for n, (w, b, i) in enumerate((("SAGAR CITY", (12, 60, 110), (255, 255, 255)), ("HOTEL SAGAR", (120, 20, 40), (255, 226, 160)), ("CHAI POINT", (220, 120, 20), (60, 20, 0)), ("BAZAAR MALL", (90, 24, 120), (255, 220, 60)), ("CINEMA", (20, 20, 26), (255, 70, 90)), ("SAMOSA KING", (240, 190, 30), (160, 20, 20)), ("METRO BANK", (10, 90, 70), (240, 250, 240)), ("SEA FUN PIER", (20, 130, 170), (255, 240, 120)))): k.layer("sign%d" % n, sign(w, b, i))
     def road(d): d.rectangle((9, 0, 12, T), (222, 220, 212)); d.rectangle((T - 13, 0, T - 10, T), (222, 220, 212)); [d.rectangle((T / 2 - 2, y, T / 2 + 1, y + 70), (226, 200, 90)) for y in (0, 128)]
     k.layer("road", draw(sheet((66, 67, 70), 4, 12), road))
-    grid = lambda v: max(round(v / 3.3), 1) / 4
-    def block(at, size, layer, turn=0.0, top="roof", solid=True):
-        """A box with whole windows."""
-        x, y, z = np.array(size) / [2, 1, 2]; c, s = np.cos(turn), np.sin(turn); f = lambda a, b, e: (at[0] + a * c + e * s, at[1] + b, at[2] - a * s + e * c); o = rng.integers(0, 16) / 4
-        for q, w in (([(-x, 0, z), (x, 0, z), (x, y, z), (-x, y, z)], size[0]), ([(x, 0, -z), (-x, 0, -z), (-x, y, -z), (x, y, -z)], size[0]), ([(x, 0, z), (x, 0, -z), (x, y, -z), (x, y, z)], size[2]), ([(-x, 0, -z), (-x, 0, z), (-x, y, z), (-x, y, -z)], size[2])):
-            u, v = grid(w), (1 if layer == "shops" else grid(size[1])); k.quad(*[f(*c_) for c_ in q], layer, [(o, v), (o + u, v), (o + u, 0), (o, 0)], solid=solid)
-        k.quad(f(-x, y, z), f(x, y, z), f(x, y, -z), f(-x, y, -z), top, tile=6.0, solid=solid)
-    def extras(x, z, y, w, d):
-        for _ in range(int(rng.integers(1, 4))): k.box((x + rng.uniform(-.3, .3) * w, y, z + rng.uniform(-.3, .3) * d), (rng.uniform(1.5, 3.5), rng.uniform(1, 2.2), rng.uniform(1.5, 3)), "plain", color=int(rng.choice([0, 1])), solid=False)
-        if rng.random() < .4: k.tube((x, y, z), (x, y + rng.uniform(5, 11), z), .16, .05, "plain", 4, color=4, solid=False)
     def board(x, y, z, w, h, n, turn=0.0):
         c, s = np.cos(turn), np.sin(turn); f = lambda a, b, e: (x + a * c + e * s, y + b, z - a * s + e * c); k.quad(f(-w / 2, 0, 0), f(w / 2, 0, 0), f(w / 2, h, 0), f(-w / 2, h, 0), "sign%d" % n, [(0, 1), (1, 1), (1, 0), (0, 0)], solid=False, glow=True)
-    glass, stony = ["blue", "teal", "dark", "gold", "office"], ["white", "cream", "coral", "mint", "brick"]
-    def tower(x, z, w, d, h, look):
-        block((x, Y, z), (w + 8, 7.0, d + 8), "shops", top="stone"); y, a, b = Y + 7, w, d; steps = int(rng.integers(1, 4)); part = (h - 7) / steps
-        for i in range(steps): hh = round(part * (1.25 if i == 0 and steps > 1 else 1) / 3.3) * 3.3; block((x, y, z), (a, hh, b), look); y += hh; a, b = a * .8, b * .8
-        k.box((x, y, z), (a * .5, 3.2, b * .5), "plain", color=1); extras(x, z, y, a, b); return y
-    def house(x, z, w, d, h, look): block((x, Y, z), (w, 4.4, d), "shops", top="stone"); hh = round((h - 4.4) / 3.3) * 3.3; block((x, Y + 4.4, z), (w - .3, hh, d - .3), look); y = Y + 4.4 + hh; k.box((x, y, z), (w + .5, .5, d + .5), "plain", color=10, solid=False); extras(x, z, y + .5, w, d)
-    PARKS = {(2, 1), (5, 3), (0, 4)}
+    def post(x, z, y, w, h, n):
+        """A big sign on two legs."""
+        for a in (-w * .38, w * .38): k.box((x + a, Y, z), (.5, y, .5), "plain", color=1)
+        k.box((x, Y + y, z), (w + .5, h + .5, .5), "plain", color=1, bottom=True); board(x, Y + y + .25, z + .27, w, h, n); board(x, Y + y + .25, z - .27, w, h, n, np.pi)
+    # ---- the blocks: which of the houses of city_pack.glb stand on them, in the largest scale that fits
+    houses, pictures = buildings(os.path.join(folder, "city_pack.glb"))
+    whole, front_back, sides, quarters = [(0, 0, 48, 48)], [(0, 12.3, 48, 23.4), (0, -12.3, 48, 23.4)], [(-12.3, 0, 23.4, 48), (12.3, 0, 23.4, 48)], [(-12.3, 12.3, 23.4, 23.4), (12.3, 12.3, 23.4, 23.4), (-12.3, -12.3, 23.4, 23.4), (12.3, -12.3, 23.4, 23.4)]; three = [front_back[0]] + quarters[2:]
+    BLOCKS = {(3, 2): (front_back, 20, 16), (4, 2): (whole, 14), (2, 2): (sides, 41, 49), (5, 2): (whole, 26), (3, 1): (front_back, 42, 39), (4, 1): (front_back, 45, 43), (3, 3): (sides, 36, 65), (4, 3): (whole, 37), (2, 3): (whole, 22), (5, 1): (front_back, 57, 69), (6, 2): (front_back, 54, 71), (1, 2): (sides, 56, 75),
+        (1, 1): (whole, 4), (6, 3): (sides, 77, 81), (1, 3): (three, 84, 79, 92), (0, 0): (whole, 74), (1, 0): (whole, 63), (2, 0): (sides, 93, 97), (3, 0): (quarters, 130, 129, 120, 102), (4, 0): (three, 91, 117, 98), (5, 0): (whole, 27), (6, 0): (quarters, 124, 132, 127, 143), (7, 0): (sides, 87, 101), (7, 1): (quarters, 106, 115, 110, 138),
+        (7, 2): (sides, 94, 88), (7, 3): (three, 121, 122, 137), (0, 1): (sides, 80, 85), (0, 2): (three, 86, 101, 124), (0, 3): (quarters, 135, 128, 143, 111), (1, 4): (front_back, 81, 116), (2, 4): (three, 84, 120, 115), (3, 4): (three, 122, 129, 130), (4, 4): (front_back, 75, 88), (5, 4): (quarters, 110, 124, 138, 117), (6, 4): (front_back, 108, 121), (7, 4): (three, 98, 137, 102)}
+    PARKS = {(2, 1), (5, 3), (0, 4)}; GRAND = {4, 63, 74, 120, 124, 129, 130}; LOBBY = {20, 16, 14, 41, 49, 26, 42, 39, 45, 43, 36, 65, 37, 22, 57, 69, 54, 71, 56, 75, 91, 27}
     for i in range(8):
         for j in range(5):
-            x, z = CX0 + (i + .5) * PITCH, CZ0 + (j + .5) * PITCH; k.node = "block%d%d" % (i // 2, j // 2); middle = 1 - (np.hypot((i - 3.5) / 4, (j - 2) / 3.4))
-            if (i, j) in PARKS:
-                k.tube((x, Y, z), (x, Y + .8, z), 6, 6, "stone", 14); k.tube((x, Y + .8, z), (x, Y + 3, z), .7, .4, "stone", 8); k.tube((x, Y + 3, z), (x, Y + 3.4, z), 2.2, 2.4, "stone", 10); continue
-            if (i, j) == (3, 2):                                                                        # the twisted tower, the highest of all
-                block((x, Y, z), (40, 9, 40), "shops", top="stone"); n = 46
-                for f in range(n): a, b = f * .035, (f + 1) * .035; s = 25 - 9 * (f / n) ** 1.6; block((x, Y + 9 + f * 3.3, z), (s, 3.3, s), "blue", a, solid=f % 3 == 0 or f > n - 3); 
-                y = Y + 9 + n * 3.3; k.tube((x, y, z), (x, y + .5, z), 9.5, 9.5, "plain", 20, color=1); k.tube((x, y + .52, z), (x, y + .54, z), 5, 5, "plain", 20, color=5, solid=False); k.tube((x, y + .55, z), (x, y + .57, z), 4.2, 4.2, "plain", 20, color=1, solid=False); board(x, Y + 5.6, z + 20.1, 20, 4, 0); continue
-            if (i, j) == (6, 1):                                                                        # the mall
-                block((x, Y, z), (50, 9, 50), "shops", top="roof"); block((x, Y + 9, z), (42, 6.6, 42), "teal"); [board(x + a, Y + 9.5, z + b, 24, 5, 3, t) for a, b, t in ((0, 25.1, 0), (25.1, 0, np.pi / 2), (-25.1, 0, -np.pi / 2), (0, -25.1, np.pi))]; continue
-            if j == 4:                                                                                  # hotels at the sea
-                if i in (1, 4, 6): h = tower(x, z - 6, 34, 17, (62, 76, 54)[(1, 4, 6).index(i)], ("white", "mint", "cream")[(1, 4, 6).index(i)]); board(x, Y + 7.2, z + 6.8, 22, 4, 1); k.box((x, Y, z + 15), (18, .35, 9), "plain", color=0); k.quad((x - 8, Y + .4, z + 18.6), (x + 8, Y + .4, z + 18.6), (x + 8, Y + .4, z + 11.4), (x - 8, Y + .4, z + 11.4), "plain", k.plain(12), solid=False)
-                else:
-                    for a in (-17, 0, 17): house(x + a, z + 12, 16, 22, rng.uniform(12, 22), stony[int(rng.integers(5))])
-                    for a in (-12, 12): house(x + a, z - 14, 22, 20, rng.uniform(16, 30), stony[int(rng.integers(5))])
-                continue
-            u = rng.random()
-            if middle > .3 and u < .75 or u < .2: tower(x, z, rng.uniform(24, 34), rng.uniform(24, 34), 34 + 105 * max(middle, 0) * rng.uniform(.7, 1.15), glass[int(rng.integers(5))])
-            elif u < .6:
-                for a in (-1, 1): tower(x + a * 13.5, z + a * 7, 15, 19, rng.uniform(26, 52), (glass + stony)[int(rng.integers(10))])
-            else:
-                for a in (-1, 1):
-                    for b in (-1, 1): house(x + a * 13, z + b * 13, rng.uniform(20, 25), rng.uniform(20, 25), rng.uniform(11, 31), stony[int(rng.integers(5))])
+            x, z = CX0 + (i + .5) * PITCH, CZ0 + (j + .5) * PITCH; k.node = "block%d%d" % (i // 2, j // 2)
+            if (i, j) in PARKS: k.tube((x, Y, z), (x, Y + .8, z), 6, 6, "stone", 14); k.tube((x, Y + .8, z), (x, Y + 3, z), .7, .4, "stone", 8); k.tube((x, Y + 3, z), (x, Y + 3.4, z), 2.2, 2.4, "stone", 10); continue
+            if (i, j) == (6, 1): k.node = "mall"; centre(k, os.path.join(folder, "shopping_centre.glb"), x, Y, z); k.node = "block30"; post(x - 14, z + 24.6, 4.2, 14, 3, 3); continue
+            slots, *numbers = BLOCKS[i, j]
+            for n, (a, b, w, d) in zip(numbers, slots): stand(k, houses[n], pictures, (x + a, Y, z + b), w, d, (np.sign(a), np.sign(b)), None if n in GRAND else "lobby" if n in LOBBY else "shops")
+            if j == 4 and i in (1, 4, 6): post(x, z + 25, 4.6, 14, 2.6, 1)
+    post(CX0 + 3.5 * PITCH, CZ0 + 2 * PITCH + 9.5, 5, 15, 3, 0)
 
     # signs on posts at the corners of the avenue
     k.node = "street_small"
@@ -152,7 +169,7 @@ def sagar():
             for w in (-1, 1):
                 for s in (-1, 1): k.tube(deck(t + w * m * .026, s * 6.3, .5), (foot[0] + s * r[0] * 2.4, high - 1.5 - m * 1.2, foot[2] + s * r[1] * 2.4), .07, .07, "plain", 3, color=0, caps=False, solid=False)
     for t in (.12, .5, .88): p = deck(t, 0); k.tube((p[0], -20, p[2]), (p[0], p[1] - 1.2, p[2]), 2.2, 2.0, "stone", 10, caps=False)
-    k.save("sagar", 6.0)
+    k.size = (512, 512); k.save("sagar", 6.0); print(len(k.layers), "pictures")
 
 def raceway():
     k = Kit((RX, RY, RZ)); common(k); k.layer("banner", sign("SAGAR RACEWAY", (150, 16, 24), (255, 255, 255))); Y = RY

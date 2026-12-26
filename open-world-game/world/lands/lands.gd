@@ -35,7 +35,6 @@ const VALLEY: Array[NodePath] = [^"../Plants", ^"../Lake", ^"../River", ^"../Bri
 ## They belong to the lands and are hidden with them.
 const LANDS: Array[NodePath] = [^"../LandPlants", ^"../JunglePlants", ^"../LandLamps", ^"../LandVillage"]
 const DESERT_FIRST := Road.DESERT * Road.CITY
-const GATE := Vector3(958.74, 27.7, -358.64)
 const DECK := 52.3  # height of the bridge in the desert
 
 enum Place {LAKE_X, LAKE_Z, LAKE_RADIUS, LAKE_LEVEL, RESERVOIR, RIVER, AIRPORT, CAMP_X, CAMP_Z, CAMP_Y, HUTS_X, HUTS_Z, HUTS_Y, TRAIL}
@@ -52,6 +51,9 @@ static var _south: PackedFloat32Array
 var heights: PackedFloat32Array
 var height_texture: ImageTexture
 var material := ShaderMaterial.new()
+## What the wet streets of the cities mirror.
+var _skylines := {"sagar": preload("res://world/lands/skyline_sagar.webp"), "madrid": preload("res://world/lands/skyline_madrid.webp")}
+var _skyline := ""
 
 var _levels: Array[Array] = [[], [], []]
 var _shown := Node3D.new()  # ground, water of the north
@@ -167,7 +169,6 @@ func _enter_tree() -> void:
 	_add_chunks()
 	_add_tunnel()
 	_add_deck()
-	_add_gate()
 	add_child(_shown)
 	add_child(_shown_south)
 	var terrain: Terrain = get_tree().get_first_node_in_group(&"terrain")
@@ -180,16 +181,15 @@ func _ready() -> void:
 	_add_water(Vector2(2745.0, -660.0), Vector2(230.0, 720.0), place(Place.RIVER))
 	_add_sea()
 	var inside := Terrain.load_floats("res://world/terrain/tunnel.bin")
-	for each: Array in [["tunnel", Vector3(inside[0], inside[1], 300.0), 420.0, 320.0, 0.0], ["madrid", MADRID, 900.0, 900.0, 1.0], ["nevada", DESERT, 1100.0, 330.0, 0.0],
-			["airport", AIRPORT, 1100.0, 300.0, 0.0], ["jungle", JUNGLE, 800.0, 200.0, 0.0],
-			["sagar", Vector3(1820.0, 6.0, 2127.5), 2600.0, 300.0, 0.0], ["raceway", Vector3(south(South.RACE_X), south(South.RACE_Y), south(South.RACE_Z)), 900.0, 260.0, 0.0], ["windmills", Vector3(2300.0, 20.0, 2000.0), 2600.0, 260.0, 0.0]]:
+	for each: Array in [["tunnel", Vector3(inside[0], inside[1], 300.0), 420.0, 320.0], ["madrid", MADRID, 900.0, 900.0], ["nevada", DESERT, 1100.0, 330.0],
+			["airport", AIRPORT, 1100.0, 300.0], ["jungle", JUNGLE, 800.0, 200.0],
+			["sagar", Vector3(1820.0, 6.0, 2127.5), 2600.0, 300.0], ["castle", Vector3(1430.0, 0.0, 2452.0), 2600.0, 230.0], ["raceway", Vector3(south(South.RACE_X), south(South.RACE_Y), south(South.RACE_Z)), 900.0, 260.0], ["windmills", Vector3(2300.0, 20.0, 2000.0), 2600.0, 260.0]]:
 		var region := Region.new()
 		region.name = (each[0] as String).capitalize()
 		region.file = each[0]
 		region.position = each[1]
 		region.load_at = each[2]
 		region.near_view = each[3]
-		region.lights_up = each[4]
 		add_child(region)
 
 
@@ -255,6 +255,10 @@ func _process(_delta: float) -> void:
 	var camera := get_viewport().get_camera_3d()
 	if camera:
 		show_for(camera.global_position)
+		var city := "sagar" if camera.global_position.z > 900.0 else "madrid"
+		if city != _skyline:
+			_skyline = city
+			material.set_shader_parameter(&"skyline", _skylines[city])
 
 
 var _is_on := true
@@ -397,13 +401,6 @@ func _add_portal(mouth: Vector3, out: Vector3, back := -9.0) -> void:
 	part.visibility_range_end = 700.0
 	add_child(part)
 	_add_faces(corners)
-
-
-## Where the road leaves Madrid through a wall of houses. tools/fix_lands.py cut the hole.
-func _add_gate() -> void:
-	var out := Vector3(24.0, 0.0, 34.7).normalized()
-	for way: float in [-1.0, 1.0]:
-		_add_portal(GATE, out * way, 0.0)
 
 
 ## Between an end of the bridge, which is much wider, and the road. `first`: last point of the road on the bridge;

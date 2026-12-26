@@ -277,6 +277,16 @@ After changing the land or plants, run `tools/build_world.py`, then `tools/bake_
   again when it is enlarged. DLSS itself runs on NVIDIA cards only; this works on every phone. Auto uses it from Medium on.
 - Trees throw whole shadows: `tree.gdshader` had measured their distance from the sun instead of from the camera.
 
+**Step 19**
+
+- Whole houses instead of flat fronts: `tools/city_buildings.py` takes single houses out of downloaded cities (CREDITS.md) and finds
+  their windows; `tools/build_south_places.py FOLDER sagar` and `tools/build_madrid.py FOLDER` set them up along the streets.
+  Before `build_madrid.py` runs again, `ground_map.png` and `plants.bin` must be as they were before it.
+- A castle in the sea off Sagar City (`tools/import_castle.py FOLDER`), over a causeway from the beach.
+- Reflections (`world/mirror.gdshaderinc`): windows and wet streets mirror the sky as it is and a small picture of the city's
+  skyline. Nothing is drawn twice; one look into a picture is all it costs. After changing houses run `tools/bake_skylines.gd`.
+  Low draws none (`mirror_power`, set in `settings/graphics.gd`). `tests/test_cities.gd` checks that streets, shops and banks stay free.
+
 ## Graphics quality
 
 SETTINGS (top right) offers Auto, Low, Medium, High, Ultra and custom values, saved per device.

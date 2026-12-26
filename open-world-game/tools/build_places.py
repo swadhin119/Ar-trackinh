@@ -22,8 +22,9 @@ def sheet(color, rough=6, seed=0): return np.clip(np.array(color, float) + noise
 def draw(a, what): im = Image.fromarray(np.clip(a, 0, 255).astype("u1")); what(ImageDraw.Draw(im)); return np.asarray(im).astype(float)
 
 class Kit:
+    size = (T, T)  # width and height of a picture in the file
     def __init__(self, origin): self.o = np.array(origin, float); self.parts = {}; self.solid = []; self.layers, self.names = [], {}; self.node = "main"; self.hubs = {}; self.move = (np.eye(3), np.zeros(3))
-    def layer(self, name, a, alpha=None): self.names[name] = len(self.layers); self.layers.append(np.dstack([np.asarray(a, float) / 255, np.ones((T, T)) if alpha is None else alpha])); return self
+    def layer(self, name, a, alpha=None): self.names[name] = len(self.layers); a = np.asarray(a, float) / 255; self.layers.append(np.dstack([a, np.ones(a.shape[:2]) if alpha is None else alpha])); return self
     def at(self, x, y, z, turn=0.0): c, s = np.cos(turn), np.sin(turn); self.move = (np.array([[c, 0, s], [0, 1, 0], [-s, 0, c]]), np.array([x, y, z], float)); return self
     def tris(self, p, uv, layer, solid=True, glow=False, cut=False):
         """p: (n, 3, 3) corners, counter-clockwise seen from outside; uv: (n, 3, 2)."""
@@ -47,9 +48,10 @@ class Kit:
             self.quad(a + ring[i] * r0, a + ring[i + 1] * r0, b + ring[i + 1] * r1, b + ring[i] * r1, layer, uv, **k)
             if caps and r1 > .02: self.tris([[b, b + ring[i] * r1, b + ring[i + 1] * r1]], [[(0, 0)] * 3] if color is None else [self.plain(color)[:3]], layer, **k)
     def save(self, name, reach=5.0, smooth=()):
-        rows = -(-len(self.layers) // 8); s = np.zeros((rows * T, 8 * T, 4))
-        for i, a in enumerate(self.layers): s[i // 8 * T:(i // 8 + 1) * T, i % 8 * T:(i % 8 + 1) * T] = a
-        Image.fromarray((s * 255).round().clip(0, 255).astype("u1")).save(os.path.join(OUT, name + ".png"), optimize=True); open(os.path.join(OUT, name + ".png.import"), "w").write(ARRAY % rows)
+        rows = -(-len(self.layers) // 8); W, S = self.size; s = np.zeros((rows * S, 8 * W, 4))
+        for i, a in enumerate(self.layers): s[i // 8 * S:(i // 8 + 1) * S, i % 8 * W:(i % 8 + 1) * W] = a if a.shape[:2] == (S, W) else np.dstack([np.asarray(Image.fromarray(a[..., c].astype("f4")).resize((W, S), Image.LANCZOS)) for c in range(4)])
+        im = Image.fromarray((s * 255).round().clip(0, 255).astype("u1")); end = ".webp" if W > T else ".png"
+        im.save(os.path.join(OUT, name + end), **(dict(quality=90, alpha_quality=80, method=4, exact=True) if W > T else dict(optimize=True))); open(os.path.join(OUT, name + end + ".import"), "w").write(ARRAY % rows)
         all_ = np.concatenate([x[0] for v in self.parts.values() for x in v]); P = all_.reshape(-1, 3); F = np.arange(len(P)).reshape(-1, 3); nodes = {}
         for (node, cut), v in self.parts.items():
             p, uv, l, g = [np.concatenate(x) for x in zip(*v)]; n = np.cross(p[:, 1] - p[:, 0], p[:, 2] - p[:, 0]); n /= np.maximum(np.linalg.norm(n, axis=1, keepdims=True), 1e-9); N = np.repeat(n, 3, 0); p = p.reshape(-1, 3)

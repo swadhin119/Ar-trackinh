@@ -8,12 +8,13 @@ const DIR := "res://world/lands/"
 ## Parts called "spin..." turn about their z axis: radians per second, if not 1.1.
 const SPIN := {"spinwheel": 0.1}
 
+## Cities whose windows are lit at night and mirror their skyline.
+const GLASS: Array[String] = ["sagar", "madrid"]
+
 var file := ""
 var load_at := 900.0
 ## Parts called "..._small" and "props..." are seen up to here.
 var near_view := 330.0
-## 1: painted as at night. By day that is made bright, at night it shines.
-var lights_up := 0.0
 ## Other models that stand here: [path, transform, size of a box to bump into or null, visible up to]
 var guests: Array[Array] = []
 var material: ShaderMaterial
@@ -29,6 +30,7 @@ var night := 0.0:
 var _model: Node3D
 var _spinning: Array[Node3D] = []
 var _walls: CollisionShape3D
+var _picture := ""
 var _is_asked := false
 var _middle := Vector3.INF
 var _faces := ConcavePolygonShape3D.new()
@@ -40,6 +42,7 @@ func _ready() -> void:
 	add_to_group(&"night_lights")
 	add_to_group(&"regions")
 	physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
+	_picture = DIR + file + (".webp" if ResourceLoader.exists(DIR + file + ".webp") else ".png")
 	var data := Terrain.load_floats(DIR + file + "_solid.bin")
 	var box := AABB(Vector3(data[0], data[1], data[2]), Vector3.ZERO)
 	for i in range(0, data.size() - 2, 27):
@@ -71,7 +74,7 @@ func _process(_delta: float) -> void:
 	elif _model == null and away < load_at * 0.5:
 		_is_asked = true
 		ResourceLoader.load_threaded_request(DIR + file + ".glb")
-		ResourceLoader.load_threaded_request(DIR + file + ".png")
+		ResourceLoader.load_threaded_request(_picture)
 		for guest in guests:
 			ResourceLoader.load_threaded_request(guest[0])
 		_task = WorkerThreadPool.add_task(_read_faces)
@@ -99,8 +102,8 @@ func _read_faces() -> void:
 func _receive() -> void:
 	if not WorkerThreadPool.is_task_completed(_task):
 		return
-	for ending: String in [".glb", ".png"]:
-		if ResourceLoader.load_threaded_get_status(DIR + file + ending) == ResourceLoader.THREAD_LOAD_IN_PROGRESS:
+	for path: String in [DIR + file + ".glb", _picture]:
+		if ResourceLoader.load_threaded_get_status(path) == ResourceLoader.THREAD_LOAD_IN_PROGRESS:
 			return
 	for guest in guests:
 		if ResourceLoader.load_threaded_get_status(guest[0]) == ResourceLoader.THREAD_LOAD_IN_PROGRESS:
@@ -111,10 +114,10 @@ func _receive() -> void:
 	_walls.shape = _faces
 	add_child(_walls)
 	material = ShaderMaterial.new()
-	material.shader = preload("res://world/lands/region.gdshader")
-	material.set_shader_parameter(&"layers", ResourceLoader.load_threaded_get(DIR + file + ".png"))
-	material.set_shader_parameter(&"lights_up", lights_up)
-	material.set_shader_parameter(&"windows", 1.0 if file == "sagar" else 0.0)
+	material.shader = preload("res://world/lands/region_glass.gdshader") if file in GLASS else preload("res://world/lands/region.gdshader")
+	material.set_shader_parameter(&"layers", ResourceLoader.load_threaded_get(_picture))
+	if file in GLASS:
+		material.set_shader_parameter(&"skyline", load(DIR + "skyline_%s.webp" % file))
 	cut_material = material.duplicate()
 	cut_material.shader = preload("res://world/lands/region_cut.gdshader")
 	night = night

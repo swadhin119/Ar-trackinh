@@ -301,6 +301,9 @@ func apply() -> void:
 	for city: City in get_tree().get_nodes_in_group(&"city"):
 		city.set_near_distance(detail.city * reach)
 
+	# Windows and wet streets of the cities, see world/mirror.gdshaderinc.
+	RenderingServer.global_shader_parameter_set(&"mirror_power", 1.0 if values.detail >= 1 else 0.0)
+
 	var world := viewport.find_world_3d()
 	if world and world.environment:
 		world.environment.glow_enabled = values.effects

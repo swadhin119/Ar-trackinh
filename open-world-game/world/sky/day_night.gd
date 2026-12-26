@@ -129,6 +129,12 @@ func update() -> void:
 		look.set_shader_parameter(&"sky_horizon", horizon)
 		look.set_shader_parameter(&"ambient", environment.ambient_light_color * environment.ambient_light_energy)
 
+	# For windows and wet streets, see mirror.gdshaderinc.
+	RenderingServer.global_shader_parameter_set(&"mirror_top", top * _bright)
+	RenderingServer.global_shader_parameter_set(&"mirror_horizon", horizon * _bright)
+	RenderingServer.global_shader_parameter_set(&"mirror_night", night)
+	RenderingServer.global_shader_parameter_set(&"mirror_light", 1.0 if night > 0.5 else lerpf(0.25, 1.0, smoothstep(-0.05, 0.25, sun.y)))
+
 	# One light plays both parts; it is dark while they change over.
 	var by_day := sun.y > -0.02
 	light.light_color = SUNLIGHT[k].lerp(SUNLIGHT[k + 1], t) if by_day else MOONLIGHT

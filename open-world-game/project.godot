@@ -154,3 +154,26 @@ environment/subsurface_scattering/subsurface_scattering_quality=2
 lights_and_shadows/directional_shadow/size=4096
 anti_aliasing/quality/screen_space_aa.mobile=0
 textures/vram_compression/import_etc2_astc=true
+
+[shader_globals]
+
+mirror_top={
+"type": "color",
+"value": Color(0.15, 0.33, 0.65, 1)
+}
+mirror_horizon={
+"type": "color",
+"value": Color(0.66, 0.76, 0.85, 1)
+}
+mirror_night={
+"type": "float",
+"value": 0.0
+}
+mirror_light={
+"type": "float",
+"value": 1.0
+}
+mirror_power={
+"type": "float",
+"value": 1.0
+}

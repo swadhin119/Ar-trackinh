@@ -4,6 +4,7 @@ render_mode specular_disabled;
 // light of the signs (worked out by tools/build_city.py) and its reflection in the puddles.
 
 #include "res://world/color_space.gdshaderinc"
+#include "res://world/mirror.gdshaderinc"
 
 uniform sampler2D street : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
 uniform sampler2D light_map : source_color, filter_linear, repeat_disable;
@@ -34,9 +35,13 @@ void fragment() {
 	float mirror = ground.a * (0.12 + 0.88 * flat_view * flat_view * flat_view);
 	// What a puddle mirrors stands farther away, in the direction one looks.
 	vec2 ahead = normalize(look.xz) / area.zw;
-	vec3 mirrored = texture(light_map, spot + ahead * 3.5).rgb * 0.6 + texture(light_map, spot + ahead * 8.0).rgb * 0.4;
+	vec3 lights = texture(light_map, spot + ahead * 3.5).rgb * 0.6 + texture(light_map, spot + ahead * 8.0).rgb * 0.4;
 	float power = mix(0.55, 1.0, night);
-	mirrored *= inside;
-	EMISSION = color * neon * encode(vec3(1.8 * power)) + mirror * (mirrored * encode(vec3(0.55 * power)) + haze * 0.14);
+	lights *= inside;
+	vec3 above = haze * 0.14;
+	if (mirror_power > 0.0 && mirror > 0.03) {  // the towers themselves
+		above = mirrored(normalize(look) * vec3(1.0, -1.0, 1.0), mix(2.5, 0.0, ground.a)) * mix(0.35, 0.8, mirror_night);
+	}
+	EMISSION = color * neon * encode(vec3(1.8 * power)) + mirror * (lights * encode(vec3(0.55 * power)) + above);
 	ROUGHNESS = 1.0;
 }
